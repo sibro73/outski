@@ -1,10 +1,10 @@
 {
-  "name": "ski",
+  "name": "daily-descent",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Daily Descent \u2013 downhill ski game (Three.js)",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node build.mjs",
+    "test": "node tests/run.mjs"
   },
   "keywords": [],
   "author": "",
@@ -12,5 +12,8 @@
   "dependencies": {
     "esbuild": "^0.28.2",
     "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
   }
 }

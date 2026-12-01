@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { S } from './world.js';
+// ---------- props ----------
+// Each prop is a list of parts { geo, mat, colors? } in a local frame (origin on the ground, +z uphill, +x right),
+// drawn per chunk as one InstancedMesh per part.
+const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
+const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const cyl = (rt, rb, h, x = 0, y = 0, z = 0, seg = 8) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
+const merge = list => mergeGeometries(list);
+
+const matBark = M(0x5b3a22, { flatShading: true }), matWoodEnd = M(0xc9a26b), matSnowCap = M(0xf6f9fc, { roughness: 0.95 });
+const matSteel = M(0x6f7780, { metalness: 0.5, roughness: 0.5 }), matDarkSteel = M(0x30343a, { metalness: 0.4, roughness: 0.6 });
+const matPlasterW = M(0xf3efe6), matRoofDark = M(0x4a3a35, { flatShading: true }), matGlassBlue = M(0x2a4a6a, { emissive: 0x0d1b2a, emissiveIntensity: 0.4 });
+const matWarm = M(0xffe2a0, { emissive: 0xffb040, emissiveIntensity: 0.9 }), matRedPaint = M(0xc4282f), matIce = M(0xbfe3f7, { roughness: 0.25, metalness: 0.05, emissive: 0x16405e, emissiveIntensity: 0.25, flatShading: true });
+const matFenceWood = M(0x7a5232), matWhiteFlag = M(0xffffff, { side: THREE.DoubleSide });
+
+const PROPS = {
+  // fallen log lying along local x, unit length and radius (scaled per instance)
+  log: [{ geo: new THREE.CylinderGeometry(1, 1, 1, 9).rotateZ(Math.PI / 2), mat: matBark },
+    { geo: new THREE.CylinderGeometry(1.01, 1.01, 0.02, 9).rotateZ(Math.PI / 2).translate(0.5, 0, 0), mat: matWoodEnd },
+    { geo: new THREE.CylinderGeometry(1.01, 1.01, 0.02, 9).rotateZ(Math.PI / 2).translate(-0.5, 0, 0), mat: matWoodEnd }],
+  stump: [{ geo: cyl(0.32, 0.4, 0.5, 0, 0.2, 0), mat: matBark }, { geo: cyl(0.34, 0.34, 0.08, 0, 0.48, 0), mat: matSnowCap }],
+  // 4 m fence segment along x: three posts and two rails
+  fence: [{ geo: merge([...[-2, 0, 2].map(x => box(0.12, 0.8, 0.12, x, 0.3, 0)), box(4.1, 0.1, 0.06, 0, 0.5, 0), box(4.1, 0.1, 0.06, 0, 0.2, 0)]), mat: matFenceWood }],
+  lamp: [{ geo: merge([cyl(0.07, 0.09, 4.2, 0, 2.1, 0, 6), box(0.08, 0.08, 0.9, 0, 4.15, -0.4)]), mat: matDarkSteel },
+    { geo: box(0.35, 0.2, 0.35, 0, 4.0, -0.8), mat: matWarm }],
+  snowcat: [{ geo: merge([box(2.3, 1.1, 3.0, 0, 1.25, 0), box(1.9, 0.9, 1.5, 0, 2.2, 0.5), box(2.9, 0.9, 0.2, 0, 0.8, -1.9)]), mat: matRedPaint },
+    { geo: merge([box(0.65, 0.85, 3.6, -1.15, 0.45, 0), box(0.65, 0.85, 3.6, 1.15, 0.45, 0)]), mat: matDarkSteel },
+    { geo: box(1.95, 0.6, 1.4, 0, 2.3, 0.45), mat: matGlassBlue }],
+  // ice tower, unit size (scaled per instance)
+  serac: [{ geo: new THREE.IcosahedronGeometry(1, 0).translate(0, 0.6, 0), mat: matIce }],
+  pylon: [{ geo: merge([cyl(0.22, 0.3, 9, 0, 4.5, 0, 8), box(5, 0.3, 0.3, 0, 9, 0), cyl(0.5, 0.6, 0.3, 0, 0.15, 0, 8)]), mat: matSteel }],
+  chair: [{ geo: merge([box(0.05, 1.6, 0.05, 0, -0.8, 0), box(1.3, 0.1, 0.55, 0, -1.6, 0), box(1.3, 0.6, 0.08, 0, -1.3, 0.27)]), mat: matDarkSteel },
+    { geo: box(1.25, 0.08, 0.5, 0, -1.52, 0), mat: matRedPaint }],
+  // slalom gate: pole with a flag panel (colour per instance)
+  gate: [{ geo: cyl(0.03, 0.03, 1.9, 0, 0.95, 0, 6), mat: matDarkSteel }, { geo: box(0.02, 0.55, 0.75, 0, 1.55, 0), mat: matWhiteFlag, colors: [0xd8262f, 0x1f5fd0].map(c => new THREE.Color(c)) }],
+  // wooden footbridge over a creek: deck spans local z (downhill) and is 7 m wide
+  bridge: [{ geo: merge([box(7, 0.18, 4.6, 0, 0.1, 0), ...[-3.4, 3.4].flatMap(x => [box(0.12, 0.9, 0.12, x, 0.55, -2.1), box(0.12, 0.9, 0.12, x, 0.55, 2.1), box(0.1, 0.1, 4.4, x, 0.95, 0)])]), mat: matFenceWood }],
+};
+// church: nave across the slope, tower on the uphill end so you see it coming. Footprint 7 x 11 m.
+const CHURCH = { hw: 3.6, hd: 5.6 };
+PROPS.church = (() => {
+  const base = -S * 6 - 3, wallTop = 6;
+  const nave = box(7, wallTop - base, 11, 0, (wallTop + base) / 2, 0);
+  const roof = [-1, 1].map(s => new THREE.BoxGeometry(4.3, 0.3, 11.6).rotateZ(-s * 0.75).translate(s * 1.55, wallTop + 1.45, 0));
+  const tower = box(2.8, 15 - base, 2.8, 0, (15 + base) / 2, 4.2);
+  const spire = new THREE.ConeGeometry(2.2, 6, 4).rotateY(Math.PI / 4).translate(0, 18, 4.2);
+  const windows = [...[-2.5, 0, 2.5].flatMap(z => [box(0.06, 2.2, 0.9, 3.53, 3, z), box(0.06, 2.2, 0.9, -3.53, 3, z)]), box(1.2, 1.2, 0.06, 0, 12, 5.63), box(1.2, 1.2, 0.06, 0, 12, 2.77)];
+  return [{ geo: merge([nave, tower]), mat: matPlasterW }, { geo: merge([...roof, spire]), mat: matRoofDark }, { geo: merge(windows), mat: matGlassBlue },
+    { geo: box(0.3, 0.3, 0.06, 0, 13.4, 5.65), mat: matWarm }];
+})();
+
+const matWater = M(0x2c5f6e, { roughness: 0.15, metalness: 0.2, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+const matSnowBridge = new THREE.MeshStandardMaterial({ color: 0xf3f7fb, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -6, side: THREE.DoubleSide });
+const matLip = M(0xeef4fa, { roughness: 0.95 });
+const matCable = new THREE.LineBasicMaterial({ color: 0x2a2e33 });
+
+export { PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable };

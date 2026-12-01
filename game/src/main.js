@@ -1,495 +1,12 @@
+import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
+import { chunks, ensureChunks, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
+import { HOUSE, roofOff } from './houses.js';
+import { PALETTES, SFN, applyPalette, camera, canvas, pal, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
+import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
+import { BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApi } from './api.js';
 
-// ---------- helpers ----------
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const $ = id => document.getElementById(id);
-const fmt = n => Math.floor(n).toLocaleString('en-US');
-const fmtTime = ms => { const t = Math.max(0, Math.round(ms / 10)); const m = Math.floor(t / 6000), s = Math.floor(t / 100) % 60, c = t % 100; return `${m}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
-const LS = {
-  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
-};
-
-// ---------- seeded RNG ----------
-function xmur3(str) {
-  let h = 1779033703 ^ str.length;
-  for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
-  return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (h ^= h >>> 16) >>> 0; };
-}
-function mulberry32(a) {
-  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const rngFor = s => mulberry32(xmur3(s)());
-
-// ---------- day / week ----------
-const now = new Date();
-const pad = n => String(n).padStart(2, '0');
-const TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-const DAYNUM = Math.max(1, Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2026, 11, 1)) / 864e5) + 1);
-function isoWeek(dt) {
-  const d = new Date(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()));
-  const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day);
-  const y = d.getUTCFullYear(), w = Math.ceil(((d - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
-  return `${y}-W${pad(w)}`;
-}
-const WEEK = isoWeek(now);
-
-// ---------- world shape ----------
-// PLAY = half width of the drivable slope, EDGE = half width of the generated terrain (walls beyond PLAY)
-const S = 0.32, L = 60, PLAY = 36, EDGE = 80, STEP = 1 / 60, FIN = 2200;
-const PALETTES = [
-  { name: 'Clear Morning', top: '#4f86cf', fog: '#d6e5f4', sun: 0xfff1dc, sunI: 2.6, hs: 0xcfe2ff, hg: 0xeef2f8, hi: 1.0, sp: [-30, 45, 25], fn: 70, ff: 260, snow: false },
-  { name: 'Overcast, Snowfall', top: '#8f9cab', fog: '#cdd3da', sun: 0xffffff, sunI: 1.1, hs: 0xe4e9ef, hg: 0xd9dee5, hi: 1.6, sp: [-10, 50, 10], fn: 35, ff: 170, snow: true },
-  { name: 'Evening Sun', top: '#4e63a0', fog: '#efc3a2', sun: 0xffb27a, sunI: 2.8, hs: 0xb8c4e8, hg: 0xf3d9c8, hi: 0.8, sp: [45, 18, 20], fn: 60, ff: 240, snow: false },
-];
-let world;
-function makeWorld(seed, finite) {
-  const r = rngFor('world:' + seed);
-  return { seed, finite, p: [...Array(16)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3) };
-}
-function height(x, d) {
-  const w = world;
-  let h = -d * S;
-  h += 1.6 * Math.sin(x * 0.06 + w.p[0]) * Math.sin(d * 0.035 + w.p[1]);
-  h += 0.7 * Math.sin(d * 0.09 + x * 0.04 + w.p[2]);
-  h += 0.35 * Math.sin(x * 0.21 + w.p[3]) * Math.cos(d * 0.13 + w.p[4]);
-  h += 5 * Math.sin(x * 0.017 + w.p[5]) * Math.sin(d * 0.008 + w.p[6]); // broad ridges and bowls across the slope
-  const e = Math.max(0, Math.abs(x) - PLAY + 6);
-  return h + e * e * 0.04;
-}
-const nearFinish = d => world.finite && d > FIN - 50 && d < FIN + 70;
-// Two seeded lanes wind down the slope and are never blocked by trees, rocks, crevasses or houses,
-// so there is always a way through (in forests they show up as trails). Gentle enough to steer.
-const LANE = 3.2;
-const laneX = (k, d) => { const p = world.p; return clamp((PLAY - 6) * (0.6 * Math.sin(d * (0.008 + 0.003 * k) + p[12 + k]) + 0.4 * Math.sin(d * (0.021 + 0.005 * k) + p[14 + k])), -(PLAY - 5), PLAY - 5); };
-const inLane = (x, d, m = 0) => Math.abs(x - laneX(0, d)) < LANE + m || Math.abs(x - laneX(1, d)) < LANE + m;
-// 0 at the start, 1 at the daily finish, keeps growing to 1.5 in endless
-const difficulty = d => clamp(d / 2000, 0, 1.5);
-
-// ---------- biomes ----------
-// The slope is split into seeded cells (BW wide, BD long) with wavy borders, so zones change
-// both downhill and from left to right. Same seed = same map for everyone.
-const FOREST = 0, PLAINS = 1, GLACIER = 2, VILLAGE = 3;
-const BIOME_NAMES = ['Forest', 'Plains', 'Glacier', 'Village'];
-const BW = 36, BD = 420, RW = 7; // biome cell width/length, road width
-function ihash(a, b, s) {
-  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ s;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function biome(x, d) {
-  const w = world;
-  const xw = x + 8 * Math.sin(d * 0.011 + w.p[7]) + 3 * Math.sin(d * 0.04 + w.p[8]);
-  const dw = d + 50 * Math.sin(x * 0.06 + w.p[9]);
-  if (dw < 120 && Math.abs(xw) < 70) return PLAINS; // open start meadow
-  const u = ihash(Math.floor(xw / BW), Math.floor(dw / BD), w.bs);
-  return u < 0.36 ? FOREST : u < 0.66 ? PLAINS : u < 0.84 ? GLACIER : VILLAGE;
-}
-// One road across the slope per cell row and one down the slope per cell column; they only exist inside villages.
-const crossRoadD = j => j * BD + BD * (0.35 + 0.3 * ihash(j, 77, world.bs));
-const mainRoadX = i => i * BW + BW * (0.35 + 0.3 * ihash(i, 91, world.bs));
-function onRoad(x, d, margin = 0) {
-  if (Math.abs(x) > PLAY) return false;
-  const hw = RW / 2 + margin, j = Math.floor(d / BD), i = Math.floor(x / BW);
-  for (let jj = j - 1; jj <= j + 1; jj++) { const rd = crossRoadD(jj); if (Math.abs(d - rd) < hw && biome(x, rd) === VILLAGE) return true; }
-  for (let ii = i - 1; ii <= i + 1; ii++) { const rx = mainRoadX(ii); if (Math.abs(x - rx) < hw && biome(rx, d) === VILLAGE) return true; }
-  return false;
-}
-const SNOW = 0, ROAD = 1, ICE = 2;
-function surface(x, d) {
-  if (onRoad(x, d)) return ROAD;
-  return biome(x, d) === GLACIER && !nearFinish(d) ? ICE : SNOW;
-}
-
-// ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-$('stage').appendChild(renderer.domElement);
-const canvas = renderer.domElement;
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 600);
-const hemi = new THREE.HemisphereLight();
-scene.add(hemi);
-const sun = new THREE.DirectionalLight();
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 200 });
-sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
-scene.add(sun, sun.target);
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
-
-function canvasTex(w, h, draw) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-const skyTex = (top, bottom) => canvasTex(2, 256, (g) => { const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, top); gr.addColorStop(0.7, bottom); gr.addColorStop(1, bottom); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); });
-const puffTex = canvasTex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
-const checkerTex = canvasTex(256, 32, (g) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#10202f' : '#ffffff'; g.fillRect(i * 16, j * 16, 16, 16); } });
-const bannerTex = canvasTex(1024, 96, (g, w, h) => { g.fillStyle = '#e3262f'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 800 64px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FINISH  ·  DAILY DESCENT  ·  FINISH', w / 2, h / 2 + 2); });
-
-let pal;
-function applyPalette(p) {
-  pal = p;
-  if (scene.background) scene.background.dispose();
-  scene.background = skyTex(p.top, p.fog);
-  scene.fog = new THREE.Fog(p.fog, p.fn, p.ff);
-  hemi.color.set(p.hs); hemi.groundColor.set(p.hg); hemi.intensity = p.hi;
-  sun.color.set(p.sun); sun.intensity = p.sunI;
-  snowfall.visible = p.snow;
-}
-
-// ---------- shared geometry ----------
-const STD = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
-const matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, vertexColors: true });
-const matTrunk = STD(0x4a3426, { roughness: 1 }), matFol = STD(0x1f3b2d, { flatShading: true }), matCap = STD(0xf2f6fa, { flatShading: true });
-const matRock = STD(0x6b6f75, { roughness: 0.95, flatShading: true });
-const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.85, roughness: 0.25, emissive: 0x6b4a00, emissiveIntensity: 0.4 });
-const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
-const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
-const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
-const matRoad = STD(0x5b6068, { roughness: 0.95, ...OVERLAY, polygonOffsetFactor: -2 });
-const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 6).translate(0, 0.7, 0);
-const folGeo = mergeGeometries([new THREE.ConeGeometry(1.9, 3, 8).translate(0, 2.3, 0), new THREE.ConeGeometry(1.45, 3, 8).translate(0, 3.7, 0)]);
-const capGeo = new THREE.ConeGeometry(0.75, 1.2, 8).translate(0, 4.75, 0);
-const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
-const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6);
-// small / medium / big kicker: width, length, lip height, launch speed (vy0 + v * vyk), clear landing zone, pole colour
-const RAMPS = [
-  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, clear: 22, mat: STD(0x3bb273) },
-  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, clear: 32, mat: STD(0xff7a1a) },
-  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, clear: 55, mat: STD(0xe3262f) },
-];
-const finishPostGeo = new THREE.CylinderGeometry(0.25, 0.25, 6.5, 10), finishBannerGeo = new THREE.BoxGeometry(19.5, 1.5, 0.2);
-const matBanner = new THREE.MeshStandardMaterial({ map: bannerTex }), finishBannerMats = [matRed, matRed, matRed, matRed, matBanner, matBanner];
-checkerTex.wrapS = THREE.RepeatWrapping;
-const matFinish = new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
-const rampGeo = (() => {
-  const g = new THREE.BoxGeometry(3.2, 1, 4.5); const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0 && p.getY(i) > 0) p.setY(i, -0.5);
-  g.translate(0, 0.5, 0); g.computeVertexNormals(); return g;
-})();
-
-// ---------- chalets ----------
-// Dug into the slope: the uphill roof edge sits at snow level, so you can ride up onto the snowy roof,
-// over the ridge and fly off the downhill edge. Only the walls are solid. Local frame: origin = ground at
-// the house centre, +z = uphill. Roof height (top of the snow) at distance u from the ridge: ridge - pitch * u.
-const HOUSE = { hw: 3, hd: 3.5, rw: 3.6, rd: 4.3 }; // wall half width/depth, roof half width/depth (with overhang)
-HOUSE.eave = S * HOUSE.rd + 0.05; HOUSE.ridge = HOUSE.eave + 0.9; HOUSE.pitch = (HOUSE.ridge - HOUSE.eave) / HOUSE.rd;
-const roofLocalY = z => HOUSE.ridge - HOUSE.pitch * Math.abs(z);
-// height of the roof above the snow at (x, d), or -1 when not over the roof
-function roofOff(h, x, d) {
-  if (Math.abs(x - h.x) > HOUSE.rw || Math.abs(d - h.d) > HOUSE.rd) return -1;
-  return h.y0 + roofLocalY(d - h.d) - height(x, d);
-}
-const HOUSE_PARTS = (() => {
-  const { hw, hd, rw, rd, ridge, pitch } = HOUSE;
-  const box = (w, h, dz, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h, dz); if (rx) g.rotateX(rx); return g.translate(x, y, z); };
-  const wallTop = roofLocalY(hd) - 0.4, base = -S * hd - 1.4, front = -hd; // front = downhill facade
-  // gable triangles under the roof on both sides
-  const gable = (() => {
-    const pos = [], idx = [];
-    for (const sx of [-1, 1]) { const o = pos.length / 3; pos.push(sx * hw, wallTop, -hd, sx * hw, wallTop, hd, sx * hw, ridge - 0.4, 0); idx.push(o, o + 1, o + 2); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0), 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
-  })();
-  const slope = Math.atan(pitch), len = Math.hypot(rd, ridge - roofLocalY(rd)) + 0.05;
-  const roof = (thick, inset, drop) => [-1, 1].map(sz => box(2 * rw - inset, thick, len - inset, 0, (ridge + roofLocalY(rd)) / 2 - drop - thick / 2, sz * rd / 2, sz * slope));
-  const win = (x, y, z, alongX) => alongX ? box(0.8, 0.75, 0.06, x, y, z) : box(0.06, 0.75, 0.8, x, y, z);
-  const winY = [0.55, -0.95];
-  const windows = [win(-1.5, winY[0], front - 0.03, true), win(1.5, winY[0], front - 0.03, true), win(-1.6, winY[1], front - 0.03, true),
-    win(-hw - 0.03, winY[0], -1, false), win(hw + 0.03, winY[0], -1, false), win(-hw - 0.03, winY[0], 1.4, false), win(hw + 0.03, winY[0], 1.4, false)];
-  const shutters = [];
-  for (const [x, y] of [[-1.5, winY[0]], [1.5, winY[0]], [-1.6, winY[1]]]) for (const sx of [-1, 1]) shutters.push(box(0.35, 0.8, 0.05, x + sx * 0.6, y, front - 0.05));
-  for (const sx of [-1, 1]) for (const z of [-1, 1.4]) for (const sz of [-1, 1]) shutters.push(box(0.05, 0.8, 0.35, sx * (hw + 0.05), winY[0], z + sz * 0.6));
-  const trim = [
-    ...[-1, 1].flatMap(sx => [-1, 1].map(sz => box(0.22, wallTop - base, 0.22, sx * hw, (wallTop + base) / 2, sz * hd))), // corner posts
-    box(2 * hw + 0.3, 0.18, 0.25, 0, wallTop - 0.1, front), box(2 * hw + 0.3, 0.18, 0.25, 0, -0.4, front),             // beams
-    box(2 * hw - 0.4, 0.12, 1.0, 0, -0.42, front - 0.55),                                                                 // balcony floor
-    box(2 * hw - 0.4, 0.09, 0.08, 0, 0.45, front - 1.02), box(2 * hw - 0.4, 0.09, 0.08, 0, -0.1, front - 1.02),          // balcony rails
-    ...[...Array(11)].map((_, k) => box(0.07, 0.55, 0.06, -hw + 0.3 + k * (2 * hw - 0.6) / 10, 0.17, front - 1.02)),       // balusters
-    box(1.2, 0.1, 0.5, 1.4, -1.2 + 1.85, front - 0.25),                                                                   // canopy over the door
-  ];
-  const STDP = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
-  return [
-    { geo: box(2 * hw, wallTop - base, 2 * hd, 0, (wallTop + base) / 2, 0), mat: STDP(0xffffff),
-      colors: [0xa8743f, 0xd8b98a, 0x9c6b45, 0x7a4b2a].map(c => new THREE.Color(c)) },                                       // wood / ochre plaster variants + log cabin
-    { geo: mergeGeometries([...roof(0.32, 0, 0.2), ...trim, gable]), mat: STDP(0x5a3520, { flatShading: true, side: THREE.DoubleSide }) }, // dark wood gables, roof, trim
-    { geo: mergeGeometries(roof(0.2, 0.06, 0)), mat: STDP(0xf6f9fc, { roughness: 0.95 }) },                                  // snow on the roof
-    { geo: mergeGeometries(windows), mat: STDP(0xffd98a, { emissive: 0x8a5a10, emissiveIntensity: 0.55 }) },
-    { geo: mergeGeometries(shutters), mat: STDP(0xffffff), colors: [0x2f6b3a, 0x9c2a2a, 0x2c4f7a, 0x2f6b3a].map(c => new THREE.Color(c)) },
-    { geo: mergeGeometries([box(1, 1.7, 0.08, 1.4, -1.2 + 0.85 - 0.1, front - 0.04), box(0.55, 1.2, 0.55, 2.1, ridge - 0.15, 1.2)]), mat: STDP(0x3a2a22) }, // door, chimney
-  ];
-})();
-
-const DEER = { body: new THREE.BoxGeometry(1.15, 0.5, 0.42), neck: new THREE.BoxGeometry(0.22, 0.55, 0.2), head: new THREE.BoxGeometry(0.38, 0.22, 0.2), tail: new THREE.BoxGeometry(0.12, 0.14, 0.3), leg: new THREE.BoxGeometry(0.08, 0.82, 0.08) };
-function makeDeer() {
-  const g = new THREE.Group(), legs = [];
-  const add = (geo, mat, x, y, z, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  add(DEER.body, matDeer, 0, 1.05, 0);
-  add(DEER.neck, matDeer, 0.55, 1.4, 0).rotation.z = -0.5;
-  add(DEER.head, matDeer, 0.8, 1.68, 0);
-  add(DEER.tail, matWhite, -0.6, 1.15, 0);
-  for (const [lx, lz] of [[0.45, 0.15], [0.45, -0.15], [-0.45, 0.15], [-0.45, -0.15]]) {
-    const pivot = new THREE.Group(); pivot.position.set(lx, 0.82, lz); g.add(pivot);
-    add(DEER.leg, matDeer, 0, -0.41, 0, pivot); legs.push(pivot);
-  }
-  return { g, legs };
-}
-
-// ---------- chunks ----------
-const chunks = new Map();
-// flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
-function stripGeo(ax, ad, bx, bd, w, yo, uScale = 1) {
-  const len = Math.hypot(bx - ax, bd - ad) || 1, n = Math.max(1, Math.ceil(len / 2));
-  const nx = -(bd - ad) / len, nd = (bx - ax) / len, pos = [], uv = [], idx = [];
-  for (let k = 0; k <= n; k++) {
-    const t = k / n, cx = ax + (bx - ax) * t, cd = ad + (bd - ad) * t;
-    for (const s of [-1, 1]) { const x = cx + nx * w / 2 * s, d = cd + nd * w / 2 * s; pos.push(x, height(x, d) + yo, -d); uv.push(t * len / uScale, s < 0 ? 0 : 1); }
-  }
-  for (let k = 0; k < n; k++) { const a = 2 * k; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); return g;
-}
-// contiguous [a, b] ranges inside [from, to] where pred holds, sampled every `step` metres
-function runs(from, to, step, pred) {
-  const out = []; let a = null, prev = from;
-  for (let v = from; v <= to + 1e-6; v += step) { const ok = pred(v); if (ok && a === null) a = v; if (!ok && a !== null) { out.push([a, prev]); a = null; } prev = v; }
-  if (a !== null) out.push([a, prev]);
-  return out.filter(([p, q]) => q - p >= step);
-}
-// distance from (x, d) to the crevasse rectangle, 0 inside
-function crevDist(c, x, d) {
-  const dx = x - c.x, dd = d - c.d, lx = dx * c.ca + dd * c.sa, ld = -dx * c.sa + dd * c.ca;
-  return Math.hypot(Math.max(0, Math.abs(lx) - c.len / 2), Math.max(0, Math.abs(ld) - c.wid / 2));
-}
-// A crevasse is a hole in the terrain: the opening (draped on the snow) writes a stencil value, then the inside of a box
-// reaching down is drawn only where that value is set. Back faces of a convex box never overlap, so no depth test is needed.
-let crevRef = 0;
-function addCrevasse(g, disposables, c) {
-  const ref = (crevRef++ % 254) + 1, ex = c.ca * c.len / 2, ed = c.sa * c.len / 2;
-  const maskGeo = stripGeo(c.x - ex, c.d - ed, c.x + ex, c.d + ed, c.wid, 0.03);
-  const maskMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4,
-    stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
-  const mask = new THREE.Mesh(maskGeo, maskMat); mask.renderOrder = 1; g.add(mask);
-  let top = -Infinity;
-  for (const s of [-1, 1]) for (const q of [-1, 1]) { const x = c.x + s * ex - q * c.sa * c.wid / 2, d = c.d + s * ed + q * c.ca * c.wid / 2; top = Math.max(top, height(x, d)); }
-  const depth = 7 + c.wid * 2, box = new THREE.BoxGeometry(c.len, depth, c.wid, 1, 10, 1).toNonIndexed();
-  // drop the top face; walls go from a thin bright ice rim to deep blue and almost black at the bottom
-  const bp = box.attributes.position, bn = box.attributes.normal, keep = [], colors = [];
-  for (let v = 0; v < bp.count; v++) {
-    if (bn.getY(v) > 0.5) continue;
-    const y = bp.getY(v), u = (y + depth / 2) / depth, e = u ** 6, rim = u > 0.97 ? 1 : 0;
-    keep.push(bp.getX(v), y, bp.getZ(v));
-    colors.push(lerp(lerp(0.01, 0.1, e), 0.75, rim), lerp(lerp(0.04, 0.38, e), 0.92, rim), lerp(lerp(0.12, 0.66, e), 1, rim));
-  }
-  box.dispose();
-  const tg = new THREE.BufferGeometry();
-  tg.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3)); tg.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const tMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthTest: false, depthWrite: false,
-    stencilWrite: true, stencilRef: ref, stencilFunc: THREE.EqualStencilFunc });
-  const trench = new THREE.Mesh(tg, tMat); trench.renderOrder = 2;
-  trench.position.set(c.x, top + 0.4 - depth / 2, -c.d); trench.rotation.y = Math.atan2(c.sa, c.ca); g.add(trench);
-  disposables.push(maskGeo, maskMat, tg, tMat);
-}
-function inCrevasse(c, x, d, m = 0) {
-  const dx = x - c.x, dd = d - c.d, lx = dx * c.ca + dd * c.sa, ld = -dx * c.sa + dd * c.ca;
-  return Math.abs(lx) < c.len / 2 + m && Math.abs(ld) < c.wid / 2 + m;
-}
-function buildChunk(i) {
-  const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L, diff = difficulty(d0);
-  const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], crevs = [], roads = [];
-  const g = new THREE.Group(), disposables = [];
-  const rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
-
-  // ramps: the only place for tricks, spread over the whole slope, most on open plains
-  for (let k = 0; k < 2; k++) {
-    const x = rx(10), d = rd(), b = biome(x, d), u = r();
-    if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6) || inLane(x, d, 3)) continue; // the safe lanes never force a jump
-    // big kickers get more common further down
-    const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2;
-    ramps.push({ x, d, size, ...RAMPS[size] });
-  }
-  // ramp plus a landing area that fans out, since you can take off at an angle
-  const rampZone = (o, x, d, m) => d > o.d - o.len - m && d < o.d + o.clear && Math.abs(o.x - x) < m + o.w + 0.5 + Math.max(0, d - o.d) * 0.25;
-  // crevasses on glaciers: longer, wider and more frequent further down
-  for (let k = 0; k < 6; k++) {
-    const x = rx(6), d = d0 + 10 + r() * (L - 20); // stay inside the chunk so the ice halo is not cut off
-    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.08 + 0.35 * diff) continue;
-    const a = (r() - 0.5) * 0.6, c = { x, d, len: 6 + r() * 10 + diff * 6, wid: 1.8 + r() * 1.0 + diff * 0.8, ca: Math.cos(a), sa: Math.sin(a) };
-    if (crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + c.len) / 2 + 4) || ramps.some(o => rampZone(o, x, d, c.len / 2 + 2))) continue;
-    let blocksLane = false;
-    for (let t = -1; t <= 1; t += 0.25) blocksLane ||= inLane(x + c.ca * c.len / 2 * t, d + c.sa * c.len / 2 * t, c.wid / 2 + 1);
-    if (blocksLane) continue;
-    crevs.push(c);
-  }
-  const inAnyCrev = (x, d, m) => crevs.some(c => inCrevasse(c, x, d, m));
-  // coin lines
-  for (let k = 0; k < 2; k++) {
-    const x = rx(6), cd = d0 + r() * L * 0.6, n = 5 + Math.floor(r() * 4), ph = r() * 6.28;
-    for (let q = 0; q < n; q++) { const d = cd + q * 3.2, cx = x + Math.sin(q * 0.7 + ph) * 1.6; if (d >= 25 && !inAnyCrev(cx, d, 1.5)) coins.push({ x: cx, d }); }
-  }
-  // rocks
-  for (let k = 0; k < 8; k++) {
-    const x = rx(4), d = rd(), b = biome(x, d);
-    if (d < 120 || nearFinish(d) || r() > [0.1, 0.2, 0.3, 0][b] * (0.15 + 0.85 * diff) || inLane(x, d, 1.7) || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || ramps.some(o => rampZone(o, x, d, 2))) continue;
-    const rr = 0.7 + r() * 0.5;
-    rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 });
-  }
-  // villages: roads plus houses lining them
-  const village = (x, d) => biome(x, d) === VILLAGE;
-  const { rw: HW, rd: HD } = HOUSE;
-  const houseOk = (x, d) => Math.abs(x) < PLAY - HW - 1 && !nearFinish(d)
-    && [[0, 0], [-HW, -HD], [HW, -HD], [-HW, HD], [HW, HD]].every(([ox, od]) => !onRoad(x + ox, d + od, 0.3))
-    && huts.every(h => Math.abs(h.x - x) > 2 * HW + 1.5 || Math.abs(h.d - d) > 2 * HD + 1.5)
-    && coins.every(c => Math.abs(c.x - x) > HW + 1 || Math.abs(c.d - d) > HD + 1)
-    && !inLane(x, d - HD, HW + 0.5) && !inLane(x, d, HW + 0.5) && !inLane(x, d + HD, HW + 0.5)
-    && !ramps.some(o => rampZone(o, x, d, HD)) && !inAnyCrev(x, d, HD + 2);
-  for (let j = Math.floor(d0 / BD) - 1; j <= Math.floor(d1 / BD) + 1; j++) {
-    const yd = crossRoadD(j); if (yd < d0 || yd >= d1) continue;
-    for (const [xa, xb] of runs(-PLAY, PLAY, 4, x => village(x, yd))) {
-      roads.push([xa - 2, yd, xb + 2, yd]);
-      for (let x = xa + 6; x < xb - 6; x += 12 + r() * 4) for (const s of [-1, 1]) {
-        const hx = x + (r() - 0.5) * 3, hd = yd + s * (RW / 2 + 5 + r() * 2);
-        if (r() < 0.65 && houseOk(hx, hd)) huts.push({ x: hx, d: hd });
-      }
-    }
-  }
-  for (let ii = Math.floor(-PLAY / BW) - 1; ii <= Math.floor(PLAY / BW); ii++) {
-    const xr = mainRoadX(ii); if (Math.abs(xr) > PLAY - 5) continue;
-    for (const [da, db] of runs(d0, d1, 2, d => village(xr, d))) {
-      roads.push([xr, da, xr, db]);
-      for (let d = da + 4; d < db - 2; d += 13 + r() * 4) for (const s of [-1, 1]) {
-        const hx = xr + s * (RW / 2 + 5 + r() * 2), hd = d + (r() - 0.5) * 3;
-        if (r() < 0.65 && houseOk(hx, hd)) huts.push({ x: hx, d: hd });
-      }
-    }
-  }
-  // lone cabin in the open
-  if (r() < 0.5) {
-    const x = rx(6), d = rd(), b = biome(x, d);
-    if (d > 140 && (b === FOREST || b === PLAINS) && houseOk(x, d)) huts.push({ x, d, lone: true });
-  }
-  // deer, they start walking when you come close
-  if (d0 > 280 && r() < 0.4 * Math.min(1, diff + 0.2)) {
-    const d = rd(), dir = r() < 0.5 ? -1 : 1, x0 = -dir * (PLAY + 4 + r() * 6), b = biome(-x0 * 0.5, d);
-    if (!nearFinish(d) && b !== GLACIER && b !== VILLAGE) animals.push({ kind: 'deer', x0, x: x0, d, dir, sp: 3.5 + r() * 2.5, trig: false, t0: 0, rad: 0.8, h: 1.1 });
-  }
-  huts.forEach((h, k) => Object.assign(h, { kind: 'hut', rad: 5, h: 99, y0: height(h.x, h.d), look: h.lone ? 3 : (k + i) % 3 }));
-  obs.push(...rocks, ...huts);
-
-  // trees, density depends on the biome; forests have clearings and lanes
-  const clearOf = (x, d) => coins.every(c => Math.abs(c.x - x) > 2 || Math.abs(c.d - d) > 2)
-    && obs.every(o => Math.abs(o.d - d) > o.rad + 2 || Math.hypot(o.x - x, o.d - d) > o.rad + 2)
-    && !ramps.some(o => rampZone(o, x, d, 3)) && !inAnyCrev(x, d, 2.5) && !onRoad(x, d, 1.5);
-  const dens = [Math.min(0.022, 0.003 + 0.019 * diff), 0.0006 + 0.002 * diff, 0, 0.001 + 0.002 * diff], N = Math.floor(2 * EDGE * L * 0.034);
-  for (let k = 0; k < N; k++) {
-    const x = (r() * 2 - 1) * EDGE, d = rd(), s = 0.75 + r() * 0.7, ry = r() * 6.28, roll = r(), ax = Math.abs(x);
-    let p = 0.85;
-    if (ax < PLAY - 1) {
-      const b = biome(x, d);
-      p = dens[b] / 0.034;
-      if (b === FOREST && Math.sin(x * 0.09 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.1;
-    }
-    if (roll > p) continue;
-    if (ax < PLAY && inLane(x, d, 0.4 * s)) continue;
-    if (d > -18 && d < 28 && ax < 16) continue;
-    if (world.finite && Math.abs(d - FIN) < 6) continue;
-    if (!clearOf(x, d)) continue;
-    trees.push({ x, d, s, ry });
-  }
-  for (const t of trees) obs.push({ kind: 'tree', x: t.x, d: t.d, rad: 0.3 * t.s + 0.12, h: 0.3 }); // trunk only, any jump clears it
-
-  // terrain, glaciers tinted icy blue
-  const geo = new THREE.PlaneGeometry(2 * EDGE, L, 128, 48);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position, nrm = geo.attributes.normal, col = new Float32Array(pos.count * 3);
-  for (let v = 0; v < pos.count; v++) {
-    const x = pos.getX(v), d = d0 + L / 2 - pos.getZ(v);
-    pos.setXYZ(v, x, height(x, d), -d);
-    const hx = height(x + 0.5, d) - height(x - 0.5, d), hd = height(x, d + 0.5) - height(x, d - 0.5), len = Math.hypot(hx, 1, hd);
-    nrm.setXYZ(v, -hx / len, 1 / len, hd / len);
-    const t = 0.955 + 0.045 * Math.sin(x * 0.3 + d * 0.17) * Math.sin(d * 0.05 - x * 0.11);
-    let cr = 0.975, cg = 0.985, cb = 1;
-    if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
-    // blue ice fading out around each crevasse
-    let ice = 0;
-    for (const c of crevs) ice = Math.max(ice, 1 - clamp(crevDist(c, x, d) / 8, 0, 1));
-    if (ice > 0) { const e = ice * ice * (3 - 2 * ice) * 0.9; cr = lerp(cr, 0.22, e); cg = lerp(cg, 0.55, e); cb = lerp(cb, 0.9, e); }
-    col[v * 3] = t * cr; col[v * 3 + 1] = t * cg; col[v * 3 + 2] = t * cb;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.computeBoundingSphere(); geo.computeBoundingBox();
-  const terrain = new THREE.Mesh(geo, matSnow); terrain.receiveShadow = true; g.add(terrain);
-  disposables.push(geo);
-  const addStrip = (sg, mat) => { const m = new THREE.Mesh(sg, mat); m.receiveShadow = true; g.add(m); disposables.push(sg); };
-
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  if (trees.length) {
-    const meshes = [trunkGeo, folGeo, capGeo].map((gg, j) => new THREE.InstancedMesh(gg, [matTrunk, matFol, matCap][j], trees.length));
-    trees.forEach((t, k) => {
-      q.setFromAxisAngle(up, t.ry); sv.set(t.s, t.s * (0.9 + 0.25 * ((k * 0.618) % 1)), t.s); pv.set(t.x, height(t.x, t.d) - 0.15, -t.d);
-      m4.compose(pv, q, sv); for (const m of meshes) m.setMatrixAt(k, m4);
-    });
-    for (const m of meshes) { m.castShadow = true; m.computeBoundingSphere(); g.add(m); }
-  }
-  if (rocks.length) {
-    const m = new THREE.InstancedMesh(rockGeo, matRock, rocks.length);
-    rocks.forEach((o, k) => { q.setFromAxisAngle(up, o.d); m4.compose(pv.set(o.x, height(o.x, o.d) - 0.1 * o.r, -o.d), q, sv.set(o.r * 1.2, o.r * 0.75, o.r)); m.setMatrixAt(k, m4); });
-    m.castShadow = true; m.computeBoundingSphere(); g.add(m);
-  }
-  for (const [ax, ad, bx, bd] of roads) addStrip(stripGeo(ax, ad, bx, bd, RW, 0.06), matRoad);
-  for (const c of crevs) addCrevasse(g, disposables, c);
-  if (huts.length) for (const part of HOUSE_PARTS) {
-    const m = new THREE.InstancedMesh(part.geo, part.mat, huts.length);
-    huts.forEach((h, k) => { m.setMatrixAt(k, m4.makeTranslation(h.x, h.y0, -h.d)); if (part.colors) m.setColorAt(k, part.colors[h.look]); });
-    m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); g.add(m);
-  }
-  for (const rp of ramps) {
-    const m = new THREE.Mesh(rampGeo, matRamp); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
-    m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = true; m.receiveShadow = true; g.add(m);
-    const lip = rp.d + rp.len / 2; // poles at the lip, coloured by size
-    for (const s of [-1, 1]) { const px = rp.x + s * (rp.w + 0.15), p = new THREE.Mesh(poleGeo, rp.mat); p.scale.y = 0.8 + rp.size * 0.4; p.position.set(px, height(px, lip) + 0.8 * p.scale.y, -lip); g.add(p); }
-  }
-  for (const a of animals) { const dm = makeDeer(); a.mesh = dm.g; a.legs = dm.legs; a.mesh.rotation.y = a.dir > 0 ? 0 : Math.PI; g.add(a.mesh); obs.push(a); }
-  for (const c of coins) { c.mesh = new THREE.Mesh(coinGeo, matCoin); c.mesh.position.set(c.x, height(c.x, c.d) + 1.0, -c.d); c.mesh.rotation.y = c.d; g.add(c.mesh); }
-  if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
-  scene.add(g);
-  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, disposables });
-}
-// finish line across the whole slope, with banner gates spread over the width
-function addFinish(g, disposables) {
-  for (const cx of [-16, 16]) {
-    for (const s of [-1, 1]) {
-      const x = cx + s * 9.5, post = new THREE.Mesh(finishPostGeo, matRed);
-      post.position.set(x, height(x, FIN) + 3.25, -FIN); post.castShadow = true; g.add(post);
-    }
-    const banner = new THREE.Mesh(finishBannerGeo, finishBannerMats);
-    banner.position.set(cx, height(cx, FIN) + 5.8, -FIN); banner.castShadow = true; g.add(banner);
-  }
-  const sg = stripGeo(-PLAY, FIN, PLAY, FIN, 1.6, 0.05, 19);
-  const stripe = new THREE.Mesh(sg, matFinish); stripe.receiveShadow = true; g.add(stripe); disposables.push(sg);
-}
-function disposeChunk(c) {
-  for (const d of c.disposables) d.dispose();
-  c.g.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
-  scene.remove(c.g);
-}
-function ensureChunks(from, to) {
-  const a = Math.floor(from / L), b = Math.floor(to / L);
-  for (const [i, c] of chunks) if (i < a || i > b) { disposeChunk(c); chunks.delete(i); }
-  for (let i = a; i <= b; i++) if (!chunks.has(i)) buildChunk(i);
-}
-function resetChunks() { for (const c of chunks.values()) disposeChunk(c); chunks.clear(); ensureChunks(-220, 260); }
 
 // ---------- skier ----------
 const skier = new THREE.Group(), body = new THREE.Group();
@@ -521,11 +38,6 @@ const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xffffff
 spray.frustumCulled = false; scene.add(spray);
 function emit(x, y, z, vx, vy, vz) { const p = sp[spIdx]; spIdx = (spIdx + 1) % SPN; Object.assign(p, { life: 0.5 + Math.random() * 0.35, x, y, z, vx, vy, vz }); }
 
-const SFN = 1400, sfPos = new Float32Array(SFN * 3);
-for (let k = 0; k < SFN * 3; k++) sfPos[k] = (Math.random() - 0.5) * 60;
-const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THREE.BufferAttribute(sfPos, 3));
-const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
-snowfall.frustumCulled = false; scene.add(snowfall);
 
 const TN = 260, trail = [];
 const trPos = new Float32Array(TN * 2 * 3), trIdx = [];
@@ -585,48 +97,6 @@ function updateAvalanche(dt, gap) {
   }
 }
 
-// ---------- audio ----------
-const AU = { ctx: null, muted: false };
-function initAudio() {
-  if (AU.ctx) { if (AU.ctx.resume) AU.ctx.resume(); return; }
-  try {
-    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-    const ctx = new C(), sr = ctx.sampleRate, len = sr * 2; AU.ctx = ctx;
-    const brown = ctx.createBuffer(1, len, sr), bd = brown.getChannelData(0); let last = 0;
-    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; bd[i] = last * 3.5; }
-    const white = ctx.createBuffer(1, len, sr), wd = white.getChannelData(0);
-    for (let i = 0; i < len; i++) wd[i] = Math.random() * 2 - 1;
-    AU.white = white;
-    AU.master = ctx.createGain(); AU.master.gain.value = AU.muted ? 0 : 0.8; AU.master.connect(ctx.destination);
-    const loop = (buf, type, f, q) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; if (q) fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(AU.master); s.start(); return g; };
-    AU.rumble = loop(brown, 'lowpass', 140); AU.wind = loop(white, 'bandpass', 700, 0.5);
-  } catch (e) { AU.ctx = null; }
-}
-function setGain(g, v) { if (AU.ctx && g) g.gain.setTargetAtTime(v, AU.ctx.currentTime, 0.12); }
-function tone(freqs, type, vol, len, gap = 0.06) {
-  const ctx = AU.ctx, t = ctx.currentTime;
-  freqs.forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), s = t + i * gap; o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, s + len); o.connect(g).connect(AU.master); o.start(s); o.stop(s + len + 0.02); });
-}
-function sfx(type) {
-  const ctx = AU.ctx; if (!ctx) return;
-  try {
-    if (type === 'coin') return tone([1320, 1980], 'triangle', 0.16, 0.18);
-    if (type === 'boost') return tone([520, 780, 1040], 'sawtooth', 0.06, 0.16, 0.05);
-    if (type === 'finish') return tone([660, 880, 1320, 1760], 'triangle', 0.2, 0.4, 0.12);
-    const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = AU.white;
-    if (type === 'crack') { f.type = 'highpass'; f.frequency.value = 1800; g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); }
-    else { f.type = 'lowpass'; f.frequency.value = 400; g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4); }
-    s.connect(f).connect(g).connect(AU.master); s.start(t); s.stop(t + 0.5);
-    if (type === 'crash') { const o = ctx.createOscillator(), og = ctx.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.3); og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(og).connect(AU.master); o.start(t); o.stop(t + 0.4); }
-  } catch (e) {}
-}
-function toggleMute() {
-  AU.muted = !AU.muted;
-  if (AU.master) AU.master.gain.value = AU.muted ? 0 : 0.8;
-  $('mute').textContent = AU.muted ? 'Sound off' : 'Sound on';
-  $('mute').setAttribute('aria-pressed', String(AU.muted));
-}
-
 // ---------- input ----------
 const keys = {}, touches = new Map();
 let jumpQ = false, tL = false, tR = false, skipIntro = false;
@@ -668,6 +138,7 @@ const VMAX = 38;
 const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
 // speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
 const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
+const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
@@ -677,7 +148,7 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, closeCalls: 0,
-    gvy: 0, hopCd: 0, n: 0, rec: [0, 0, 0, 0] };
+    gvy: 0, hopCd: 0, splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest roof under (x, d) that is not above maxY (you can step up a little or land from above), 0 = plain snow
 function roofAt(near, x, d, maxY) { let y = 0; for (const c of near) for (const h of c.huts) if (Math.abs(h.d - d) < 5) { const r = roofOff(h, x, d); if (r <= maxY) y = Math.max(y, r); } return y; }
@@ -740,6 +211,9 @@ function step(dt, inp) {
     a -= 0.5 * Math.abs(st.sv) * Math.min(1, st.v / 15) * (ice ? 0.4 : 1);
     a -= 1.5 * Math.abs(st.th - st.md) * Math.min(1, st.v / 10); // skidding sideways
     if (surf === ROAD) a -= 16; // cleared road brakes hard: hop over it
+    // mogul fields shake you and slow you down unless you tuck straight through
+    st.wob = mogulAt(st.x, st.d) * (inp.tuck && Math.abs(st.th) < 0.3 ? 0.25 : 1);
+    if (st.wob > 0.2) a -= 6 * st.wob;
   }
   if (st.finished) a = -7;
   st.v = clamp(st.v + a * dt, st.finished ? 0 : 2, vm);
@@ -781,7 +255,11 @@ function step(dt, inp) {
       if (!an.trig && st.d > an.d - 55 && Math.abs(st.x - an.x0) < 70) { an.trig = true; an.t0 = st.t; }
       if (an.trig) { const x = an.x0 + an.dir * an.sp * (st.t - an.t0); if (Math.abs(x) < EDGE) an.x = x; }
     }
-    if (!GOD && !st.air && st.yOff < 0.2) for (const cv of c.crevs) if (inCrevasse(cv, st.x, st.d)) { wipeout('spalte'); return; }
+    if (!GOD && !st.air && st.yOff < 0.2) for (const cv of c.crevs) if (inCrevasse(cv, st.x, st.d)) {
+      const bridge = onSnowBridge(cv, st.x, st.d);
+      if (bridge && st.v >= BRIDGE_V) continue; // snow bridges only hold if you are fast
+      wipeout(bridge ? 'bridge' : 'spalte'); return;
+    }
     for (const o of c.obs) {
       if (o.kind === 'hut') {
         if (!GOD && st.inv <= 0 && Math.abs(st.x - o.x) < HOUSE.hw + 0.3 && Math.abs(st.d - o.d) < HOUSE.hd + 0.3 && st.yOff < roofOff(o, st.x, st.d) - 0.5) {
@@ -793,17 +271,26 @@ function step(dt, inp) {
       if (Math.abs(o.d - st.d) > 3.5) continue;
       const dx = Math.abs(o.x - st.x);
       if (dx > o.rad + 2) continue;
-      if (!GOD && st.inv <= 0 && st.yOff < o.h && Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35) {
+      const touching = o.shape === 'box' ? inBox(o, st.x, st.d, 0.35) : Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35;
+      if (!GOD && st.inv <= 0 && st.yOff < o.h && touching) {
         if (st.v >= CRASH_V) { wipeout('crash'); return; }
         bounce(o); break;
       }
-      if (!o.cc && prevD < o.d && st.d >= o.d && !st.air && st.stun <= 0 && st.inv <= 0 && dx > o.rad + 0.35 && dx < o.rad + 1.3) {
+      if (!o.shape && !o.cc && prevD < o.d && st.d >= o.d && !st.air && st.stun <= 0 && st.inv <= 0 && dx > o.rad + 0.35 && dx < o.rad + 1.3) {
         o.cc = true; st.closeCalls++; award('Close Call', 50, 1.0, 0.6);
       }
     }
+    for (const gt of c.gates) if (!gt.passed && prevD < gt.d && st.d >= gt.d && Math.abs(st.x - gt.x) < gt.w) { gt.passed = true; st.gates++; award('Gate', 60, 0.8, 0.4); }
     for (const cn of c.coins) {
       if (!cn.taken && st.yOff < 2.4 && Math.abs(cn.d - st.d) < 1.4 && Math.abs(cn.x - st.x) < 1.4) { cn.taken = true; cn.mesh.visible = false; st.coins++; sfx('coin'); pulse('coins'); }
     }
+  }
+
+  // creeks: riding into the water stops you hard (bridges or a hop get you across)
+  if (st.splash > 0) st.splash -= dt;
+  if (!GOD && !st.air && st.yOff < 0.2 && st.splash <= 0 && creekAt(st.x, st.d)) {
+    st.v = Math.max(2, st.v * 0.35); st.stun = 0.6; st.splash = 1.5; st.mult = 1; st.multT = 0; shake = Math.max(shake, 0.35); sfx('bump'); popup('Splash!', 'Use a bridge or hop', true);
+    const y = height(st.x, st.d); for (let k = 0; k < 30; k++) emit(st.x, y + 0.3, -st.d, (Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
   }
 
   if (st.finished) return;
@@ -951,7 +438,7 @@ function ghostDelta() {
 
 // ---------- flow ----------
 function setupWorld(seed, finite) {
-  world = makeWorld(seed, finite);
+  setWorld(makeWorld(seed, finite));
   applyPalette(PALETTES[world.palette]);
   st = newState(); resetChunks(); placeSkier();
 }
@@ -966,9 +453,9 @@ function requestStart(m) {
   startRun(m);
 }
 let pendingMode = 'daily';
-function startRun(m) {
+function startRun(m, seed) { // seed only used by tests
   mode = m;
-  setupWorld(mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9), mode === 'daily');
+  setupWorld(seed || (mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
   trail.length = 0; rebuildTrail(); $('pops').textContent = '';
   introFull = runsByMode[mode] === 0; runsByMode[mode]++;
@@ -1005,10 +492,10 @@ async function endRun(reason) {
   phase = 'over'; overT = 0; overReason = reason;
   const dist = Math.floor(Math.min(st.maxD, mode === 'daily' ? FIN : Infinity));
   const score = Math.floor(st.maxD) + st.bonus;
-  if (reason !== 'finish') { body.rotation.z = 1.4; body.position.y = reason === 'spalte' ? -2.5 : -0.4; }
+  if (reason !== 'finish') { body.rotation.z = 1.4; body.position.y = reason === 'spalte' || reason === 'bridge' ? -2.5 : -0.4; }
   const finished = reason === 'finish';
   const newGhost = finished && mode === 'daily' && saveGhost();
-  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', spalte: 'Fell into a crevasse' }[reason];
+  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
   $('overTitle').className = finished ? 'good' : '';
   $('overCoins').textContent = st.coins;
   $('again').textContent = 'Again (Enter)';
@@ -1094,6 +581,7 @@ function frame(nowT) {
     while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, tuck: false, jump: false }; step(STEP, lastIn); acc -= STEP; n++; }
     if (n >= 6) acc = 0;
   } else if (phase === 'intro') updateIntro(dt);
+  updateChunkAnims(clock);
   if (phase === 'over') {
     overT += dt;
     if (overReason !== 'finish') st.aD += st.aV * dt;
@@ -1111,7 +599,9 @@ function frame(nowT) {
     lean = lerp(lean, tgtLean, 1 - Math.exp(-dt * 10));
     tuckAmt = lerp(tuckAmt, (lastIn.tuck && st.stun <= 0) || st.air ? 1 : 0, 1 - Math.exp(-dt * 10));
     skier.rotation.set(st.air ? -Math.atan(S) * 0.5 : -Math.atan(st.drop), -(st.th + st.spin), 0, 'YXZ');
-    body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0), 0, lean);
+    const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
+    body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
+    if (wob) shake = Math.max(shake, 0.1 * st.wob);
     body.scale.y = 1 - tuckAmt * 0.25;
     if (phase === 'play' && st.v > 6 && st.stun <= 0) {
       if (st.air || st.yOff > 0.3) { const l = trail[trail.length - 1]; if (l) l.w = 0; } // no ski tracks in the air or on roofs
@@ -1204,4 +694,4 @@ setupWorld(TODAY, true);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, laneX: (k, d) => laneX(k, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 240); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 240); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };

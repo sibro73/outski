@@ -1,0 +1,254 @@
+// Gameplay tests: builds a debug bundle, serves it locally and drives the game in headless Chrome.
+// Run with `npm test` (needs Google Chrome installed, or CHROME_PATH pointing to a Chromium binary).
+// The checks are properties that must hold on any map, so they run on several seeds.
+import { chromium } from 'playwright-core';
+import { execFileSync } from 'child_process';
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const out = path.join(root, 'tests', '.out', 'debug.html');
+execFileSync(process.execPath, ['build.mjs'], { cwd: root, env: { ...process.env, DEBUG: '1', OUT: out }, stdio: 'inherit' });
+
+const server = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(fs.readFileSync(out)); });
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const url = `http://127.0.0.1:${server.address().port}/#debug`;
+
+const launch = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
+const browser = await chromium.launch(process.env.CHROME_PATH ? { ...launch, executablePath: process.env.CHROME_PATH } : { ...launch, channel: 'chrome' });
+const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+const pageErrors = [];
+page.on('pageerror', e => pageErrors.push(e.message));
+await page.addInitScript(() => localStorage.setItem('dd2:name', 'Tester'));
+await page.goto(url);
+await page.waitForFunction(() => window.__dd);
+
+// page-side helpers
+await page.evaluate(() => {
+  const D = window.__dd;
+  window.T = {
+    // start a run and wait (in real frames) until it is playable
+    async start(mode, seed) { D.start(mode, seed); for (let k = 0; k < 400 && D.phase !== 'play'; k++) await new Promise(r => setTimeout(r, 25)); D.ensure(); },
+    place(o) { const s = D.st; Object.assign(s, { th: 0, md: 0, sv: 0, air: false, yOff: 0, vy: 0, gvy: 0, inv: 0, stun: 0, spin: 0 }, o); s.aD = s.d - 80; D.ensure(); },
+    // ride along a safe lane with normal steering, returns hits
+    followLane(lane, maxD) {
+      const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: false }; };
+      s.x = D.laneX(lane, 0);
+      for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
+        if (n % 30 === 0) D.ensure();
+        s.aD = Math.min(s.aD, s.d - 40);
+        D.drive(1, ctl);
+        if (s.stun > 0 && !wasStun) bumps++; wasStun = s.stun > 0;
+        if (s.d > 40) maxErr = Math.max(maxErr, Math.abs(s.x - D.laneX(lane, s.d)));
+      }
+      return { alive: D.phase === 'play' || s.finished, d: Math.round(s.d), bumps, crashes: s.crashN || 0, maxErr: +maxErr.toFixed(1) };
+    },
+    // all chunks' objects along the course
+    scan(maxD, pick) { const s = D.st, seen = new Map(); D.god(); for (let d = 0; d < maxD; d += 60) { s.d = d; s.aD = d - 80; D.ensure(); for (const c of D.chunks.values()) for (const o of pick(c)) seen.set(o, o); } D.ungod(); return [...seen.values()]; },
+    ride(n, inp = {}) { D.drive(n, () => ({ steer: 0, tuck: false, jump: false, ...inp })); },
+  };
+});
+const ev = (fn, arg) => page.evaluate(fn, arg);
+
+let failed = 0;
+async function test(name, fn) {
+  const t0 = Date.now();
+  try { const info = await fn(); console.log(`  ok   ${name}${info ? '  ' + info : ''}  (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
+  catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.message}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+console.log('Daily Descent gameplay tests');
+
+for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+  await test(`safe lanes are never blocked (daily map "${seed}")`, async () => {
+    const res = [];
+    for (const lane of [0, 1]) {
+      await ev(seed => T.start('daily', seed), seed);
+      const r = await ev(lane => T.followLane(lane, 1e9), lane);
+      assert(r.alive && r.d >= 2200 && r.bumps === 0 && r.crashes === 0, `lane ${lane}: ${JSON.stringify(r)}`);
+      res.push(r.maxErr);
+    }
+    return `max distance from lane centre ${res.join(' / ')} m`;
+  });
+}
+await test('safe lanes are never blocked (endless map, 3000 m)', async () => {
+  for (const lane of [0, 1]) {
+    await ev(() => T.start('endless', 'test-endless'));
+    const r = await ev(lane => T.followLane(lane, 3000), lane);
+    assert(r.alive && r.d >= 3000 && r.bumps === 0 && r.crashes === 0, `lane ${lane}: ${JSON.stringify(r)}`);
+  }
+});
+
+await test('slow hit bounces you off, fast hit ends the run', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const slow = await ev(() => {
+    const t = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30)).find(o => o.d > 300 && __dd.chunks.size);
+    T.place({ x: t.x, d: t.d - 3, v: 12 }); T.ride(30);
+    return { phase: __dd.phase, stun: __dd.st.stun > 0 || __dd.st.v < 12 };
+  });
+  assert(slow.phase === 'play', 'slow hit ended the run');
+  const fast = await ev(() => {
+    const t = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30)).find(o => o.d > 1750);
+    T.place({ x: t.x, d: t.d - 3, v: 34 }); T.ride(30);
+    return __dd.phase;
+  });
+  assert(fast === 'over', 'fast hit did not end the run');
+});
+
+await test('trees: a hop clears them, riding into them hits', async () => {
+  await ev(() => T.start('daily', 'test-bravo'));
+  const r = await ev(() => {
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
+    const t = trees.find(o => o.d > 400 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 4));
+    const run = hop => { T.place({ x: t.x, d: t.d - 3.2, v: 12 }); let hit = false; __dd.drive(40, st => ({ steer: 0, tuck: false, jump: hop && st.d < t.d - 3 })); hit = __dd.st.v < 11 || __dd.st.stun > 0; return hit; };
+    return { hopHit: run(true), rideHit: run(false) };
+  });
+  assert(!r.hopHit, 'hop over a tree still hit it');
+  assert(r.rideHit, 'riding into a tree did not hit it');
+});
+
+await test('hop has a cooldown', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const hops = await ev(() => { __dd.god(); T.place({ x: 0, d: 50, v: 10 }); let n = 0, was = false; __dd.drive(300, st => { if (st.air && !was) n++; was = st.air; return { steer: 0, tuck: false, jump: true }; }); __dd.ungod(); return n; });
+  assert(hops <= 3, `${hops} hops in 5 s`);
+  return `${hops} hops in 5 s with jump held`;
+});
+
+await test('crevasses are fatal', async () => {
+  await ev(() => T.start('daily', 'test-charlie'));
+  const r = await ev(() => {
+    let crevs = []; for (const seed of ['test-charlie']) crevs = T.scan(2200, c => c.crevs);
+    if (!crevs.length) return { none: true };
+    const c = crevs[0]; T.place({ x: c.x, d: c.d - 4, v: 10 }); T.ride(60); return { phase: __dd.phase, n: crevs.length };
+  });
+  assert(r.none || r.phase === 'over', 'rode through a crevasse');
+  return r.none ? 'no crevasse on this map' : `${r.n} crevasses on the map`;
+});
+
+await test('houses: walls are solid, solid houses stop you, rideable roofs can be ridden over', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const r = await ev(() => {
+    const huts = T.scan(2200, c => c.huts);
+    const res = { houses: huts.length };
+    res.rideable = huts.filter(h => h.ride).length;
+    const ride = huts.find(h => h.ride);
+    if (ride) { T.place({ x: ride.x, d: ride.d - 9, v: 12 }); let onRoof = false; __dd.drive(120, st => { if (!st.air && st.yOff > 0.5) onRoof = true; return { steer: 0, tuck: false, jump: false }; }); res.rode = onRoof; res.alive = __dd.phase === 'play'; }
+    // a solid house: riding straight at its uphill wall stops you
+    const solid = huts.find(h => !h.ride);
+    if (solid) { T.place({ x: solid.x, d: solid.d - 9, v: 12 }); let hit = false; __dd.drive(120, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: false }; }); res.solidHit = hit; }
+    const h = huts[0];
+    T.place({ x: h.x - 6, d: h.d - 1, v: 8, th: 1.2, md: 1.2 }); let hit = false; __dd.drive(90, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: false }; });
+    res.wallHit = hit;
+    return res;
+  });
+  assert(r.houses > 0, 'no houses');
+  assert(r.wallHit, 'side wall did not stop you');
+  assert(r.rode === undefined || (r.rode && r.alive), `could not ride over a rideable roof ${JSON.stringify(r)}`);
+  assert(r.solidHit !== false, 'rode through the uphill wall of a solid house');
+  return `${r.houses} houses, ${r.rideable} rideable`;
+});
+
+await test('avalanche only catches you when you are slow', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const r = await ev(() => {
+    __dd.god(); const s = __dd.st; T.place({ x: 0, d: 500, v: 20 }); s.aD = 420;
+    __dd.drive(600, () => ({ steer: 0, tuck: true, jump: false })); const gap = s.d - s.aD;
+    __dd.drive(60 * 25, st => { st.th = st.md = 1.45; st.x = 0; return { steer: 0, tuck: false, jump: false }; });
+    return { gap: Math.round(gap), phase: __dd.phase };
+  });
+  assert(r.gap > 60, `avalanche too close while cruising (${r.gap} m)`);
+  assert(r.phase === 'over', 'avalanche never caught a crawling rider');
+});
+
+await test('finishing saves a ghost that the next run loads', async () => {
+  await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); });
+  await ev(() => T.start('daily'));
+  const r = await ev(() => { __dd.god(); const s = __dd.st; for (let k = 0; k < 60 * 240 && !s.finished; k++) { if (k % 30 === 0) __dd.ensure(); s.aD = Math.min(s.aD, s.d - 40); __dd.step(1); } return { finished: s.finished, ms: s.finishMs }; });
+  assert(r.finished, 'did not reach the finish');
+  await page.waitForTimeout(500);
+  await ev(() => T.start('daily'));
+  const g = await ev(() => __dd.ghost && __dd.ghost.ms);
+  assert(g === r.ms, `ghost not loaded (${g} vs ${r.ms})`);
+  return `finish ${(r.ms / 1000).toFixed(1)} s`;
+});
+
+// find a map (seed) with something on it: pick(chunk) returns candidates
+const findOn = (pick, maxD = 2200) => ev(async ([pickSrc, maxD]) => {
+  const pick = new Function('c', 'return ' + pickSrc);
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta', 'test-echo', 'test-foxtrot']) {
+    await T.start('endless', seed);
+    const found = T.scan(maxD, c => pick(c) || []);
+    if (found.length) return { seed, found: found.map(o => ({ ...o, mesh: undefined, legs: undefined })) };
+  }
+  return null;
+}, [pick.toString().replace(/^c => /, ''), maxD]);
+
+await test('map is mainly forest and snow fields, villages and glaciers are rare zones', async () => {
+  const shares = [];
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+    await ev(seed => T.start('daily', seed), seed);
+    shares.push(await ev(() => { const n = {}; let t = 0; for (let d = 0; d < 2200; d += 10) for (let x = -34; x <= 34; x += 4) { const b = __dd.biome(x, d); n[b] = (n[b] || 0) + 1; t++; } for (const k in n) n[k] = Math.round(n[k] / t * 100); return n; }));
+  }
+  for (const n of shares) assert((n.Forest || 0) + (n.Plains || 0) >= 70, `forest + snow fields only ${JSON.stringify(n)}`);
+  assert(shares.some(n => n.Village) && shares.some(n => n.Glacier), `no village or no glacier on any map ${JSON.stringify(shares)}`);
+  return shares.map(n => Object.entries(n).map(([k, v]) => `${k} ${v}%`).join(' ')).join(' | ');
+});
+
+await test('snow bridges hold when you are fast and collapse when you are slow', async () => {
+  const f = await findOn(c => c.crevs.filter(k => k.bridge), 3000);
+  assert(f, 'no snow bridge on any test map');
+  const run = v => ev(([seed, k, v]) => T.start('endless', seed).then(() => {
+    const t = k.bridge.t; T.place({ x: k.x + k.ca * t, d: k.d + k.sa * t - 3.5, v }); T.ride(50, { tuck: true }); return __dd.phase;
+  }), [f.seed, f.found[0], v]);
+  assert(await run(22) === 'play', 'fell through a snow bridge at speed');
+  assert(await run(8) === 'over', 'slow ride over a snow bridge did not collapse it');
+});
+
+await test('slalom gates give a boost', async () => {
+  const f = await findOn(c => c.gates, 3000);
+  assert(f, 'no gates on any test map');
+  const r = await ev(([seed, gt]) => T.start('endless', seed).then(() => { __dd.god(); T.place({ x: gt.x, d: gt.d - 2, v: 12 }); T.ride(20); return __dd.st.gates; }), [f.seed, f.found[0]]);
+  assert(r >= 1, 'passing a gate did not count');
+});
+
+await test('creeks: the water stops you, the bridges get you across', async () => {
+  const f = await findOn(c => (c.creek ? [c.creek] : []), 3000);
+  assert(f, 'no creek on any test map');
+  const run = onBridge => ev(([seed, k, onBridge]) => T.start('endless', seed).then(() => {
+    const x = onBridge ? k.bridges[0] : (k.bridges.every(b => Math.abs(b - 0) > 5) ? 0 : 30);
+    const cd = k.d + 2.2 * Math.sin(x * 0.15 + k.ph);
+    T.place({ x, d: cd - 4, v: 14 }); let splashed = false; __dd.drive(40, st => { if (st.splash > 0) splashed = true; return { steer: 0, tuck: false, jump: false }; }); return splashed;
+  }), [f.seed, f.found[0], onBridge]);
+  assert(await run(false), 'riding into the creek did not splash');
+  assert(!(await run(true)), 'crossing on a bridge splashed');
+});
+
+await test('mogul fields slow you down unless you tuck straight', async () => {
+  const f = await ev(async () => { for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta']) { await T.start('endless', seed); for (let d = 150; d < 3000; d += 5) for (let x = -30; x <= 30; x += 3) if (__dd.mogulAt(x, d) > 0.9 && __dd.mogulAt(x, d + 8) > 0.9) return { seed, x, d }; } return null; });
+  assert(f, 'no mogul field on any test map');
+  const run = tuck => ev(([f, tuck]) => T.start('endless', f.seed).then(() => { __dd.god(); T.place({ x: f.x, d: f.d, v: 15 }); T.ride(40, { tuck }); return __dd.st.v; }), [f, tuck]);
+  const relaxed = await run(false), tucked = await run(true);
+  assert(tucked > relaxed + 1, `tucking did not help (${relaxed.toFixed(1)} vs ${tucked.toFixed(1)} m/s)`);
+  return `after 0.7 s: ${(relaxed * 3.6).toFixed(0)} km/h standing, ${(tucked * 3.6).toFixed(0)} km/h tucked`;
+});
+
+await test('logs: a hop clears them, riding into them hits', async () => {
+  const f = await findOn(c => c.obs.filter(o => o.kind === 'log'), 3000);
+  assert(f, 'no logs on any test map');
+  const run = hop => ev(([seed, o, hop]) => T.start('endless', seed).then(() => {
+    T.place({ x: o.x, d: o.d - 3.2, v: 12 }); let hit = false; __dd.drive(40, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: hop && st.d < o.d - 3 }; }); return hit || __dd.phase !== 'play';
+  }), [f.seed, f.found[0], hop]);
+  assert(!(await run(true)), 'hop over a log still hit it');
+  assert(await run(false), 'riding into a log did not hit it');
+});
+
+await test('no JavaScript errors', async () => { assert(pageErrors.length === 0, pageErrors.join('\n')); });
+
+await browser.close();
+server.close();
+console.log(failed ? `\n${failed} test(s) failed` : '\nall tests passed');
+process.exit(failed ? 1 : 0);
