@@ -1,15 +1,15 @@
 # Daily Descent – Backend
 
-Spring Boot 3 (Java 21) für Spieler, Coins und die beiden Leaderboards.
+Spring Boot 3 (Java 21) for players, coins and the two leaderboards.
 
-## Starten
+## Running
 
 ```bash
-mvn spring-boot:run          # http://localhost:8080, Daten in ./data (H2-Datei)
-mvn test                     # API-Tests
+mvn spring-boot:run          # http://localhost:8080, data in ./data (H2 file)
+mvn test                     # API tests
 ```
 
-Produktion mit Postgres:
+Production with Postgres:
 
 ```bash
 docker build -t daily-descent-backend .
@@ -19,38 +19,38 @@ docker run -p 8080:8080 \
   daily-descent-backend
 ```
 
-## Spiel anbinden
+## Connecting the game
 
-Im `<head>` der selbst gehosteten `index.html` vor dem Spiel-Script:
+In the `<head>` of the self-hosted `index.html`, before the game script:
 
 ```html
 <script>window.DD_API_BASE = 'https://api.silvanbrors.ch'</script>
 ```
 
-Ohne diese Zeile nutzt das Spiel den Datenspeicher des Claude-Artifacts (oder nur localStorage).
+Without this line the game uses the Claude artifact storage (or only localStorage).
 
 ## API
 
-| Methode | Pfad | Zweck |
+| Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/players` `{name}` | Spieler anlegen → `{playerId, token}` (Token nur einmal sichtbar, Client speichert ihn) |
-| GET | `/api/players/me` | Name und Coins (Header `X-Player-Token`) |
-| PUT | `/api/players/me` `{name}` | Namen ändern |
-| POST | `/api/runs/daily` | `{key: "2026-12-01", value: zeitMs \| null, distance, coins, durationMs}` |
-| POST | `/api/runs/endless` | `{key: "2026-W49", value: punkte, distance, coins, durationMs}` |
-| GET | `/api/leaderboard/daily?key=2026-12-01` | Top 100, schnellste zuerst |
-| GET | `/api/leaderboard/endless?key=2026-W49` | Top 100, höchste Punkte zuerst |
+| POST | `/api/players` `{name}` | Create a player → `{playerId, token}` (the token is shown only once, the client stores it) |
+| GET | `/api/players/me` | Name and coins (header `X-Player-Token`) |
+| PUT | `/api/players/me` `{name}` | Change name |
+| POST | `/api/runs/daily` | `{key: "2026-12-01", value: timeMs \| null, distance, coins, durationMs}` |
+| POST | `/api/runs/endless` | `{key: "2026-W49", value: points, distance, coins, durationMs}` |
+| GET | `/api/leaderboard/daily?key=2026-12-01` | Top 100, fastest first |
+| GET | `/api/leaderboard/endless?key=2026-W49` | Top 100, highest score first |
 
-`value: null` beim Daily = DNF, es werden nur die Coins gutgeschrieben.
+`value: null` on the daily run = DNF, only the coins are credited.
 
-## Cheat-Schutz (Stand v0.1)
+## Cheat protection (as of v0.1)
 
-Plausibilitätsprüfungen in `RunService` / `RunRules`:
+Plausibility checks in `RunService` / `RunRules`:
 
-- Daily-Zeit nicht schneller als die ganze Strecke mit Höchstgeschwindigkeit, Ziel muss erreicht sein, Laufzeit ≥ Zeit
-- Endless-Distanz passt zur Laufzeit, Bonuspunkte pro Meter begrenzt
-- Coins pro Meter begrenzt, nur heutiger/gestriger Tag bzw. aktuelle/letzte Woche
+- Daily time no faster than the whole course at top speed, finish must be reached, run duration ≥ time
+- Endless distance matches the run duration, bonus points per metre are capped
+- Coins per metre are capped, only today's/yesterday's mountain or the current/last week
 
-**Nächster Schritt:** Replay-Validierung. Der Client schickt Seed + Eingaben pro Frame, der Server simuliert den Lauf nach und berechnet Zeit/Punkte selbst. Dafür muss die Physik aus `main.js` deterministisch nach Java portiert werden (fixer Zeitschritt 1/60 s ist schon so gebaut).
+**Next step:** replay validation. The client sends the seed plus the inputs per frame, the server re-simulates the run and computes time/points itself. This needs the physics from `main.js` ported deterministically to Java (the fixed 1/60 s time step is already in place).
 
-Noch offen: Rate-Limiting pro IP/Token, Moderation von Namen.
+Still open: rate limiting per IP/token, moderation of names.

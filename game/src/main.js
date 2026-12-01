@@ -7,7 +7,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const $ = id => document.getElementById(id);
-const fmt = n => Math.floor(n).toLocaleString('de-CH');
+const fmt = n => Math.floor(n).toLocaleString('en-US');
 const fmtTime = ms => { const t = Math.max(0, Math.round(ms / 10)); const m = Math.floor(t / 6000), s = Math.floor(t / 100) % 60, c = t % 100; return `${m}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -40,11 +40,11 @@ const WEEK = isoWeek(now);
 
 // ---------- world shape ----------
 // PLAY = half width of the drivable slope, EDGE = half width of the generated terrain (walls beyond PLAY)
-const S = 0.32, L = 60, PLAY = 200, EDGE = 260, STEP = 1 / 60, FIN = 2200;
+const S = 0.32, L = 60, PLAY = 36, EDGE = 80, STEP = 1 / 60, FIN = 2200;
 const PALETTES = [
-  { name: 'Klarer Morgen', top: '#4f86cf', fog: '#d6e5f4', sun: 0xfff1dc, sunI: 2.6, hs: 0xcfe2ff, hg: 0xeef2f8, hi: 1.0, sp: [-30, 45, 25], fn: 70, ff: 260, snow: false },
-  { name: 'Bedeckt, Schneefall', top: '#8f9cab', fog: '#cdd3da', sun: 0xffffff, sunI: 1.1, hs: 0xe4e9ef, hg: 0xd9dee5, hi: 1.6, sp: [-10, 50, 10], fn: 35, ff: 170, snow: true },
-  { name: 'Abendsonne', top: '#4e63a0', fog: '#efc3a2', sun: 0xffb27a, sunI: 2.8, hs: 0xb8c4e8, hg: 0xf3d9c8, hi: 0.8, sp: [45, 18, 20], fn: 60, ff: 240, snow: false },
+  { name: 'Clear Morning', top: '#4f86cf', fog: '#d6e5f4', sun: 0xfff1dc, sunI: 2.6, hs: 0xcfe2ff, hg: 0xeef2f8, hi: 1.0, sp: [-30, 45, 25], fn: 70, ff: 260, snow: false },
+  { name: 'Overcast, Snowfall', top: '#8f9cab', fog: '#cdd3da', sun: 0xffffff, sunI: 1.1, hs: 0xe4e9ef, hg: 0xd9dee5, hi: 1.6, sp: [-10, 50, 10], fn: 35, ff: 170, snow: true },
+  { name: 'Evening Sun', top: '#4e63a0', fog: '#efc3a2', sun: 0xffb27a, sunI: 2.8, hs: 0xb8c4e8, hg: 0xf3d9c8, hi: 0.8, sp: [45, 18, 20], fn: 60, ff: 240, snow: false },
 ];
 let world;
 function makeWorld(seed, finite) {
@@ -62,14 +62,15 @@ function height(x, d) {
   return h + e * e * 0.04;
 }
 const nearFinish = d => world.finite && d > FIN - 50 && d < FIN + 70;
-const difficulty = d => clamp(d / 2000, 0, 1);
+// 0 at the start, 1 at the daily finish, keeps growing to 1.5 in endless
+const difficulty = d => clamp(d / 2000, 0, 1.5);
 
 // ---------- biomes ----------
 // The slope is split into seeded cells (BW wide, BD long) with wavy borders, so zones change
 // both downhill and from left to right. Same seed = same map for everyone.
 const FOREST = 0, PLAINS = 1, GLACIER = 2, VILLAGE = 3;
-const BIOME_NAMES = ['Wald', 'Ebene', 'Gletscher', 'Dorf'];
-const BW = 130, BD = 420, RW = 7; // biome cell width/length, road width
+const BIOME_NAMES = ['Forest', 'Plains', 'Glacier', 'Village'];
+const BW = 36, BD = 420, RW = 7; // biome cell width/length, road width
 function ihash(a, b, s) {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ s;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -77,8 +78,8 @@ function ihash(a, b, s) {
 }
 function biome(x, d) {
   const w = world;
-  const xw = x + 28 * Math.sin(d * 0.011 + w.p[7]) + 10 * Math.sin(d * 0.04 + w.p[8]);
-  const dw = d + 70 * Math.sin(x * 0.018 + w.p[9]);
+  const xw = x + 8 * Math.sin(d * 0.011 + w.p[7]) + 3 * Math.sin(d * 0.04 + w.p[8]);
+  const dw = d + 50 * Math.sin(x * 0.06 + w.p[9]);
   if (dw < 120 && Math.abs(xw) < 70) return PLAINS; // open start meadow
   const u = ihash(Math.floor(xw / BW), Math.floor(dw / BD), w.bs);
   return u < 0.36 ? FOREST : u < 0.66 ? PLAINS : u < 0.84 ? GLACIER : VILLAGE;
@@ -100,7 +101,7 @@ function surface(x, d) {
 }
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -127,7 +128,7 @@ function canvasTex(w, h, draw) {
 const skyTex = (top, bottom) => canvasTex(2, 256, (g) => { const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, top); gr.addColorStop(0.7, bottom); gr.addColorStop(1, bottom); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); });
 const puffTex = canvasTex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
 const checkerTex = canvasTex(256, 32, (g) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#10202f' : '#ffffff'; g.fillRect(i * 16, j * 16, 16, 16); } });
-const bannerTex = canvasTex(1024, 96, (g, w, h) => { g.fillStyle = '#e3262f'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 800 64px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ZIEL  ·  DAILY DESCENT  ·  ZIEL', w / 2, h / 2 + 2); });
+const bannerTex = canvasTex(1024, 96, (g, w, h) => { g.fillStyle = '#e3262f'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 800 64px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FINISH  ·  DAILY DESCENT  ·  FINISH', w / 2, h / 2 + 2); });
 
 let pal;
 function applyPalette(p) {
@@ -151,8 +152,6 @@ const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a),
 const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
 const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
 const matRoad = STD(0x5b6068, { roughness: 0.95, ...OVERLAY, polygonOffsetFactor: -2 });
-const matCrevRim = STD(0xa9d6f0, { roughness: 0.4, ...OVERLAY, polygonOffsetFactor: -2 });
-const matCrev = new THREE.MeshBasicMaterial({ color: 0x0f2f4f, ...OVERLAY, polygonOffsetFactor: -4 });
 const matPlaster = STD(0xe9e1d0, { flatShading: true }), matPlaster2 = STD(0xd9c3a0, { flatShading: true });
 const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 6).translate(0, 0.7, 0);
 const folGeo = mergeGeometries([new THREE.ConeGeometry(1.9, 3, 8).translate(0, 2.3, 0), new THREE.ConeGeometry(1.45, 3, 8).translate(0, 3.7, 0)]);
@@ -160,6 +159,12 @@ const capGeo = new THREE.ConeGeometry(0.75, 1.2, 8).translate(0, 4.75, 0);
 const rockGeo = new THREE.DodecahedronGeometry(1, 0);
 const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
 const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6);
+// small / medium / big kicker: width, length, lip height, launch speed (vy0 + v * vyk), clear landing zone, pole colour
+const RAMPS = [
+  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, clear: 22, mat: STD(0x3bb273) },
+  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, clear: 32, mat: STD(0xff7a1a) },
+  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, clear: 55, mat: STD(0xe3262f) },
+];
 const finishPostGeo = new THREE.CylinderGeometry(0.25, 0.25, 6.5, 10), finishBannerGeo = new THREE.BoxGeometry(19.5, 1.5, 0.2);
 const matBanner = new THREE.MeshStandardMaterial({ map: bannerTex }), finishBannerMats = [matRed, matRed, matRed, matRed, matBanner, matBanner];
 checkerTex.wrapS = THREE.RepeatWrapping;
@@ -220,6 +225,40 @@ function runs(from, to, step, pred) {
   if (a !== null) out.push([a, prev]);
   return out.filter(([p, q]) => q - p >= step);
 }
+// distance from (x, d) to the crevasse rectangle, 0 inside
+function crevDist(c, x, d) {
+  const dx = x - c.x, dd = d - c.d, lx = dx * c.ca + dd * c.sa, ld = -dx * c.sa + dd * c.ca;
+  return Math.hypot(Math.max(0, Math.abs(lx) - c.len / 2), Math.max(0, Math.abs(ld) - c.wid / 2));
+}
+// A crevasse is a hole in the terrain: the opening (draped on the snow) writes a stencil value, then the inside of a box
+// reaching down is drawn only where that value is set. Back faces of a convex box never overlap, so no depth test is needed.
+let crevRef = 0;
+function addCrevasse(g, disposables, c) {
+  const ref = (crevRef++ % 254) + 1, ex = c.ca * c.len / 2, ed = c.sa * c.len / 2;
+  const maskGeo = stripGeo(c.x - ex, c.d - ed, c.x + ex, c.d + ed, c.wid, 0.03);
+  const maskMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4,
+    stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+  const mask = new THREE.Mesh(maskGeo, maskMat); mask.renderOrder = 1; g.add(mask);
+  let top = -Infinity;
+  for (const s of [-1, 1]) for (const q of [-1, 1]) { const x = c.x + s * ex - q * c.sa * c.wid / 2, d = c.d + s * ed + q * c.ca * c.wid / 2; top = Math.max(top, height(x, d)); }
+  const depth = 7 + c.wid * 2, box = new THREE.BoxGeometry(c.len, depth, c.wid, 1, 10, 1).toNonIndexed();
+  // drop the top face; walls go from a thin bright ice rim to deep blue and almost black at the bottom
+  const bp = box.attributes.position, bn = box.attributes.normal, keep = [], colors = [];
+  for (let v = 0; v < bp.count; v++) {
+    if (bn.getY(v) > 0.5) continue;
+    const y = bp.getY(v), u = (y + depth / 2) / depth, e = u ** 6, rim = u > 0.97 ? 1 : 0;
+    keep.push(bp.getX(v), y, bp.getZ(v));
+    colors.push(lerp(lerp(0.01, 0.1, e), 0.75, rim), lerp(lerp(0.04, 0.38, e), 0.92, rim), lerp(lerp(0.12, 0.66, e), 1, rim));
+  }
+  box.dispose();
+  const tg = new THREE.BufferGeometry();
+  tg.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3)); tg.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const tMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthTest: false, depthWrite: false,
+    stencilWrite: true, stencilRef: ref, stencilFunc: THREE.EqualStencilFunc });
+  const trench = new THREE.Mesh(tg, tMat); trench.renderOrder = 2;
+  trench.position.set(c.x, top + 0.4 - depth / 2, -c.d); trench.rotation.y = Math.atan2(c.sa, c.ca); g.add(trench);
+  disposables.push(maskGeo, maskMat, tg, tMat);
+}
 function inCrevasse(c, x, d, m = 0) {
   const dx = x - c.x, dd = d - c.d, lx = dx * c.ca + dd * c.sa, ld = -dx * c.sa + dd * c.ca;
   return Math.abs(lx) < c.len / 2 + m && Math.abs(ld) < c.wid / 2 + m;
@@ -231,30 +270,32 @@ function buildChunk(i) {
   const rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
 
   // ramps: the only place for tricks, spread over the whole slope, most on open plains
-  for (let k = 0; k < 8; k++) {
-    const x = rx(12), d = rd(), b = biome(x, d);
+  for (let k = 0; k < 2; k++) {
+    const x = rx(10), d = rd(), b = biome(x, d), u = r();
     if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6)) continue;
-    ramps.push({ x, d, w: 1.6, len: 4.5, h: 1.0 });
+    // big kickers get more common further down
+    const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2;
+    ramps.push({ x, d, size, ...RAMPS[size] });
   }
-  const rampZone = (o, x, d, m) => Math.abs(o.x - x) < m + 2 && d > o.d - 4 - m && d < o.d + 30; // ramp plus landing
+  const rampZone = (o, x, d, m) => Math.abs(o.x - x) < m + o.w + 0.5 && d > o.d - o.len - m && d < o.d + o.clear; // ramp plus landing
   // crevasses on glaciers: longer, wider and more frequent further down
-  for (let k = 0; k < 30; k++) {
-    const x = rx(10), d = rd();
-    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.35 + 0.35 * diff) continue;
-    const a = (r() - 0.5) * 0.6, c = { x, d, len: 8 + r() * 14 + diff * 6, wid: 1.4 + r() * 0.8 + diff * 0.6, ca: Math.cos(a), sa: Math.sin(a) };
+  for (let k = 0; k < 6; k++) {
+    const x = rx(6), d = d0 + 10 + r() * (L - 20); // stay inside the chunk so the ice halo is not cut off
+    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.1 + 0.45 * diff) continue;
+    const a = (r() - 0.5) * 0.6, c = { x, d, len: 6 + r() * 10 + diff * 6, wid: 1.8 + r() * 1.0 + diff * 0.8, ca: Math.cos(a), sa: Math.sin(a) };
     if (crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + c.len) / 2 + 4) || ramps.some(o => rampZone(o, x, d, c.len / 2 + 2))) continue;
     crevs.push(c);
   }
   const inAnyCrev = (x, d, m) => crevs.some(c => inCrevasse(c, x, d, m));
   // coin lines
-  for (let k = 0; k < 6; k++) {
-    const x = rx(10), cd = d0 + r() * L * 0.6, n = 5 + Math.floor(r() * 4), ph = r() * 6.28;
+  for (let k = 0; k < 2; k++) {
+    const x = rx(6), cd = d0 + r() * L * 0.6, n = 5 + Math.floor(r() * 4), ph = r() * 6.28;
     for (let q = 0; q < n; q++) { const d = cd + q * 3.2, cx = x + Math.sin(q * 0.7 + ph) * 1.6; if (d >= 25 && !inAnyCrev(cx, d, 1.5)) coins.push({ x: cx, d }); }
   }
   // rocks
-  for (let k = 0; k < 40; k++) {
+  for (let k = 0; k < 8; k++) {
     const x = rx(4), d = rd(), b = biome(x, d);
-    if (d < 120 || nearFinish(d) || r() > [0.12, 0.25 + 0.2 * diff, 0.4, 0][b] || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || ramps.some(o => rampZone(o, x, d, 2))) continue;
+    if (d < 120 || nearFinish(d) || r() > [0.12, 0.25, 0.4, 0][b] * (0.15 + 0.85 * diff) || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || ramps.some(o => rampZone(o, x, d, 2))) continue;
     const rr = 0.7 + r() * 0.5;
     rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 });
   }
@@ -283,15 +324,13 @@ function buildChunk(i) {
   }
   // lone cabin in the open
   if (r() < 0.5) {
-    const x = rx(10), d = rd(), b = biome(x, d);
+    const x = rx(6), d = rd(), b = biome(x, d);
     if (d > 140 && (b === FOREST || b === PLAINS) && houseOk(x, d)) huts.push({ x, d, rot: r() * 6.28, lone: true });
   }
   // deer, they start walking when you come close
-  for (let k = 0; k < 2; k++) {
-    if (d0 <= 280 || r() > 0.5) continue;
-    const d = rd(), x0 = rx(20), b = biome(x0, d);
-    if (nearFinish(d) || b === GLACIER || b === VILLAGE) continue;
-    animals.push({ kind: 'deer', x0, x: x0, d, dir: r() < 0.5 ? -1 : 1, sp: 3.5 + r() * 2.5, trig: false, t0: 0, rad: 0.8, h: 1.1 });
+  if (d0 > 280 && r() < 0.4 * Math.min(1, diff + 0.2)) {
+    const d = rd(), dir = r() < 0.5 ? -1 : 1, x0 = -dir * (PLAY + 4 + r() * 6), b = biome(-x0 * 0.5, d);
+    if (!nearFinish(d) && b !== GLACIER && b !== VILLAGE) animals.push({ kind: 'deer', x0, x: x0, d, dir, sp: 3.5 + r() * 2.5, trig: false, t0: 0, rad: 0.8, h: 1.1 });
   }
   for (const h of huts) Object.assign(h, { kind: 'hut', rad: 2.7, h: 99 });
   obs.push(...rocks, ...huts);
@@ -300,14 +339,14 @@ function buildChunk(i) {
   const clearOf = (x, d) => coins.every(c => Math.abs(c.x - x) > 2 || Math.abs(c.d - d) > 2)
     && obs.every(o => Math.abs(o.d - d) > o.rad + 2 || Math.hypot(o.x - x, o.d - d) > o.rad + 2)
     && !ramps.some(o => rampZone(o, x, d, 3)) && !inAnyCrev(x, d, 2.5) && !onRoad(x, d, 1.5);
-  const dens = [0.016 + 0.014 * diff, 0.0025, 0, 0.004], N = Math.floor(2 * EDGE * L * 0.034);
+  const dens = [Math.min(0.033, 0.004 + 0.026 * diff), 0.0008 + 0.003 * diff, 0, 0.0015 + 0.003 * diff], N = Math.floor(2 * EDGE * L * 0.034);
   for (let k = 0; k < N; k++) {
     const x = (r() * 2 - 1) * EDGE, d = rd(), s = 0.75 + r() * 0.7, ry = r() * 6.28, roll = r(), ax = Math.abs(x);
     let p = 0.85;
     if (ax < PLAY - 1) {
       const b = biome(x, d);
       p = dens[b] / 0.034;
-      if (b === FOREST && Math.sin(x * 0.045 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.1;
+      if (b === FOREST && Math.sin(x * 0.09 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.1;
     }
     if (roll > p) continue;
     if (d > -18 && d < 28 && ax < 16) continue;
@@ -318,7 +357,7 @@ function buildChunk(i) {
   for (const t of trees) obs.push({ kind: 'tree', x: t.x, d: t.d, rad: 0.55 * t.s + 0.15, h: 99 });
 
   // terrain, glaciers tinted icy blue
-  const geo = new THREE.PlaneGeometry(2 * EDGE, L, 208, 24);
+  const geo = new THREE.PlaneGeometry(2 * EDGE, L, 128, 48);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, nrm = geo.attributes.normal, col = new Float32Array(pos.count * 3);
   for (let v = 0; v < pos.count; v++) {
@@ -327,8 +366,13 @@ function buildChunk(i) {
     const hx = height(x + 0.5, d) - height(x - 0.5, d), hd = height(x, d + 0.5) - height(x, d - 0.5), len = Math.hypot(hx, 1, hd);
     nrm.setXYZ(v, -hx / len, 1 / len, hd / len);
     const t = 0.955 + 0.045 * Math.sin(x * 0.3 + d * 0.17) * Math.sin(d * 0.05 - x * 0.11);
-    if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { col[v * 3] = t * 0.62; col[v * 3 + 1] = t * 0.83; col[v * 3 + 2] = t * 0.98; }
-    else { col[v * 3] = t * 0.975; col[v * 3 + 1] = t * 0.985; col[v * 3 + 2] = t; }
+    let cr = 0.975, cg = 0.985, cb = 1;
+    if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
+    // blue ice fading out around each crevasse
+    let ice = 0;
+    for (const c of crevs) ice = Math.max(ice, 1 - clamp(crevDist(c, x, d) / 8, 0, 1));
+    if (ice > 0) { const e = ice * ice * (3 - 2 * ice) * 0.9; cr = lerp(cr, 0.22, e); cg = lerp(cg, 0.55, e); cb = lerp(cb, 0.9, e); }
+    col[v * 3] = t * cr; col[v * 3 + 1] = t * cg; col[v * 3 + 2] = t * cb;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.computeBoundingSphere(); geo.computeBoundingBox();
@@ -351,15 +395,13 @@ function buildChunk(i) {
     m.castShadow = true; m.computeBoundingSphere(); g.add(m);
   }
   for (const [ax, ad, bx, bd] of roads) addStrip(stripGeo(ax, ad, bx, bd, RW, 0.06), matRoad);
-  for (const c of crevs) {
-    const ex = c.ca * c.len / 2, ed = c.sa * c.len / 2, rx2 = c.ca * 0.6, rd2 = c.sa * 0.6;
-    addStrip(stripGeo(c.x - ex - rx2, c.d - ed - rd2, c.x + ex + rx2, c.d + ed + rd2, c.wid + 1.2, 0.05), matCrevRim);
-    addStrip(stripGeo(c.x - ex, c.d - ed, c.x + ex, c.d + ed, c.wid, 0.07), matCrev);
-  }
+  for (const c of crevs) addCrevasse(g, disposables, c);
   huts.forEach((h, k) => { const m = makeHut(h.rot, h.lone ? matWood : [matPlaster, matWood, matPlaster2][k % 3]); m.position.set(h.x, height(h.x, h.d) - 0.2, -h.d); g.add(m); });
   for (const rp of ramps) {
-    const m = new THREE.Mesh(rampGeo, matRamp); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ'); m.castShadow = true; m.receiveShadow = true; g.add(m);
-    for (const s of [-1, 1]) { const p = new THREE.Mesh(poleGeo, matOrange); p.position.set(rp.x + s * 1.75, height(rp.x, rp.d - 2.25) + 0.8, -(rp.d + 2.2)); g.add(p); }
+    const m = new THREE.Mesh(rampGeo, matRamp); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
+    m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = true; m.receiveShadow = true; g.add(m);
+    const lip = rp.d + rp.len / 2; // poles at the lip, coloured by size
+    for (const s of [-1, 1]) { const px = rp.x + s * (rp.w + 0.15), p = new THREE.Mesh(poleGeo, rp.mat); p.scale.y = 0.8 + rp.size * 0.4; p.position.set(px, height(px, lip) + 0.8 * p.scale.y, -lip); g.add(p); }
   }
   for (const a of animals) { const dm = makeDeer(); a.mesh = dm.g; a.legs = dm.legs; a.mesh.rotation.y = a.dir > 0 ? 0 : Math.PI; g.add(a.mesh); obs.push(a); }
   for (const c of coins) { c.mesh = new THREE.Mesh(coinGeo, matCoin); c.mesh.position.set(c.x, height(c.x, c.d) + 1.0, -c.d); c.mesh.rotation.y = c.d; g.add(c.mesh); }
@@ -369,7 +411,7 @@ function buildChunk(i) {
 }
 // finish line across the whole slope, with banner gates spread over the width
 function addFinish(g, disposables) {
-  for (const cx of [-150, -50, 50, 150]) {
+  for (const cx of [-16, 16]) {
     for (const s of [-1, 1]) {
       const x = cx + s * 9.5, post = new THREE.Mesh(finishPostGeo, matRed);
       post.position.set(x, height(x, FIN) + 3.25, -FIN); post.castShadow = true; g.add(post);
@@ -451,7 +493,7 @@ const ava = new THREE.Group(), puffs = [], dust = [];
   const ar = mulberry32(7);
   for (let k = 0; k < 150; k++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: new THREE.Color().setHSL(0.6, 0.14, 0.74 + ar() * 0.16), transparent: true, depthWrite: false }));
-    puffs.push({ s, ox: (ar() * 2 - 1) * 110, oy: ar(), od: -ar() * 30, size: 9 + ar() * 16, ph: ar() * 6.28, sp: 0.5 + ar() });
+    puffs.push({ s, ox: (ar() * 2 - 1) * 64, oy: ar(), od: -ar() * 30, size: 9 + ar() * 16, ph: ar() * 6.28, sp: 0.5 + ar() });
     ava.add(s);
   }
   for (let k = 0; k < 40; k++) {
@@ -524,7 +566,7 @@ function sfx(type) {
 function toggleMute() {
   AU.muted = !AU.muted;
   if (AU.master) AU.master.gain.value = AU.muted ? 0 : 0.8;
-  $('mute').textContent = AU.muted ? 'Ton aus' : 'Ton an';
+  $('mute').textContent = AU.muted ? 'Sound off' : 'Sound on';
   $('mute').setAttribute('aria-pressed', String(AU.muted));
 }
 
@@ -567,9 +609,12 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false;
 const VMAX = 38;
 const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
+// speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
+const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
-const AVA = { daily: { base: 9, acc: 0.06, max: 80 }, endless: { base: 12, acc: 0.12, max: 110 } };
+// avalanche speed = share of the current speed limit (f, growing by acc per second up to cap)
+const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 0.66, acc: 0.002, cap: 0.9, max: 110 } };
 function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
@@ -579,12 +624,12 @@ function newState() {
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 function award(label, pts, kick, boostT) {
-  st.v = Math.min(VMAX, st.v + kick); st.boost = Math.min(2.5, st.boost + boostT);
+  st.v = Math.min(vmaxAt(st.d), st.v + kick); st.boost = Math.min(2.5, st.boost + boostT);
   if (mode === 'endless') {
     const p = Math.round(pts * st.mult); st.bonus += p;
     popup(label, `+${fmt(p)}${st.mult > 1 ? ` · ×${st.mult}` : ''}`);
     st.mult = Math.min(5, st.mult + 1); st.multT = 4;
-  } else popup(label, 'Speed-Boost');
+  } else popup(label, 'Speed boost');
   sfx('boost');
 }
 function launch(vy, ramp) {
@@ -596,7 +641,7 @@ function land() {
   if (!st.rampAir) { st.spin = 0; return; } // plain hops never score
   const turns = st.spin / (Math.PI * 2), n = Math.round(turns), err = Math.abs(turns - n);
   st.spin = 0;
-  if (err > 0.14) { crash(st.x, st.d - 1, 'Sturz bei der Landung'); return; }
+  if (err > 0.14) { crash(st.x, st.d - 1, 'Crashed the landing'); return; }
   const k = Math.abs(n);
   if (k >= 1) {
     st.bestTrick = Math.max(st.bestTrick, k * 360);
@@ -624,7 +669,8 @@ function step(dt, inp) {
   const sx = Math.sin(st.md), cz = Math.cos(st.md), e = 0.6;
   const drop = (height(st.x - sx * e, st.d - cz * e) - height(st.x + sx * e, st.d + cz * e)) / (2 * e);
   st.drop = drop;
-  let k = inp.tuck ? 0.0021 : 0.0034;
+  const vm = vmaxAt(st.d);
+  let k = (inp.tuck ? 0.0021 : 0.0034) * (VMAX / vm) ** 2; // drag scaled so terminal speed follows the limit
   if (st.boost > 0) k *= 0.6;
   if (ice) k *= 0.85;
   let a = 9.81 * drop / Math.sqrt(1 + drop * drop) - k * st.v * st.v + (st.boost > 0 ? 3 : 0);
@@ -635,7 +681,7 @@ function step(dt, inp) {
     if (surf === ROAD) a -= 16; // cleared road brakes hard: hop over it
   }
   if (st.finished) a = -7;
-  st.v = clamp(st.v + a * dt, st.finished ? 0 : 2, VMAX);
+  st.v = clamp(st.v + a * dt, st.finished ? 0 : 2, vm);
   st.x += st.v * sx * dt; st.d += st.v * cz * dt;
   if (Math.abs(st.x) > PLAY) { st.x = Math.sign(st.x) * PLAY; st.th *= 0.85; st.md *= 0.85; st.v *= 0.985; }
   st.maxD = Math.max(st.maxD, st.d);
@@ -648,7 +694,7 @@ function step(dt, inp) {
       if (Math.abs(st.x - r.x) > r.w) continue;
       const s0 = r.d - r.len / 2, s1 = r.d + r.len / 2;
       if (st.d >= s0 && st.d < s1) rampY = r.h * (st.d - s0) / r.len;
-      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(4 + st.v * 0.18, true); }
+      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(r.vy0 + st.v * r.vyk, true); }
     }
     if (!st.air) {
       st.yOff = rampY;
@@ -663,7 +709,7 @@ function step(dt, inp) {
   for (const c of near) {
     for (const an of c.animals) {
       if (!an.trig && st.d > an.d - 55 && Math.abs(st.x - an.x0) < 70) { an.trig = true; an.t0 = st.t; }
-      if (an.trig) { const x = an.x0 + an.dir * an.sp * (st.t - an.t0); if (Math.abs(x) < PLAY) an.x = x; }
+      if (an.trig) { const x = an.x0 + an.dir * an.sp * (st.t - an.t0); if (Math.abs(x) < EDGE) an.x = x; }
     }
     if (!GOD && !st.air && st.yOff < 0.2) for (const cv of c.crevs) if (inCrevasse(cv, st.x, st.d)) { wipeout('spalte'); return; }
     for (const o of c.obs) {
@@ -686,7 +732,7 @@ function step(dt, inp) {
   if (st.finished) return;
   if (++st.n % GHOST_EVERY === 0) st.rec.push(+st.x.toFixed(2), +st.d.toFixed(2), +st.yOff.toFixed(2), +(st.th + st.spin).toFixed(2));
   const cfg = AVA[mode];
-  st.aV = cfg.base + st.t * cfg.acc;
+  st.aV = vmaxAt(st.d) * Math.min(cfg.cap, cfg.f + st.t * cfg.acc);
   st.aD += st.aV * dt;
   if (st.d - st.aD > cfg.max) st.aD = st.d - cfg.max;
   if (st.aD >= st.d - 0.5) { endRun('lawine'); return; }
@@ -705,7 +751,7 @@ function bounce(o) {
   if (Math.abs(ux) < 0.55) { ux = (Math.sign(nx) || (Math.sign(st.x) || 1)) * 0.55; ud = Math.max(ud, 0.8); } // head-on: glance off to the side
   st.md = st.th = clamp(Math.atan2(ux, Math.max(0.08, ud)), -TH_MAX, TH_MAX);
   st.v = Math.max(2, st.v * 0.5); st.stun = 0.45; st.inv = 0.3; st.sv = 0; st.mult = 1; st.multT = 0;
-  shake = Math.max(shake, 0.3); sfx('bump'); popup('Abgeprallt', 'Zu schnell = Sturz', true);
+  shake = Math.max(shake, 0.3); sfx('bump'); popup('Bounced off', 'Too fast = crash', true);
 }
 // fatal: hit something too fast or fell into a crevasse
 function wipeout(reason) {
@@ -716,7 +762,7 @@ function wipeout(reason) {
   for (let k = 0; k < 60; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 8, 2 + Math.random() * 5, (Math.random() - 0.5) * 8);
   endRun(reason);
 }
-function crash(ox, od, label = 'Sturz') {
+function crash(ox, od, label = 'Crash') {
   st.stun = 0.85; st.inv = 1.6; st.crashN = (st.crashN || 0) + 1; st.v *= 0.3; st.md = st.th = -st.th * 0.5; st.sv = 0; st.mult = 1; st.multT = 0;
   st.air = false; st.yOff = 0; st.spin = 0;
   const dx = st.x - ox, dd = st.d - od, l = Math.hypot(dx, dd) || 1; st.x += dx / l * 0.5;
@@ -771,14 +817,14 @@ function renderBoard() {
   $('tabDaily').setAttribute('aria-selected', String(lbTab === 'daily'));
   $('tabEndless').setAttribute('aria-selected', String(lbTab === 'endless'));
   list.textContent = '';
-  if (!rows) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Leaderboard lädt …'; list.appendChild(li); return; }
-  if (!rows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = lbTab === 'daily' ? 'Noch niemand im Ziel. Sei der Erste!' : 'Diese Woche noch keine Punkte.'; list.appendChild(li); return; }
+  if (!rows) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Loading leaderboard …'; list.appendChild(li); return; }
+  if (!rows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = lbTab === 'daily' ? 'Nobody has finished yet. Be the first!' : 'No scores this week yet.'; list.appendChild(li); return; }
   const meIdx = rows.findIndex(r => r.me), show = rows.slice(0, 5).map((r, i) => [i, r]);
   if (meIdx >= 5) show.push([meIdx, rows[meIdx]]);
   for (const [i, r] of show) {
     const li = document.createElement('li'); if (r.me) li.className = 'me';
     const a = document.createElement('span'); a.className = 'rk'; a.textContent = i + 1;
-    const n = document.createElement('span'); n.className = 'nm'; n.textContent = r.name + (r.me ? ' (du)' : '');
+    const n = document.createElement('span'); n.className = 'nm'; n.textContent = r.name + (r.me ? ' (you)' : '');
     const v = document.createElement('span'); v.className = 'vl'; v.textContent = lbTab === 'daily' ? fmtTime(r.value) : fmt(r.value);
     li.append(a, n, v); list.appendChild(li);
   }
@@ -884,23 +930,23 @@ async function endRun(reason) {
   if (reason !== 'finish') { body.rotation.z = 1.4; body.position.y = reason === 'spalte' ? -2.5 : -0.4; }
   const finished = reason === 'finish';
   const newGhost = finished && mode === 'daily' && saveGhost();
-  $('overTitle').textContent = { finish: 'Im Ziel!', lawine: 'Von der Lawine erwischt', crash: 'Sturz – zu schnell ins Hindernis', spalte: 'In eine Gletscherspalte gestürzt' }[reason];
+  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', spalte: 'Fell into a crevasse' }[reason];
   $('overTitle').className = finished ? 'good' : '';
   $('overCoins').textContent = st.coins;
-  $('again').textContent = 'Nochmal (Enter)';
+  $('again').textContent = 'Again (Enter)';
   $('overRank').textContent = '';
   let shareMain;
   if (mode === 'daily') {
     $('overBig').textContent = finished ? fmtTime(st.finishMs) : 'DNF';
-    $('overSub').textContent = finished ? `Berg #${DAYNUM} · ${fmt(FIN)} m${newGhost ? ' · Neuer Ghost gespeichert' : ''}` : `${fmt(dist)} von ${fmt(FIN)} m · Nicht im Ziel`;
+    $('overSub').textContent = finished ? `Mountain #${DAYNUM} · ${fmt(FIN)} m${newGhost ? ' · New ghost saved' : ''}` : `${fmt(dist)} of ${fmt(FIN)} m · Did not finish`;
     shareMain = finished ? fmtTime(st.finishMs) : `DNF (${fmt(dist)} m)`;
   } else {
     $('overBig').textContent = fmt(score);
-    $('overSub').textContent = `Punkte · ${fmt(st.maxD)} m · bester Trick ${st.bestTrick ? st.bestTrick + '°' : '–'} · ${st.closeCalls} Close Calls`;
-    shareMain = `${fmt(score)} Punkte (${fmt(st.maxD)} m)`;
+    $('overSub').textContent = `Points · ${fmt(st.maxD)} m · best trick ${st.bestTrick ? st.bestTrick + '°' : '–'} · ${st.closeCalls} Close Calls`;
+    shareMain = `${fmt(score)} points (${fmt(st.maxD)} m)`;
   }
   $('shareText').textContent = mode === 'daily' ? `🎿 Daily Descent #${DAYNUM} – ${shareMain} – 🪙 ${st.coins}` : `🎿 Daily Descent Endless – ${shareMain} – 🪙 ${st.coins}`;
-  $('copy').textContent = 'Ergebnis kopieren';
+  $('copy').textContent = 'Copy result';
   profile.coins += st.coins;
   const submit = mode === 'daily' ? (finished ? { mode, key: TODAY, value: st.finishMs } : null) : { mode, key: WEEK, value: score };
   try {
@@ -912,20 +958,20 @@ async function endRun(reason) {
   if (submit) {
     const rows = lbCache[mode] || [], mine = rows.find(r => r.me);
     const { rank, total } = myRank(mode, submit.value);
-    const pb = mine && mine.value !== submit.value ? ` · Deine Bestleistung: ${mode === 'daily' ? fmtTime(mine.value) : fmt(mine.value)}` : ' · Neue Bestleistung!';
-    $('overRank').textContent = `Platz ${rank} von ${total}${mode === 'endless' ? ' diese Woche' : ' heute'}${pb}`;
+    const pb = mine && mine.value !== submit.value ? ` · Your best: ${mode === 'daily' ? fmtTime(mine.value) : fmt(mine.value)}` : ' · New personal best!';
+    $('overRank').textContent = `Rank ${rank} of ${total}${mode === 'endless' ? ' this week' : ' today'}${pb}`;
   }
 }
 
 function renderMenu() {
-  $('dayLabel').textContent = `Berg #${DAYNUM} · ${pal ? pal.name : ''}`;
+  $('dayLabel').textContent = `Mountain #${DAYNUM} · ${pal ? pal.name : ''}`;
   $('coinTotal').textContent = fmt(profile.coins);
-  $('who').textContent = profile.name ? `Du fährst als ${profile.name}` : '';
+  $('who').textContent = profile.name ? `Skiing as ${profile.name}` : '';
   $('changeName').hidden = !profile.name;
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
-  $('dailyBest').textContent = mine ? `Deine Bestzeit: ${fmtTime(mine.value)}` : '90 Sekunden bis ins Ziel. Ein Berg für alle.';
-  $('endlessBest').textContent = mineE ? `Wochenbest: ${fmt(mineE.value)}` : 'Neue Map bei jedem Lauf';
-  $('backendNote').textContent = api ? ({ db: 'Leaderboard live', 'db-readonly': 'Leaderboard nur lesbar, deine Zeiten bleiben lokal', rest: 'Leaderboard live', local: 'Offline: nur deine eigenen Werte' }[api.kind] || '') : 'Verbinde …';
+  $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : '90 seconds to the finish. One mountain for everyone.';
+  $('endlessBest').textContent = mineE ? `Best this week: ${fmt(mineE.value)}` : 'New map every run';
+  $('backendNote').textContent = api ? ({ db: 'Leaderboard live', 'db-readonly': 'Leaderboard read-only, your times stay local', rest: 'Leaderboard live', local: 'Offline: only your own results' }[api.kind] || '') : 'Connecting …';
   renderBoard();
 }
 function toMenu() {
@@ -953,10 +999,10 @@ $('nameForm').onsubmit = async e => {
 };
 $('nameCancel').onclick = () => { $('namePanel').hidden = true; $('menu').hidden = false; };
 $('copy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Kopiert ✓'; }
-  catch (e) { $('copy').textContent = 'Text unten markieren und kopieren'; }
+  try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
+  catch (e) { $('copy').textContent = 'Select and copy the text below'; }
 };
-if ('ontouchstart' in window) $('controls').textContent = 'Links/rechts halten = lenken · beide Seiten = Hocke · nach oben wischen = Hüpfer · über Schanzen in der Luft lenken = Trick';
+if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · both sides = tuck · swipe up = hop · steer in the air after a jump = trick';
 
 // ---------- frame loop ----------
 let last = performance.now();
@@ -1017,7 +1063,7 @@ function frame(nowT) {
     for (const cn of c.coins) if (!cn.taken) cn.mesh.rotation.y += dt * 3;
     for (const an of c.animals) {
       an.mesh.position.set(an.x, height(an.x, an.d), -an.d);
-      const moving = an.trig && Math.abs(an.x) < PLAY - 1;
+      const moving = an.trig && Math.abs(an.x) < EDGE - 1;
       an.legs.forEach((lg, j) => { lg.rotation.z = moving ? Math.sin(clock * 12 + j * Math.PI * (j % 3 ? 1 : 0.5)) * 0.6 : 0; });
     }
   }
@@ -1070,10 +1116,6 @@ function frame(nowT) {
     }
     $('coins').textContent = st.coins;
     $('speed').textContent = Math.round(st.v * 3.6) + ' km/h';
-    const g = phase === 'play' ? gap : 60;
-    $('barFill').style.width = (clamp(g / AVA[mode].max, 0, 1) * 100).toFixed(1) + '%';
-    $('bar').classList.toggle('danger', g < 22);
-    $('gapLabel').textContent = `Lawine ${Math.max(0, Math.round(g))} m`;
   }
   setGain(AU.rumble, phase === 'menu' ? 0 : 0.05 + prox * 0.7);
   setGain(AU.wind, phase === 'play' ? clamp(st.v / 35, 0, 1) * 0.12 : 0.02);

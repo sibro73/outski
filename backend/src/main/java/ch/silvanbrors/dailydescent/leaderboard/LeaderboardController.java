@@ -40,7 +40,7 @@ public class LeaderboardController {
         try {
             day = key == null ? clock.today() : LocalDate.parse(key);
         } catch (DateTimeParseException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungültiges Datum");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date");
         }
         return daily.findByDayOrderByBestTimeMsAsc(day, PageRequest.of(0, LIMIT)).stream()
                 .map(b -> new Entry(b.getPlayer().getId(), b.getPlayer().getName(), b.getBestTimeMs()))

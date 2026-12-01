@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de-CH">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -70,11 +70,8 @@ h2{font:800 30px/1.1 'Barlow Condensed',sans-serif;margin:0 0 4px}
 .main{display:flex;align-items:baseline;gap:8px}
 #mult{font:italic 800 24px 'Barlow Condensed',sans-serif;color:var(--red)}
 .mid{display:grid;gap:4px}
-.prog,#bar{height:8px;border-radius:4px;background:rgba(16,32,47,.15);overflow:hidden}
+.prog{height:8px;border-radius:4px;background:rgba(16,32,47,.15);overflow:hidden}
 #progFill{height:100%;width:0;background:var(--ink)}
-#barFill{height:100%;width:50%;background:linear-gradient(90deg,#e3262f,#ff9a1f 30%,#3bb273 70%);transition:width .15s}
-#bar.danger{animation:blink .5s infinite alternate}
-@keyframes blink{to{box-shadow:0 0 0 3px rgba(227,38,47,.6)}}
 .labels{display:flex;justify-content:space-between;gap:8px;font:600 14px/1.1 'Barlow Condensed',sans-serif;white-space:nowrap}
 body[data-mode=endless] .prog{display:none}
 .pulse{animation:pulse .3s}
@@ -110,9 +107,9 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 .row{margin:4px 0 0;font-weight:600}
 #shareText{display:block;margin:12px 0 0;padding:10px 12px;background:rgba(16,32,47,.06);border-radius:8px;font:14px ui-monospace,monospace;user-select:all;overflow-wrap:anywhere}
 @media(max-width:600px){.panel{padding:18px}.num,#mainNum{font-size:26px}.big{font-size:58px}.play b{font-size:40px}.strip{gap:6px}.pill{padding:5px 9px}#lbList{min-height:130px}.pop b{font-size:32px}}
-@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#bar.danger,#flash.on,.pop{animation:none}.pop{opacity:1}}
+@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop{animation:none}.pop{opacity:1}}
 </style>
-<!-- Selbst gehostet: Backend-URL hier setzen, z.B. <script>window.DD_API_BASE='https://api.silvanbrors.ch'</script> -->
+<!-- Self-hosted: set the backend URL here, e.g. <script>window.DD_API_BASE='https://api.silvanbrors.ch'</script> -->
 </head>
 <body>
 <div id="stage"></div>
@@ -127,15 +124,14 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
     <div class="pill main"><span id="mainNum">0:00.00</span><span id="mult"></span></div>
     <div class="pill mid">
       <div class="prog"><div id="progFill"></div></div>
-      <div id="bar"><div id="barFill"></div></div>
-      <div class="labels"><span id="progLabel"></span><span id="gapLabel">Lawine 60 m</span></div>
+      <div class="labels"><span id="progLabel"></span></div>
     </div>
     <div class="pill num"><i class="coin"></i><span id="coins">0</span></div>
   </div>
   <div class="sub"><span id="modeTag"></span><span id="ghostDelta" class="pill" hidden></span><span id="speed" class="pill">0 km/h</span></div>
 </div>
-<button id="mute" aria-pressed="false">Ton an</button>
-<div id="skipHint" hidden>Taste oder Tippen = Intro überspringen</div>
+<button id="mute" aria-pressed="false">Sound on</button>
+<div id="skipHint" hidden>Press a key or tap to skip the intro</div>
 
 <section id="menu" class="panel" aria-label="Start">
   <header class="top">
@@ -143,41 +139,41 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
       <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M2 42 L20 12 L28 24 L33 17 L46 42 Z" fill="#10202f"/><path d="M20 12 L25 20 L22 19 L18 22 L16 18 Z" fill="#fff"/><path d="M2 42 L46 42 L46 46 L2 46 Z" fill="#e3262f"/></svg>
       <h1>Daily Descent</h1>
     </div>
-    <span class="chip" title="Coins für Skins"><i class="coin"></i><span id="coinTotal">0</span></span>
+    <span class="chip" title="Coins for skins"><i class="coin"></i><span id="coinTotal">0</span></span>
   </header>
   <div class="lb">
     <div class="tabs" role="tablist">
-      <button id="tabDaily" role="tab" aria-selected="true">Heute</button>
-      <button id="tabEndless" role="tab" aria-selected="false">Endless · Woche</button>
+      <button id="tabDaily" role="tab" aria-selected="true">Today</button>
+      <button id="tabEndless" role="tab" aria-selected="false">Endless · Week</button>
     </div>
-    <ol id="lbList"><li class="empty">Leaderboard lädt …</li></ol>
+    <ol id="lbList"><li class="empty">Loading leaderboard …</li></ol>
   </div>
-  <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Berg #1</span><b>Daily Run</b><span id="dailyBest">90 Sekunden bis ins Ziel. Ein Berg für alle.</span></button>
-  <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">Neue Map bei jedem Lauf</span></button>
-  <div class="foot"><span><span id="who"></span> <button class="link" id="changeName" hidden>Name ändern</button></span><span id="backendNote"></span></div>
-  <p class="controls" id="controls">← → lenken (Richtung bleibt) · ↓ Hocke · Leertaste = Hüpfer · über Schanzen in der Luft ← → = Trick · M Ton</p>
+  <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Mountain #1</span><b>Daily Run</b><span id="dailyBest">90 seconds to the finish. One mountain for everyone.</span></button>
+  <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">New map every run</span></button>
+  <div class="foot"><span><span id="who"></span> <button class="link" id="changeName" hidden>Change name</button></span><span id="backendNote"></span></div>
+  <p class="controls" id="controls">← → steer (direction holds) · ↓ tuck · Space = hop · ← → in the air after a jump = trick · M sound</p>
 </section>
 
 <section id="namePanel" class="panel" hidden aria-label="Name">
-  <h2>Wie heisst du?</h2>
-  <p style="margin:0;color:#4a5b6b">Dein Name erscheint im Leaderboard.</p>
+  <h2>What's your name?</h2>
+  <p style="margin:0;color:#4a5b6b">Your name appears on the leaderboard.</p>
   <form id="nameForm">
     <input id="nameInput" maxlength="16" autocomplete="nickname" placeholder="Nickname" aria-label="Nickname">
-    <p class="err" id="nameErr" hidden>Mindestens 2 Zeichen (Buchstaben, Zahlen, Leerzeichen).</p>
-    <div class="btns"><button class="btn primary" type="submit">Los geht's</button><button class="btn ghost" type="button" id="nameCancel">Zurück</button></div>
+    <p class="err" id="nameErr" hidden>At least 2 characters (letters, numbers, spaces).</p>
+    <div class="btns"><button class="btn primary" type="submit">Let's go</button><button class="btn ghost" type="button" id="nameCancel">Back</button></div>
   </form>
 </section>
 
-<section id="over" class="panel" hidden aria-label="Ergebnis">
-  <h2 id="overTitle">Im Ziel!</h2>
+<section id="over" class="panel" hidden aria-label="Result">
+  <h2 id="overTitle">Finished!</h2>
   <p class="big" id="overBig">0:00.00</p>
   <p id="overSub"></p>
   <p id="overRank"></p>
-  <p class="row"><i class="coin"></i><span id="overCoins">0</span> Coins gesammelt</p>
+  <p class="row"><i class="coin"></i><span id="overCoins">0</span> coins collected</p>
   <div class="btns">
-    <button class="btn primary" id="again">Nochmal (Enter)</button>
-    <button class="btn ghost" id="copy">Ergebnis kopieren</button>
-    <button class="btn ghost" id="menuBtn">Zum Start</button>
+    <button class="btn primary" id="again">Again (Enter)</button>
+    <button class="btn ghost" id="copy">Copy result</button>
+    <button class="btn ghost" id="menuBtn">Main menu</button>
   </div>
   <code id="shareText"></code>
 </section>

@@ -34,10 +34,10 @@ public class PlayerService {
     @Transactional(readOnly = true)
     public Player authenticate(String token) {
         if (token == null || token.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token fehlt");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing token");
         }
         return players.findByTokenHash(hash(token))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unbekannter Spieler"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown player"));
     }
 
     @Transactional

@@ -35,16 +35,16 @@ public class RunService {
         LocalDate day = parseDay(run.key());
         LocalDate today = clock.today();
         if (!day.equals(today) && !day.equals(today.minusDays(1))) {
-            throw invalid("Dieser Berg ist nicht mehr offen");
+            throw invalid("This mountain is closed");
         }
         creditCoins(player, run);
         if (run.value() == null) { // DNF: only coins count
             return new RunResult(null, null, null, player.getCoins());
         }
         long time = run.value();
-        if (time < RunRules.DAILY_MIN_MS || time > RunRules.DAILY_MAX_MS) throw invalid("Unplausible Zeit");
-        if (run.durationMs() + 1_000 < time) throw invalid("Laufzeit passt nicht zur Zeit");
-        if (run.distance() < RunRules.DAILY_FINISH_M - 5) throw invalid("Ziel nicht erreicht");
+        if (time < RunRules.DAILY_MIN_MS || time > RunRules.DAILY_MAX_MS) throw invalid("Implausible time");
+        if (run.durationMs() + 1_000 < time) throw invalid("Run duration does not match the time");
+        if (run.distance() < RunRules.DAILY_FINISH_M - 5) throw invalid("Finish not reached");
 
         DailyBest best = daily.findByPlayerAndDay(player, day).orElseGet(() -> new DailyBest(player, day, time));
         best.record(time);
@@ -59,7 +59,7 @@ public class RunService {
         String week = run.key();
         LocalDate today = clock.today();
         if (!week.equals(clock.week(today)) && !week.equals(clock.week(today.minusDays(1)))) {
-            throw invalid("Diese Woche ist vorbei");
+            throw invalid("This week is over");
         }
         creditCoins(player, run);
         if (run.value() == null) {
@@ -67,9 +67,9 @@ public class RunService {
         }
         long score = run.value(), distance = run.distance();
         long maxDistance = (long) (run.durationMs() / 1000.0 * RunRules.MAX_SPEED) + 50;
-        if (distance > maxDistance) throw invalid("Zu schnell für die Laufzeit");
+        if (distance > maxDistance) throw invalid("Too fast for the run duration");
         if (score < distance || score > distance + distance * RunRules.MAX_BONUS_PER_M + 1_000) {
-            throw invalid("Unplausible Punktzahl");
+            throw invalid("Implausible score");
         }
 
         EndlessBest best = endless.findByPlayerAndWeek(player, week).orElseGet(() -> new EndlessBest(player, week));
@@ -80,7 +80,7 @@ public class RunService {
     }
 
     private void creditCoins(Player player, RunRequest run) {
-        if (run.coins() > RunRules.maxCoins(run.distance())) throw invalid("Zu viele Coins");
+        if (run.coins() > RunRules.maxCoins(run.distance())) throw invalid("Too many coins");
         player.addCoins(run.coins());
         players.save(player);
     }
@@ -89,7 +89,7 @@ public class RunService {
         try {
             return LocalDate.parse(key);
         } catch (DateTimeParseException e) {
-            throw invalid("Ungültiges Datum");
+            throw invalid("Invalid date");
         }
     }
 

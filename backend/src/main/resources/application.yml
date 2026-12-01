@@ -18,5 +18,5 @@ server:
 
 dd:
   cors:
-    # Kommagetrennte Liste der Domains, auf denen das Spiel läuft
+    # Comma-separated list of domains the game runs on
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:8000,https://silvanbrors.ch}

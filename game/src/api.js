@@ -73,7 +73,7 @@ function dbApi(db, uid) {
       const snap = await q.get();
       const rows = snap.docs.map(s => {
         const d = s.data() || {};
-        return { name: String(d.name || 'Spieler').slice(0, 16), value: Number(mode === 'daily' ? d.timeMs : d.score), me: s.id === uid };
+        return { name: String(d.name || 'Player').slice(0, 16), value: Number(mode === 'daily' ? d.timeMs : d.score), me: s.id === uid };
       }).filter(r => Number.isFinite(r.value));
       if (readOnly && !rows.some(r => r.me)) {
         const mine = await local.list(mode, key);
