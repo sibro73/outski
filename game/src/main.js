@@ -49,7 +49,7 @@ const PALETTES = [
 let world;
 function makeWorld(seed, finite) {
   const r = rngFor('world:' + seed);
-  return { seed, finite, p: [...Array(12)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3) };
+  return { seed, finite, p: [...Array(16)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3) };
 }
 function height(x, d) {
   const w = world;
@@ -62,6 +62,11 @@ function height(x, d) {
   return h + e * e * 0.04;
 }
 const nearFinish = d => world.finite && d > FIN - 50 && d < FIN + 70;
+// Two seeded lanes wind down the slope and are never blocked by trees, rocks, crevasses or houses,
+// so there is always a way through (in forests they show up as trails). Gentle enough to steer.
+const LANE = 3.2;
+const laneX = (k, d) => { const p = world.p; return clamp((PLAY - 6) * (0.6 * Math.sin(d * (0.008 + 0.003 * k) + p[12 + k]) + 0.4 * Math.sin(d * (0.021 + 0.005 * k) + p[14 + k])), -(PLAY - 5), PLAY - 5); };
+const inLane = (x, d, m = 0) => Math.abs(x - laneX(0, d)) < LANE + m || Math.abs(x - laneX(1, d)) < LANE + m;
 // 0 at the start, 1 at the daily finish, keeps growing to 1.5 in endless
 const difficulty = d => clamp(d / 2000, 0, 1.5);
 
@@ -147,12 +152,10 @@ const matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9
 const matTrunk = STD(0x4a3426, { roughness: 1 }), matFol = STD(0x1f3b2d, { flatShading: true }), matCap = STD(0xf2f6fa, { flatShading: true });
 const matRock = STD(0x6b6f75, { roughness: 0.95, flatShading: true });
 const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.85, roughness: 0.25, emissive: 0x6b4a00, emissiveIntensity: 0.4 });
-const matWood = STD(0x7a4b2a, { flatShading: true }), matDark = STD(0x2a1a10), matWin = STD(0xffd98a, { emissive: 0x8a5a10, emissiveIntensity: 0.5 });
 const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
 const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
 const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
 const matRoad = STD(0x5b6068, { roughness: 0.95, ...OVERLAY, polygonOffsetFactor: -2 });
-const matPlaster = STD(0xe9e1d0, { flatShading: true }), matPlaster2 = STD(0xd9c3a0, { flatShading: true });
 const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 6).translate(0, 0.7, 0);
 const folGeo = mergeGeometries([new THREE.ConeGeometry(1.9, 3, 8).translate(0, 2.3, 0), new THREE.ConeGeometry(1.45, 3, 8).translate(0, 3.7, 0)]);
 const capGeo = new THREE.ConeGeometry(0.75, 1.2, 8).translate(0, 4.75, 0);
@@ -175,19 +178,58 @@ const rampGeo = (() => {
   g.translate(0, 0.5, 0); g.computeVertexNormals(); return g;
 })();
 
-// shared so that chunks can create many houses without leaking geometries
-const HUT = { wall: new THREE.BoxGeometry(4, 2.6, 3.6), roof: new THREE.ConeGeometry(3.4, 1.9, 4).rotateY(Math.PI / 4), door: new THREE.BoxGeometry(0.9, 1.6, 0.08), win: new THREE.BoxGeometry(0.7, 0.6, 0.08), chimney: new THREE.BoxGeometry(0.5, 1.2, 0.5) };
-function makeHut(rot, wall = matWood) {
-  const g = new THREE.Group();
-  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-  add(HUT.wall, wall, 0, 1.2, 0);
-  add(HUT.roof, matCap, 0, 3.45, 0);
-  add(HUT.door, matDark, 0, 0.8, -1.82);
-  add(HUT.win, matWin, 1.25, 1.5, -1.82);
-  add(HUT.win, matWin, -1.25, 1.5, -1.82);
-  add(HUT.chimney, matRock, 1.2, 4, 0.6);
-  g.rotation.y = rot; return g;
+// ---------- chalets ----------
+// Dug into the slope: the uphill roof edge sits at snow level, so you can ride up onto the snowy roof,
+// over the ridge and fly off the downhill edge. Only the walls are solid. Local frame: origin = ground at
+// the house centre, +z = uphill. Roof height (top of the snow) at distance u from the ridge: ridge - pitch * u.
+const HOUSE = { hw: 3, hd: 3.5, rw: 3.6, rd: 4.3 }; // wall half width/depth, roof half width/depth (with overhang)
+HOUSE.eave = S * HOUSE.rd + 0.05; HOUSE.ridge = HOUSE.eave + 0.9; HOUSE.pitch = (HOUSE.ridge - HOUSE.eave) / HOUSE.rd;
+const roofLocalY = z => HOUSE.ridge - HOUSE.pitch * Math.abs(z);
+// height of the roof above the snow at (x, d), or -1 when not over the roof
+function roofOff(h, x, d) {
+  if (Math.abs(x - h.x) > HOUSE.rw || Math.abs(d - h.d) > HOUSE.rd) return -1;
+  return h.y0 + roofLocalY(d - h.d) - height(x, d);
 }
+const HOUSE_PARTS = (() => {
+  const { hw, hd, rw, rd, ridge, pitch } = HOUSE;
+  const box = (w, h, dz, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h, dz); if (rx) g.rotateX(rx); return g.translate(x, y, z); };
+  const wallTop = roofLocalY(hd) - 0.4, base = -S * hd - 1.4, front = -hd; // front = downhill facade
+  // gable triangles under the roof on both sides
+  const gable = (() => {
+    const pos = [], idx = [];
+    for (const sx of [-1, 1]) { const o = pos.length / 3; pos.push(sx * hw, wallTop, -hd, sx * hw, wallTop, hd, sx * hw, ridge - 0.4, 0); idx.push(o, o + 1, o + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0), 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  })();
+  const slope = Math.atan(pitch), len = Math.hypot(rd, ridge - roofLocalY(rd)) + 0.05;
+  const roof = (thick, inset, drop) => [-1, 1].map(sz => box(2 * rw - inset, thick, len - inset, 0, (ridge + roofLocalY(rd)) / 2 - drop - thick / 2, sz * rd / 2, sz * slope));
+  const win = (x, y, z, alongX) => alongX ? box(0.8, 0.75, 0.06, x, y, z) : box(0.06, 0.75, 0.8, x, y, z);
+  const winY = [0.55, -0.95];
+  const windows = [win(-1.5, winY[0], front - 0.03, true), win(1.5, winY[0], front - 0.03, true), win(-1.6, winY[1], front - 0.03, true),
+    win(-hw - 0.03, winY[0], -1, false), win(hw + 0.03, winY[0], -1, false), win(-hw - 0.03, winY[0], 1.4, false), win(hw + 0.03, winY[0], 1.4, false)];
+  const shutters = [];
+  for (const [x, y] of [[-1.5, winY[0]], [1.5, winY[0]], [-1.6, winY[1]]]) for (const sx of [-1, 1]) shutters.push(box(0.35, 0.8, 0.05, x + sx * 0.6, y, front - 0.05));
+  for (const sx of [-1, 1]) for (const z of [-1, 1.4]) for (const sz of [-1, 1]) shutters.push(box(0.05, 0.8, 0.35, sx * (hw + 0.05), winY[0], z + sz * 0.6));
+  const trim = [
+    ...[-1, 1].flatMap(sx => [-1, 1].map(sz => box(0.22, wallTop - base, 0.22, sx * hw, (wallTop + base) / 2, sz * hd))), // corner posts
+    box(2 * hw + 0.3, 0.18, 0.25, 0, wallTop - 0.1, front), box(2 * hw + 0.3, 0.18, 0.25, 0, -0.4, front),             // beams
+    box(2 * hw - 0.4, 0.12, 1.0, 0, -0.42, front - 0.55),                                                                 // balcony floor
+    box(2 * hw - 0.4, 0.09, 0.08, 0, 0.45, front - 1.02), box(2 * hw - 0.4, 0.09, 0.08, 0, -0.1, front - 1.02),          // balcony rails
+    ...[...Array(11)].map((_, k) => box(0.07, 0.55, 0.06, -hw + 0.3 + k * (2 * hw - 0.6) / 10, 0.17, front - 1.02)),       // balusters
+    box(1.2, 0.1, 0.5, 1.4, -1.2 + 1.85, front - 0.25),                                                                   // canopy over the door
+  ];
+  const STDP = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
+  return [
+    { geo: box(2 * hw, wallTop - base, 2 * hd, 0, (wallTop + base) / 2, 0), mat: STDP(0xffffff),
+      colors: [0xa8743f, 0xd8b98a, 0x9c6b45, 0x7a4b2a].map(c => new THREE.Color(c)) },                                       // wood / ochre plaster variants + log cabin
+    { geo: mergeGeometries([...roof(0.32, 0, 0.2), ...trim, gable]), mat: STDP(0x5a3520, { flatShading: true, side: THREE.DoubleSide }) }, // dark wood gables, roof, trim
+    { geo: mergeGeometries(roof(0.2, 0.06, 0)), mat: STDP(0xf6f9fc, { roughness: 0.95 }) },                                  // snow on the roof
+    { geo: mergeGeometries(windows), mat: STDP(0xffd98a, { emissive: 0x8a5a10, emissiveIntensity: 0.55 }) },
+    { geo: mergeGeometries(shutters), mat: STDP(0xffffff), colors: [0x2f6b3a, 0x9c2a2a, 0x2c4f7a, 0x2f6b3a].map(c => new THREE.Color(c)) },
+    { geo: mergeGeometries([box(1, 1.7, 0.08, 1.4, -1.2 + 0.85 - 0.1, front - 0.04), box(0.55, 1.2, 0.55, 2.1, ridge - 0.15, 1.2)]), mat: STDP(0x3a2a22) }, // door, chimney
+  ];
+})();
+
 const DEER = { body: new THREE.BoxGeometry(1.15, 0.5, 0.42), neck: new THREE.BoxGeometry(0.22, 0.55, 0.2), head: new THREE.BoxGeometry(0.38, 0.22, 0.2), tail: new THREE.BoxGeometry(0.12, 0.14, 0.3), leg: new THREE.BoxGeometry(0.08, 0.82, 0.08) };
 function makeDeer() {
   const g = new THREE.Group(), legs = [];
@@ -272,18 +314,22 @@ function buildChunk(i) {
   // ramps: the only place for tricks, spread over the whole slope, most on open plains
   for (let k = 0; k < 2; k++) {
     const x = rx(10), d = rd(), b = biome(x, d), u = r();
-    if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6)) continue;
+    if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6) || inLane(x, d, 3)) continue; // the safe lanes never force a jump
     // big kickers get more common further down
     const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2;
     ramps.push({ x, d, size, ...RAMPS[size] });
   }
-  const rampZone = (o, x, d, m) => Math.abs(o.x - x) < m + o.w + 0.5 && d > o.d - o.len - m && d < o.d + o.clear; // ramp plus landing
+  // ramp plus a landing area that fans out, since you can take off at an angle
+  const rampZone = (o, x, d, m) => d > o.d - o.len - m && d < o.d + o.clear && Math.abs(o.x - x) < m + o.w + 0.5 + Math.max(0, d - o.d) * 0.25;
   // crevasses on glaciers: longer, wider and more frequent further down
   for (let k = 0; k < 6; k++) {
     const x = rx(6), d = d0 + 10 + r() * (L - 20); // stay inside the chunk so the ice halo is not cut off
-    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.1 + 0.45 * diff) continue;
+    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.08 + 0.35 * diff) continue;
     const a = (r() - 0.5) * 0.6, c = { x, d, len: 6 + r() * 10 + diff * 6, wid: 1.8 + r() * 1.0 + diff * 0.8, ca: Math.cos(a), sa: Math.sin(a) };
     if (crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + c.len) / 2 + 4) || ramps.some(o => rampZone(o, x, d, c.len / 2 + 2))) continue;
+    let blocksLane = false;
+    for (let t = -1; t <= 1; t += 0.25) blocksLane ||= inLane(x + c.ca * c.len / 2 * t, d + c.sa * c.len / 2 * t, c.wid / 2 + 1);
+    if (blocksLane) continue;
     crevs.push(c);
   }
   const inAnyCrev = (x, d, m) => crevs.some(c => inCrevasse(c, x, d, m));
@@ -295,20 +341,26 @@ function buildChunk(i) {
   // rocks
   for (let k = 0; k < 8; k++) {
     const x = rx(4), d = rd(), b = biome(x, d);
-    if (d < 120 || nearFinish(d) || r() > [0.12, 0.25, 0.4, 0][b] * (0.15 + 0.85 * diff) || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || ramps.some(o => rampZone(o, x, d, 2))) continue;
+    if (d < 120 || nearFinish(d) || r() > [0.1, 0.2, 0.3, 0][b] * (0.15 + 0.85 * diff) || inLane(x, d, 1.7) || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || ramps.some(o => rampZone(o, x, d, 2))) continue;
     const rr = 0.7 + r() * 0.5;
     rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 });
   }
   // villages: roads plus houses lining them
   const village = (x, d) => biome(x, d) === VILLAGE;
-  const houseOk = (x, d) => Math.abs(x) < PLAY - 4 && !nearFinish(d) && !onRoad(x, d, 3.5) && huts.every(h => Math.hypot(h.x - x, h.d - d) > 7) && !ramps.some(o => rampZone(o, x, d, 3)) && !inAnyCrev(x, d, 4);
+  const { rw: HW, rd: HD } = HOUSE;
+  const houseOk = (x, d) => Math.abs(x) < PLAY - HW - 1 && !nearFinish(d)
+    && [[0, 0], [-HW, -HD], [HW, -HD], [-HW, HD], [HW, HD]].every(([ox, od]) => !onRoad(x + ox, d + od, 0.3))
+    && huts.every(h => Math.abs(h.x - x) > 2 * HW + 1.5 || Math.abs(h.d - d) > 2 * HD + 1.5)
+    && coins.every(c => Math.abs(c.x - x) > HW + 1 || Math.abs(c.d - d) > HD + 1)
+    && !inLane(x, d - HD, HW + 0.5) && !inLane(x, d, HW + 0.5) && !inLane(x, d + HD, HW + 0.5)
+    && !ramps.some(o => rampZone(o, x, d, HD)) && !inAnyCrev(x, d, HD + 2);
   for (let j = Math.floor(d0 / BD) - 1; j <= Math.floor(d1 / BD) + 1; j++) {
     const yd = crossRoadD(j); if (yd < d0 || yd >= d1) continue;
     for (const [xa, xb] of runs(-PLAY, PLAY, 4, x => village(x, yd))) {
       roads.push([xa - 2, yd, xb + 2, yd]);
       for (let x = xa + 6; x < xb - 6; x += 12 + r() * 4) for (const s of [-1, 1]) {
         const hx = x + (r() - 0.5) * 3, hd = yd + s * (RW / 2 + 5 + r() * 2);
-        if (r() < 0.65 && houseOk(hx, hd)) huts.push({ x: hx, d: hd, rot: s < 0 ? 0 : Math.PI });
+        if (r() < 0.65 && houseOk(hx, hd)) huts.push({ x: hx, d: hd });
       }
     }
   }
@@ -318,28 +370,28 @@ function buildChunk(i) {
       roads.push([xr, da, xr, db]);
       for (let d = da + 4; d < db - 2; d += 13 + r() * 4) for (const s of [-1, 1]) {
         const hx = xr + s * (RW / 2 + 5 + r() * 2), hd = d + (r() - 0.5) * 3;
-        if (r() < 0.65 && houseOk(hx, hd)) huts.push({ x: hx, d: hd, rot: s > 0 ? Math.PI / 2 : -Math.PI / 2 });
+        if (r() < 0.65 && houseOk(hx, hd)) huts.push({ x: hx, d: hd });
       }
     }
   }
   // lone cabin in the open
   if (r() < 0.5) {
     const x = rx(6), d = rd(), b = biome(x, d);
-    if (d > 140 && (b === FOREST || b === PLAINS) && houseOk(x, d)) huts.push({ x, d, rot: r() * 6.28, lone: true });
+    if (d > 140 && (b === FOREST || b === PLAINS) && houseOk(x, d)) huts.push({ x, d, lone: true });
   }
   // deer, they start walking when you come close
   if (d0 > 280 && r() < 0.4 * Math.min(1, diff + 0.2)) {
     const d = rd(), dir = r() < 0.5 ? -1 : 1, x0 = -dir * (PLAY + 4 + r() * 6), b = biome(-x0 * 0.5, d);
     if (!nearFinish(d) && b !== GLACIER && b !== VILLAGE) animals.push({ kind: 'deer', x0, x: x0, d, dir, sp: 3.5 + r() * 2.5, trig: false, t0: 0, rad: 0.8, h: 1.1 });
   }
-  for (const h of huts) Object.assign(h, { kind: 'hut', rad: 2.7, h: 99 });
+  huts.forEach((h, k) => Object.assign(h, { kind: 'hut', rad: 5, h: 99, y0: height(h.x, h.d), look: h.lone ? 3 : (k + i) % 3 }));
   obs.push(...rocks, ...huts);
 
   // trees, density depends on the biome; forests have clearings and lanes
   const clearOf = (x, d) => coins.every(c => Math.abs(c.x - x) > 2 || Math.abs(c.d - d) > 2)
     && obs.every(o => Math.abs(o.d - d) > o.rad + 2 || Math.hypot(o.x - x, o.d - d) > o.rad + 2)
     && !ramps.some(o => rampZone(o, x, d, 3)) && !inAnyCrev(x, d, 2.5) && !onRoad(x, d, 1.5);
-  const dens = [Math.min(0.033, 0.004 + 0.026 * diff), 0.0008 + 0.003 * diff, 0, 0.0015 + 0.003 * diff], N = Math.floor(2 * EDGE * L * 0.034);
+  const dens = [Math.min(0.022, 0.003 + 0.019 * diff), 0.0006 + 0.002 * diff, 0, 0.001 + 0.002 * diff], N = Math.floor(2 * EDGE * L * 0.034);
   for (let k = 0; k < N; k++) {
     const x = (r() * 2 - 1) * EDGE, d = rd(), s = 0.75 + r() * 0.7, ry = r() * 6.28, roll = r(), ax = Math.abs(x);
     let p = 0.85;
@@ -349,12 +401,13 @@ function buildChunk(i) {
       if (b === FOREST && Math.sin(x * 0.09 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.1;
     }
     if (roll > p) continue;
+    if (ax < PLAY && inLane(x, d, 0.4 * s)) continue;
     if (d > -18 && d < 28 && ax < 16) continue;
     if (world.finite && Math.abs(d - FIN) < 6) continue;
     if (!clearOf(x, d)) continue;
     trees.push({ x, d, s, ry });
   }
-  for (const t of trees) obs.push({ kind: 'tree', x: t.x, d: t.d, rad: 0.55 * t.s + 0.15, h: 99 });
+  for (const t of trees) obs.push({ kind: 'tree', x: t.x, d: t.d, rad: 0.3 * t.s + 0.12, h: 0.3 }); // trunk only, any jump clears it
 
   // terrain, glaciers tinted icy blue
   const geo = new THREE.PlaneGeometry(2 * EDGE, L, 128, 48);
@@ -396,7 +449,11 @@ function buildChunk(i) {
   }
   for (const [ax, ad, bx, bd] of roads) addStrip(stripGeo(ax, ad, bx, bd, RW, 0.06), matRoad);
   for (const c of crevs) addCrevasse(g, disposables, c);
-  huts.forEach((h, k) => { const m = makeHut(h.rot, h.lone ? matWood : [matPlaster, matWood, matPlaster2][k % 3]); m.position.set(h.x, height(h.x, h.d) - 0.2, -h.d); g.add(m); });
+  if (huts.length) for (const part of HOUSE_PARTS) {
+    const m = new THREE.InstancedMesh(part.geo, part.mat, huts.length);
+    huts.forEach((h, k) => { m.setMatrixAt(k, m4.makeTranslation(h.x, h.y0, -h.d)); if (part.colors) m.setColorAt(k, part.colors[h.look]); });
+    m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); g.add(m);
+  }
   for (const rp of ramps) {
     const m = new THREE.Mesh(rampGeo, matRamp); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
     m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -407,7 +464,7 @@ function buildChunk(i) {
   for (const c of coins) { c.mesh = new THREE.Mesh(coinGeo, matCoin); c.mesh.position.set(c.x, height(c.x, c.d) + 1.0, -c.d); c.mesh.rotation.y = c.d; g.add(c.mesh); }
   if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
   scene.add(g);
-  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, disposables });
+  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, disposables });
 }
 // finish line across the whole slope, with banner gates spread over the width
 function addFinish(g, disposables) {
@@ -611,6 +668,7 @@ const VMAX = 38;
 const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
 // speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
 const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
+const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
 // avalanche speed = share of the current speed limit (f, growing by acc per second up to cap)
@@ -619,8 +677,10 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, closeCalls: 0,
-    n: 0, rec: [0, 0, 0, 0] };
+    gvy: 0, hopCd: 0, n: 0, rec: [0, 0, 0, 0] };
 }
+// highest roof under (x, d) that is not above maxY (you can step up a little or land from above), 0 = plain snow
+function roofAt(near, x, d, maxY) { let y = 0; for (const c of near) for (const h of c.huts) if (Math.abs(h.d - d) < 5) { const r = roofOff(h, x, d); if (r <= maxY) y = Math.max(y, r); } return y; }
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 function award(label, pts, kick, boostT) {
@@ -637,7 +697,7 @@ function launch(vy, ramp) {
   const l = trail[trail.length - 1]; if (l) l.w = 0;
 }
 function land() {
-  st.yOff = 0; st.vy = 0; st.air = false; st.landed = true;
+  st.vy = 0; st.gvy = 0; st.air = false; st.landed = true;
   if (!st.rampAir) { st.spin = 0; return; } // plain hops never score
   const turns = st.spin / (Math.PI * 2), n = Math.round(turns), err = Math.abs(turns - n);
   st.spin = 0;
@@ -653,6 +713,7 @@ function step(dt, inp) {
   const prevD = st.d;
   st.t += dt;
   if (st.inv > 0) st.inv -= dt;
+  if (st.hopCd > 0 && !st.air) st.hopCd -= dt; // counts down once you are back on the snow
   if (st.boost > 0) st.boost -= dt;
   if (st.multT > 0) { st.multT -= dt; if (st.multT <= 0) st.mult = 1; }
   if (st.stun > 0 || st.finished) { st.stun -= dt; inp = { steer: 0, tuck: false, jump: false }; }
@@ -697,12 +758,21 @@ function step(dt, inp) {
       if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(r.vy0 + st.v * r.vyk, true); }
     }
     if (!st.air) {
-      st.yOff = rampY;
-      if (inp.jump && st.stun <= 0 && !st.finished) launch(4.5, false);
+      const roof = roofAt(near, st.x, st.d, st.yOff + 0.5), target = Math.max(rampY, roof);
+      // on a roof: if the surface drops away faster than gravity can pull you down (ridge, edges), you fly
+      const free = st.yOff + st.gvy * dt - 6.85 * dt * dt;
+      if (rampY === 0 && st.yOff > 0.4 && target < free - 0.01) launch(st.gvy, true);
+      else {
+        st.gvy = clamp((target - st.yOff) / dt, 0, 0.6 * st.v);
+        st.yOff = target;
+        if (inp.jump && st.stun <= 0 && !st.finished && st.hopCd <= 0) { launch(4.5, false); st.hopCd = HOP_COOLDOWN; }
+      }
     }
   } else {
+    const above = st.yOff;
     st.yOff += st.vy * dt; st.vy -= 13.7 * dt; st.airT += dt;
-    if (st.yOff <= 0) land();
+    const ground = roofAt(near, st.x, st.d, above);
+    if (st.yOff <= ground) { st.yOff = ground; land(); }
   }
 
   // obstacles, close calls, coins
@@ -713,6 +783,13 @@ function step(dt, inp) {
     }
     if (!GOD && !st.air && st.yOff < 0.2) for (const cv of c.crevs) if (inCrevasse(cv, st.x, st.d)) { wipeout('spalte'); return; }
     for (const o of c.obs) {
+      if (o.kind === 'hut') {
+        if (!GOD && st.inv <= 0 && Math.abs(st.x - o.x) < HOUSE.hw + 0.3 && Math.abs(st.d - o.d) < HOUSE.hd + 0.3 && st.yOff < roofOff(o, st.x, st.d) - 0.5) {
+          if (st.v >= CRASH_V) { wipeout('crash'); return; }
+          bounce(o); break;
+        }
+        continue;
+      }
       if (Math.abs(o.d - st.d) > 3.5) continue;
       const dx = Math.abs(o.x - st.x);
       if (dx > o.rad + 2) continue;
@@ -745,7 +822,8 @@ function step(dt, inp) {
 // slow hit: bounce off the obstacle, lose half the speed, wobble briefly
 function bounce(o) {
   let nx = st.x - o.x, nd = st.d - o.d; const l = Math.hypot(nx, nd) || 1; nx /= l; nd /= l;
-  st.x = o.x + nx * (o.rad + 0.45); st.d = o.d + nd * (o.rad + 0.45);
+  if (o.kind === 'hut') { nx = Math.sign(st.x - o.x) || 1; nd = 0; st.x = o.x + nx * (HOUSE.hw + 0.6); } // off the side wall
+  else { st.x = o.x + nx * (o.rad + 0.45); st.d = o.d + nd * (o.rad + 0.45); }
   let ux = Math.sin(st.md), ud = Math.cos(st.md); const dot = ux * nx + ud * nd;
   if (dot < 0) { ux -= 1.6 * dot * nx; ud -= 1.6 * dot * nd; }
   if (Math.abs(ux) < 0.55) { ux = (Math.sign(nx) || (Math.sign(st.x) || 1)) * 0.55; ud = Math.max(ud, 0.8); } // head-on: glance off to the side
@@ -1036,7 +1114,7 @@ function frame(nowT) {
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0), 0, lean);
     body.scale.y = 1 - tuckAmt * 0.25;
     if (phase === 'play' && st.v > 6 && st.stun <= 0) {
-      if (st.air) { const l = trail[trail.length - 1]; if (l) l.w = 0; }
+      if (st.air || st.yOff > 0.3) { const l = trail[trail.length - 1]; if (l) l.w = 0; } // no ski tracks in the air or on roofs
       else {
         const l = trail[trail.length - 1];
         if (!l || Math.hypot(l.x - st.x, l.d - st.d) > 0.6) {
@@ -1126,4 +1204,4 @@ setupWorld(TODAY, true);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, laneX: (k, d) => laneX(k, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 240); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
