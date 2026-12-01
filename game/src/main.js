@@ -124,18 +124,17 @@ function readInput() {
   let steer = 0;
   if (keys.ArrowLeft || keys.KeyA) steer -= 1;
   if (keys.ArrowRight || keys.KeyD) steer += 1;
-  let tuck = !!(keys.ArrowDown || keys.KeyS);
-  if (tL && tR) tuck = true; else steer += (tR ? 1 : 0) - (tL ? 1 : 0);
+  if (!(tL && tR)) steer += (tR ? 1 : 0) - (tL ? 1 : 0); // both sides held = frontflip in the air
   const jump = jumpQ; jumpQ = false;
   // in the air: down / both sides = frontflip, up / held swipe = backflip
   const flip = (keys.ArrowDown || keys.KeyS || (tL && tR) ? 1 : 0) - (keys.ArrowUp || keys.KeyW || tUp ? 1 : 0);
-  return { steer: clamp(steer, -1, 1), tuck, jump, flip };
+  return { steer: clamp(steer, -1, 1), jump, flip };
 }
 
 // ---------- game state ----------
 let phase = 'menu', mode = 'daily', st, introT = 0, introDur = 4.6, introFull = true, introCurve, lookCurve, cracked = false;
 const runsByMode = { daily: 0, endless: 0 };
-let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0, tuck: false }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
+let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false;
 const VMAX = RULES.maxSpeed;
@@ -145,6 +144,8 @@ const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
 const WARN_TIME = 5;       // seconds after a bounce during which the next hit ends the run (orange vignette)
 const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
+const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
+const BOOST_V = 4;        // m/s above the limit while a boost lasts
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
@@ -161,7 +162,7 @@ function roofAt(near, x, d, maxY) { let y = 0; for (const c of near) for (const 
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 function award(label, pts, kick, boostT) {
-  st.v = Math.min(vmaxAt(st.d), st.v + kick); st.boost = Math.min(2.5, st.boost + boostT);
+  st.v = Math.min(vmaxAt(st.d) + BOOST_V, st.v + kick); st.boost = Math.min(2.5, st.boost + boostT);
   if (mode === 'endless') {
     const p = Math.round(pts * st.mult); st.bonus += p;
     popup(label, `+${fmt(p)}${st.mult > 1 ? ` · ×${st.mult}` : ''}`);
@@ -199,7 +200,7 @@ function step(dt, inp) {
   if (st.hopCd > 0 && !st.air) st.hopCd -= dt; // counts down once you are back on the snow
   if (st.boost > 0) st.boost -= dt;
   if (st.multT > 0) { st.multT -= dt; if (st.multT <= 0) st.mult = 1; }
-  if (st.stun > 0 || st.finished) { st.stun -= dt; inp = { steer: 0, tuck: false, jump: false }; }
+  if (st.stun > 0 || st.finished) { st.stun -= dt; inp = { steer: 0, jump: false, flip: 0 }; }
   if (st.finished) st.th += ((Math.sign(st.md) || 1) * 1.35 - st.th) * Math.min(1, 7 * dt); // skis turn sideways to brake
   const svRate = inp.steer === 0 || inp.steer * st.sv < 0 ? 10 : 4; // let go = skis stop turning quickly
   st.sv += clamp(inp.steer - st.sv, -svRate * dt, svRate * dt);
@@ -207,33 +208,29 @@ function step(dt, inp) {
   st.surf = surf;
   if (!st.air) {
     // free steering: the heading stays where you leave it
-    st.th = clamp(st.th + st.sv * (inp.tuck ? 1.2 : 1.7) * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
+    st.th = clamp(st.th + st.sv * 1.7 * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
     st.md += (st.th - st.md) * Math.min(1, (ice ? 1.6 : 9) * dt); // on ice you drift
   } else if (st.rampAir) { // tricks only after a jump
     st.spin += inp.steer * 8 * dt;
-    if (!inp.flip) st.flipArm = true; // flips need a fresh press in the air, so tucking into a jump does not start one
+    if (!inp.flip) st.flipArm = true; // flips need a fresh press in the air, so holding ↓ into a jump does not start one
     if (st.flipArm) st.flip += (inp.flip || 0) * FLIP_RATE * dt;
   }
 
   const sx = Math.sin(st.md), cz = Math.cos(st.md), e = 0.6;
   const drop = (height(st.x - sx * e, st.d - cz * e) - height(st.x + sx * e, st.d + cz * e)) / (2 * e);
   st.drop = drop;
-  const vm = vmaxAt(st.d);
-  let k = (inp.tuck ? 0.0021 : 0.0034) * (VMAX / vm) ** 2; // drag scaled so terminal speed follows the limit
-  if (st.boost > 0) k *= 0.6;
-  if (ice) k *= 0.85;
-  let a = 9.81 * drop / Math.sqrt(1 + drop * drop) - k * st.v * st.v + (st.boost > 0 ? 3 : 0);
+  // One speed mode: you always accelerate towards the current speed limit (it grows with distance, see vmaxAt).
+  // Riding sideways costs at most TURN_LOSS; boosts push you above the limit for a moment.
+  const vm = vmaxAt(st.d), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) + (st.boost > 0 ? BOOST_V : 0);
+  let a = clamp((target - st.v) * 0.6, -4, 3.5);
   if (!st.air) {
-    a -= (ice ? 0.012 : 0.03) * 9.81;
-    a -= 0.5 * Math.abs(st.sv) * Math.min(1, st.v / 15) * (ice ? 0.4 : 1);
-    a -= 1.5 * Math.abs(st.th - st.md) * Math.min(1, st.v / 10); // skidding sideways
     if (surf === ROAD) a -= 16; // cleared road brakes hard: hop over it
-    // mogul fields shake you and slow you down unless you tuck straight through
-    st.wob = mogulAt(st.x, st.d) * (inp.tuck && Math.abs(st.th) < 0.3 ? 0.25 : 1);
+    // mogul fields shake you and slow you down unless you ride straight through
+    st.wob = mogulAt(st.x, st.d) * (Math.abs(st.th) < 0.3 ? 0.25 : 1);
     if (st.wob > 0.2) a -= 6 * st.wob;
   }
   if (st.finished) a = -16; // hockey stop after the finish line
-  st.v = clamp(st.v + a * dt, st.finished ? 0 : 2, vm);
+  st.v = clamp(st.v + a * dt, st.finished ? 0 : 2, vm + BOOST_V);
   st.x += st.v * sx * dt; st.d += st.v * cz * dt;
   if (Math.abs(st.x) > PLAY) { st.x = Math.sign(st.x) * PLAY; st.th *= 0.85; st.md *= 0.85; st.v *= 0.985; }
   st.maxD = Math.max(st.maxD, st.d);
@@ -598,7 +595,7 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
 };
-if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · both sides = tuck · swipe up = hop · after a jump: steer = spin, both sides = frontflip, keep holding the swipe = backflip';
+if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip';
 
 // ---------- frame loop ----------
 let last = performance.now();
@@ -609,7 +606,7 @@ function frame(nowT) {
 
   if (phase === 'play' || (phase === 'over' && overReason === 'finish')) {
     acc += dt; let n = 0;
-    while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, tuck: false, jump: false }; step(STEP, lastIn); acc -= STEP; n++; }
+    while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, jump: false, flip: 0 }; step(STEP, lastIn); acc -= STEP; n++; }
     if (n >= 6) acc = 0;
   } else if (phase === 'intro') updateIntro(dt);
   updateChunkAnims(clock);
@@ -631,7 +628,7 @@ function frame(nowT) {
   if (phase === 'play' || phase === 'intro' || st.finished) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
     lean = lerp(lean, tgtLean, 1 - Math.exp(-dt * 10));
-    tuckAmt = lerp(tuckAmt, (lastIn.tuck && st.stun <= 0) || st.air ? 1 : 0, 1 - Math.exp(-dt * 10));
+    tuckAmt = lerp(tuckAmt, st.air ? 1 : 0, 1 - Math.exp(-dt * 10)); // crouch in the air
     skier.rotation.set(st.air ? -Math.atan(S) * 0.5 - st.flip : -Math.atan(st.drop), -(st.th + st.spin), 0, 'YXZ');
     const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);

@@ -100,16 +100,18 @@ function buildChunk(i) {
   const near = [cell(i - 1), cell(i), cell(i + 1)];
   const reserved = (x, d, m = 0) => near.some(c => (c.lake && lakeMask(c.lake, x, d) > 0) || (c.creek && Math.abs(d - creekD(c.creek, x)) < 2.6 + m));
 
-  // ramps (the only place for tricks besides wind lips and roofs), most on open snow fields
-  for (let k = 0; k < 2; k++) {
-    const x = rx(10), d = rd(), b = biome(x, d), u = r();
+  // ramps (the only place for tricks besides wind lips and roofs), most on open snow fields.
+  // At most one jump per chunk, kept 12 m from the chunk edges, so two jumps are always at least 24 m apart.
+  const jumpD = () => d0 + 12 + r() * (L - 24);
+  for (let k = 0; k < 2 && !ramps.length; k++) {
+    const x = rx(10), d = jumpD(), b = biome(x, d), u = r();
     if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6) || inLane(x, d, 3) || reserved(x, d, 6)) continue; // the safe lanes never force a jump
     const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2; // big kickers get more common further down
     ramps.push({ x, d, size, ...RAMPS[size] });
   }
   // natural wind lips on snow fields
-  if (r() < 0.4) {
-    const x = rx(8), d = rd();
+  if (r() < 0.4 && !ramps.length) {
+    const x = rx(8), d = jumpD();
     if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && !inLane(x, d, 4) && !reserved(x, d, 8)) ramps.push({ x, d, size: 3, ...RAMPS[3] });
   }
   // ramp plus a landing area that fans out, since you can take off at an angle

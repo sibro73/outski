@@ -91,7 +91,7 @@ public class RunService {
         checkDistanceAndCoins(run);
         if (run.value() != null) {
             long score = run.value(), distance = run.distance();
-            if (score < distance || score > distance + distance * RunRules.MAX_BONUS_PER_M + 1_000) {
+            if (score < distance || score > distance + distance * RunRules.MAX_BONUS_PER_M + RunRules.BONUS_SLACK) {
                 throw invalid("Implausible score");
             }
         }

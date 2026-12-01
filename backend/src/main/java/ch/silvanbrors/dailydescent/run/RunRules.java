@@ -22,8 +22,15 @@ public final class RunRules {
     /** Fastest plausible daily time: whole course at top speed, minus a small margin. */
     public static final long DAILY_MIN_MS = (long) (DAILY_FINISH_M / MAX_SPEED * 1000) - 2_000;
     public static final long DAILY_MAX_MS = 15 * 60 * 1000;
-    /** Trick and close-call bonus can never exceed this many points per metre. */
-    public static final long MAX_BONUS_PER_M = 15;
+    /**
+     * Endless bonus (tricks, gates, close calls) can never exceed this many points per metre, plus BONUS_SLACK.
+     * One maxed trick (double flip + 720 at x5 multiplier, client main.js land()) is worth ~17,000 points and a strong
+     * player lands a big trick every ~100-150 m, i.e. ~100-150 points per metre. 300 leaves headroom for real runs
+     * and still rejects absurd scores; real protection needs replay validation.
+     */
+    public static final long MAX_BONUS_PER_M = 300;
+    /** Extra bonus allowed on top, so a short run with one big trick is not rejected. */
+    public static final long BONUS_SLACK = 20_000;
 
     private RunRules() {
     }

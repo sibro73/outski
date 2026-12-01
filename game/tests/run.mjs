@@ -146,7 +146,7 @@ await test('trees: a hop clears them, riding into them hits', async () => {
   assert(r.rideHit, 'riding into a tree did not hit it');
 });
 
-await test('flips: full front- and backflips score, half a flip crashes, tucking into a jump does not flip', async () => {
+await test('flips: full front- and backflips score, half a flip crashes, holding ↓ into a jump does not flip', async () => {
   const f = await findOn(c => c.ramps.filter(r => r.size >= 1 && !r.lip), 3000);
   assert(f, 'no medium/big jump on any test map');
   const jump = mode => ev(([seed, r, mode]) => T.start('endless', seed).then(() => {
@@ -165,6 +165,31 @@ await test('flips: full front- and backflips score, half a flip crashes, tucking
   assert(back.trick === 'Backflip' && !back.crashed, `backflip ${JSON.stringify(back)}`);
   assert(half.crashed, `half a flip landed cleanly ${JSON.stringify(half)}`);
   assert(tuck.maxFlip === 0 && !tuck.crashed, `tucking into the jump started a flip ${JSON.stringify(tuck)}`);
+});
+
+await test('one speed mode: you ride at the limit, steering costs at most 10%', async () => {
+  await ev(() => T.start('daily', 'test-bravo'));
+  const r = await ev(() => {
+    __dd.god(); const s = __dd.st, out = {};
+    T.place({ x: 0, d: 900, v: 10 }); __dd.drive(60 * 8, () => ({ steer: 0, jump: false, flip: 0 })); out.straight = s.v;
+    T.place({ x: 0, d: 900, v: out.straight, th: 1.45, md: 1.45 }); __dd.drive(60 * 4, st => { st.th = st.md = 1.45; st.x = 0; return { steer: 0, jump: false, flip: 0 }; }); out.sideways = s.v;
+    out.limit = 20 + 18 * Math.min(1, s.d / 1600);
+    return out;
+  });
+  assert(r.straight > r.limit * 0.97, `not at the speed limit when riding straight ${JSON.stringify(r)}`);
+  assert(r.sideways > r.straight * 0.88, `steering slowed you down too much ${JSON.stringify(r)}`);
+  return `straight ${(r.straight * 3.6).toFixed(0)} km/h, fully sideways ${(r.sideways * 3.6).toFixed(0)} km/h`;
+});
+
+await test('never two jumps next to each other', async () => {
+  let minGap = Infinity;
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+    await ev(seed => T.start('endless', seed), seed);
+    const g = await ev(() => { const r = T.scan(3000, c => c.ramps).sort((a, b) => a.d - b.d); let m = Infinity; for (let k = 1; k < r.length; k++) m = Math.min(m, Math.hypot(r[k].x - r[k - 1].x, r[k].d - r[k - 1].d)); return m; });
+    minGap = Math.min(minGap, g);
+  }
+  assert(minGap >= 24, `two jumps only ${minGap.toFixed(1)} m apart`);
+  return `closest two jumps ${minGap.toFixed(0)} m apart`;
 });
 
 await test('hop has a cooldown', async () => {
@@ -275,13 +300,13 @@ await test('creeks: the water stops you, the bridges get you across', async () =
   assert(!(await run(true)), 'crossing on a bridge splashed');
 });
 
-await test('mogul fields slow you down unless you tuck straight', async () => {
+await test('mogul fields slow you down unless you ride straight', async () => {
   const f = await ev(async () => { for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta']) { await T.start('endless', seed); for (let d = 150; d < 3000; d += 5) for (let x = -30; x <= 30; x += 3) if (__dd.mogulAt(x, d) > 0.9 && __dd.mogulAt(x, d + 8) > 0.9) return { seed, x, d }; } return null; });
   assert(f, 'no mogul field on any test map');
-  const run = tuck => ev(([f, tuck]) => T.start('endless', f.seed).then(() => { __dd.god(); T.place({ x: f.x, d: f.d, v: 15 }); T.ride(40, { tuck }); return __dd.st.v; }), [f, tuck]);
-  const relaxed = await run(false), tucked = await run(true);
-  assert(tucked > relaxed + 1, `tucking did not help (${relaxed.toFixed(1)} vs ${tucked.toFixed(1)} m/s)`);
-  return `after 0.7 s: ${(relaxed * 3.6).toFixed(0)} km/h standing, ${(tucked * 3.6).toFixed(0)} km/h tucked`;
+  const run = th => ev(([f, th]) => T.start('endless', f.seed).then(() => { __dd.god(); T.place({ x: f.x, d: f.d, v: 15, th, md: th }); T.ride(40); return __dd.st.v; }), [f, th]);
+  const angled = await run(0.6), straight = await run(0);
+  assert(straight > angled + 1, `riding straight did not help (${angled.toFixed(1)} vs ${straight.toFixed(1)} m/s)`);
+  return `after 0.7 s: ${(angled * 3.6).toFixed(0)} km/h at an angle, ${(straight * 3.6).toFixed(0)} km/h straight`;
 });
 
 await test('logs: a hop clears them, riding into them hits', async () => {

@@ -108,6 +108,20 @@ class ApiTest {
     }
 
     @Test
+    void strongTrickRunIsAcceptedAbsurdScoreIsRejected() throws Exception {
+        String token = createPlayer("Trickster");
+        String week = clock.week(clock.today());
+        // 1500 m with ~150 bonus points per metre: a strong run with many flips and spins
+        String runId = startRun(token, "endless", week);
+        secondsLater(70);
+        submit(token, "endless", runId, 226_500, 1500, 40, 70_000).andExpect(status().isOk());
+        // 1500 m with 2,000,000 points cannot come from the game
+        String cheat = startRun(token, "endless", week);
+        secondsLater(140);
+        submit(token, "endless", cheat, 2_000_000, 1500, 40, 70_000).andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
     void missingTokenIsUnauthorized() throws Exception {
         mvc.perform(get("/api/players/me")).andExpect(status().isUnauthorized());
     }
