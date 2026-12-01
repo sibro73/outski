@@ -1,0 +1,8 @@
+.git
+.idea
+.github
+**/node_modules
+game/dist
+game/tests
+backend/target
+backend/data

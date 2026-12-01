@@ -1,0 +1,36 @@
+# Game + backend + Postgres on http://localhost:8080
+#   docker compose up --build
+# For a real server: set DB_PASSWORD (e.g. in a .env file next to this one), put a reverse proxy with HTTPS in front,
+# set FORWARD_HEADERS_STRATEGY=native (otherwise every player shares the proxy's IP for rate limits) and publish the port
+# only to the proxy, e.g. "127.0.0.1:8080:8080", so clients cannot reach the app directly with forged headers.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dailydescent
+      POSTGRES_USER: dd
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dd-local-only}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dd -d dailydescent"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/dailydescent
+      DB_USER: dd
+      DB_PASSWORD: ${DB_PASSWORD:-dd-local-only}
+      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

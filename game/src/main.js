@@ -6,6 +6,7 @@ import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32
 import { BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
+import RULES from '../../rules.json';
 
 
 // ---------- skier ----------
@@ -137,7 +138,7 @@ const runsByMode = { daily: 0, endless: 0 };
 let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0, tuck: false }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false;
-const VMAX = 38;
+const VMAX = RULES.maxSpeed;
 const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
 // speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
 const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
@@ -381,7 +382,9 @@ function pulse(id) { const el = $(id); el.classList.remove('pulse'); void el.off
 let api = null, profile = { name: LS.get('dd2:name') || '', coins: 0 };
 const lbCache = { daily: null, endless: null };
 let lbTab = 'daily';
-createApi().then(async a => {
+let runReq = Promise.resolve(null), runStartErr = null; // runReq resolves to the server's runId for the current run (null when offline)
+const apiReady = createApi();
+apiReady.then(async a => {
   api = a;
   try { const p = await api.profile(); profile = { name: p.name || profile.name, coins: p.coins }; } catch (e) {}
   if (!profile.name && LS.get('dd2:name')) profile.name = LS.get('dd2:name');
@@ -474,6 +477,9 @@ function startRun(m, seed) { // seed only used by tests
   mode = m;
   setupWorld(seed || (mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
+  const runName = profile.name;
+  runStartErr = null;
+  runReq = apiReady.then(a => a.startRun(mode, mode === 'daily' ? TODAY : WEEK, runName)).catch(e => { runStartErr = e; return null; });
   trail.length = 0; rebuildTrail(); $('pops').textContent = '';
   introFull = runsByMode[mode] === 0; runsByMode[mode]++;
   introDur = introFull ? 4.6 : 1.6; introT = 0; cracked = !introFull; skipIntro = false;
@@ -531,13 +537,19 @@ async function endRun(reason) {
   $('copy').textContent = 'Copy result';
   profile.coins += st.coins;
   const submit = mode === 'daily' ? (finished ? { mode, key: TODAY, value: st.finishMs } : null) : { mode, key: WEEK, value: score };
+  let submitErr = null;
   try {
     if (api) {
-      await api.finishRun(submit ? { ...submit, distance: st.maxD, coins: st.coins, durationMs: st.t * 1000, name: profile.name } : { mode, key: TODAY, value: 0, distance: st.maxD, coins: st.coins, durationMs: st.t * 1000, name: profile.name, coinsOnly: true });
+      const runId = await runReq;
+      await api.finishRun(submit ? { ...submit, runId, distance: st.maxD, coins: st.coins, durationMs: st.t * 1000, name: profile.name } : { runId, mode, key: TODAY, value: 0, distance: st.maxD, coins: st.coins, durationMs: st.t * 1000, name: profile.name, coinsOnly: true });
       await refreshBoards();
     }
-  } catch (e) {}
-  if (submit) {
+  } catch (e) { submitErr = e; }
+  if (submitErr) {
+    $('overRank').textContent = api && api.outdated ? 'New version available – reload the page to submit results'
+      : runStartErr && runStartErr.status === 400 ? `Result not submitted: ${runStartErr.message} – change your name in the main menu`
+      : 'Result could not be submitted';
+  } else if (submit) {
     const rows = lbCache[mode] || [], mine = rows.find(r => r.me);
     const { rank, total } = myRank(mode, submit.value);
     const pb = mine && mine.value !== submit.value ? ` · Your best: ${mode === 'daily' ? fmtTime(mine.value) : fmt(mine.value)}` : ' · New personal best!';
@@ -553,7 +565,7 @@ function renderMenu() {
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
   $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : '90 seconds to the finish. One mountain for everyone.';
   $('endlessBest').textContent = mineE ? `Best this week: ${fmt(mineE.value)}` : 'New map every run';
-  $('backendNote').textContent = api ? ({ db: 'Leaderboard live', 'db-readonly': 'Leaderboard read-only, your times stay local', rest: 'Leaderboard live', local: 'Offline: only your own results' }[api.kind] || '') : 'Connecting …';
+  $('backendNote').textContent = !api ? 'Connecting …' : api.outdated ? 'New version available – reload the page' : api.kind === 'rest' ? 'Leaderboard live' : 'Offline: only your own results';
   renderBoard();
 }
 function toMenu() {
@@ -573,10 +585,12 @@ $('changeName').onclick = () => { pendingMode = null; $('menu').hidden = true; $
 $('nameForm').onsubmit = async e => {
   e.preventDefault();
   const n = $('nameInput').value.trim().replace(/[^\p{L}\p{N} _.\-]/gu, '').slice(0, 16);
-  if (n.length < 2) { $('nameErr').hidden = false; return; }
+  if (n.length < 2) { $('nameErr').textContent = 'At least 2 characters (letters, numbers, spaces).'; $('nameErr').hidden = false; return; }
   $('nameErr').hidden = true;
+  try { await (await apiReady).setName(n); refreshBoards(); } catch (e) {
+    if (e.status === 400) { $('nameErr').textContent = e.message; $('nameErr').hidden = false; return; }
+  }
   profile.name = n; LS.set('dd2:name', n);
-  if (api) api.setName(n).then(refreshBoards).catch(() => {});
   if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); }
 };
 $('nameCancel').onclick = () => { $('namePanel').hidden = true; $('menu').hidden = false; };

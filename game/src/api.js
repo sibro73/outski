@@ -1,12 +1,15 @@
 // Leaderboard / profile backends.
-//   rest  – own Spring Boot backend (set window.DD_API_BASE before the game script)
-//   db    – the Claude artifact's shared database (when hosted as an artifact)
-//   local – localStorage only (fallback, own results only)
+//   rest  – the Spring Boot backend; same origin by default (it serves this page),
+//           window.DD_API_BASE points somewhere else
+//   local – localStorage only (fallback when no backend answers, own results only)
 //
 // Common interface:
-//   kind, profile() -> {name, coins}, setName(name),
-//   finishRun({mode, key, value, distance, coins, durationMs, name}),
+//   kind, outdated, profile() -> {name, coins}, setName(name),
+//   startRun(mode, key, name) -> runId | null,
+//   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly}),
 //   list(mode, key) -> [{name, value, me}]   (sorted best first)
+// Errors from the server carry .status and the server's message.
+import RULES from '../../rules.json';
 
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -17,8 +20,10 @@ const better = (mode, a, b) => (mode === 'daily' ? a < b : a > b);
 function localApi() {
   return {
     kind: 'local',
+    outdated: false,
     async profile() { return { name: LS.get('dd2:name') || '', coins: Number(LS.get('dd2:coins') || 0) }; },
     async setName(n) { LS.set('dd2:name', n); },
+    async startRun() { return null; },
     async finishRun(r) {
       LS.set('dd2:coins', String(Number(LS.get('dd2:coins') || 0) + r.coins));
       if (r.coinsOnly) return;
@@ -32,63 +37,16 @@ function localApi() {
   };
 }
 
-function dbApi(db, uid) {
-  const local = localApi();
-  const profileRef = db.doc(`data/users/${uid}/profile`);
-  let readOnly = false;
-  async function profile() {
-    try {
-      const s = await profileRef.get();
-      const d = s.exists ? s.data() : {};
-      return { name: String(d.name || LS.get('dd2:name') || ''), coins: Number(d.coins || 0) };
-    } catch (e) { return local.profile(); }
-  }
-  return {
-    get kind() { return readOnly ? 'db-readonly' : 'db'; },
-    profile,
-    async setName(n) {
-      LS.set('dd2:name', n);
-      try { const p = await profile(); await profileRef.set({ name: n, coins: p.coins }); } catch (e) { readOnly = true; }
-    },
-    async finishRun(r) {
-      await local.finishRun(r);
-      if (readOnly) return;
-      try {
-        const p = await profile();
-        await profileRef.set({ name: p.name || r.name, coins: p.coins + r.coins });
-        if (r.coinsOnly) return;
-        const ref = db.doc(`${r.mode}/${uid}`);
-        const s = await ref.get(), d = s.exists ? s.data() : null;
-        if (r.mode === 'daily') {
-          if (!d || d.date !== r.key || r.value < Number(d.timeMs)) await ref.set({ date: r.key, timeMs: r.value, name: r.name, at: Date.now() });
-        } else if (!d || d.week !== r.key || r.value > Number(d.score)) {
-          await ref.set({ week: r.key, score: r.value, distance: r.distance, name: r.name, at: Date.now() });
-        }
-      } catch (e) { readOnly = true; }
-    },
-    async list(mode, key) {
-      const q = mode === 'daily'
-        ? db.collection('daily').where('date', '==', key).orderBy('timeMs', 'asc').limit(200)
-        : db.collection('endless').where('week', '==', key).orderBy('score', 'desc').limit(200);
-      const snap = await q.get();
-      const rows = snap.docs.map(s => {
-        const d = s.data() || {};
-        return { name: String(d.name || 'Player').slice(0, 16), value: Number(mode === 'daily' ? d.timeMs : d.score), me: s.id === uid };
-      }).filter(r => Number.isFinite(r.value));
-      if (readOnly && !rows.some(r => r.me)) {
-        const mine = await local.list(mode, key);
-        if (mine.length) { rows.push(mine[0]); rows.sort((a, b) => (better(mode, a.value, b.value) ? -1 : 1)); }
-      }
-      return rows;
-    },
-  };
-}
-
-function restApi(base) {
+function restApi(base, outdated) {
   const hdr = () => ({ 'Content-Type': 'application/json', 'X-Player-Token': LS.get('dd2:token') || '' });
   async function call(method, path, body) {
     const r = await fetch(base + path, { method, headers: hdr(), body: body ? JSON.stringify(body) : undefined });
-    if (!r.ok) throw new Error(`${r.status}`);
+    if (!r.ok) {
+      if (r.status === 401) LS.set('dd2:token', ''); // player unknown to the server (e.g. database reset): sign up again next time
+      let msg = '';
+      try { msg = (await r.json()).message || ''; } catch (e) {}
+      throw Object.assign(new Error(msg || String(r.status)), { status: r.status });
+    }
     return r.status === 204 ? null : r.json();
   }
   async function ensurePlayer(name) {
@@ -96,20 +54,31 @@ function restApi(base) {
     const j = await call('POST', '/api/players', { name });
     LS.set('dd2:token', j.token); LS.set('dd2:pid', j.playerId);
   }
-  return {
+  const api = {
     kind: 'rest',
+    outdated,
     async profile() {
       if (!LS.get('dd2:token')) return { name: LS.get('dd2:name') || '', coins: 0 };
       const j = await call('GET', '/api/players/me');
       return { name: j.name, coins: j.coins };
     },
     async setName(n) {
-      LS.set('dd2:name', n);
       if (!LS.get('dd2:token')) await ensurePlayer(n); else await call('PUT', '/api/players/me', { name: n });
+      LS.set('dd2:name', n);
+    },
+    async startRun(mode, key, name) {
+      if (api.outdated) return null;
+      try {
+        await ensurePlayer(name);
+        return (await call('POST', '/api/runs/start', { mode, key, version: RULES.version })).runId;
+      } catch (e) {
+        if (e.status === 409) api.outdated = true;
+        throw e;
+      }
     },
     async finishRun(r) {
-      await ensurePlayer(r.name);
-      await call('POST', `/api/runs/${r.mode}`, { key: r.key, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs) });
+      if (!r.runId) throw new Error('Run was not registered with the server');
+      await call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs) });
     },
     async list(mode, key) {
       const j = await call('GET', `/api/leaderboard/${mode}?key=${encodeURIComponent(key)}`);
@@ -117,21 +86,17 @@ function restApi(base) {
       return j.map(e => ({ name: String(e.name), value: Number(e.value), me: e.playerId === me }));
     },
   };
+  return api;
 }
 
 export async function createApi() {
-  const base = window.DD_API_BASE;
-  if (base) return restApi(String(base).replace(/\/$/, ''));
-  // The artifact runtime may attach window.claude shortly after load.
-  for (let i = 0; i < 30 && !(window.claude && typeof window.claude.use === 'function'); i++) await new Promise(r => setTimeout(r, 100));
+  const base = String(window.DD_API_BASE || '').replace(/\/$/, '');
   try {
-    if (window.claude && typeof window.claude.use === 'function') {
-      const timeout = () => new Promise(r => setTimeout(() => r(null), 10000));
-      const db = await Promise.race([window.claude.use('db'), timeout()]);
-      const user = db ? await Promise.race([window.claude.use('user'), timeout()]) : null;
-      const id = user ? await user.id() : null;
-      if (db && id) return dbApi(db, id);
-    }
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch(base + '/api/runs/version', { signal: ctl.signal });
+    clearTimeout(timer);
+    const j = await r.json(); // throws when something else (e.g. a plain file server) answers
+    if (r.ok && typeof j.version === 'number') return restApi(base, j.version !== RULES.version);
   } catch (e) {}
   return localApi();
 }

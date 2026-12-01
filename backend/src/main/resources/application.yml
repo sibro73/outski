@@ -8,11 +8,21 @@ spring:
     password: ${DB_PASSWORD:}
   jpa:
     hibernate:
-      ddl-auto: update
+      # Schema comes from Flyway (src/main/resources/db/migration), Hibernate only checks it
+      ddl-auto: validate
     open-in-view: false
+  web:
+    resources:
+      # The game: built into the jar by the Dockerfile; locally served straight from game/dist
+      static-locations: file:../game/dist/,classpath:/static/
+      cache:
+        cachecontrol:
+          no-cache: true
 
 server:
   port: ${PORT:8080}
+  # Behind a reverse proxy (Caddy, nginx, Fly.io …) set FORWARD_HEADERS_STRATEGY=native so rate limits see the real client IP
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   error:
     include-message: always
 

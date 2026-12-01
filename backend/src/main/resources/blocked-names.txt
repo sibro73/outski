@@ -1,0 +1,39 @@
+# Player names containing one of these are refused (POST/PUT /api/players).
+# Matched as substrings of each word of the name (words split at space _ . -), after lowercasing and mapping
+# 0→o 1→i 3→e 4→a 5→s 7→t, so "5h1tface" is caught too. Avoid short words that occur inside normal names
+# ("ass" is in "Cassandra", "cock" in "Hancock", "hure" in "Churer", "nazi" in "Ignazio").
+# Starter list: extend it as needed.
+
+# reserved
+administrator
+moderator
+dailydescent
+
+# English
+fuck
+shit
+cunt
+bitch
+whore
+slut
+pussy
+penis
+porn
+nigger
+nigga
+faggot
+retard
+hitler
+
+# German / Swiss German
+ficken
+wichser
+hurensohn
+fotze
+schlampe
+arschloch
+schwuchtel
+spast
+missgeburt
+scheiss
+neger

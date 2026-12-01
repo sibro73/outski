@@ -1,7 +1,8 @@
 import { clamp, rngFor, xmur3 } from './util.js';
+import RULES from '../../rules.json';
 // ---------- world shape ----------
 // PLAY = half width of the drivable slope, EDGE = half width of the generated terrain (walls beyond PLAY)
-const S = 0.32, L = 60, PLAY = 36, EDGE = 80, STEP = 1 / 60, FIN = 2200;
+const S = 0.32, L = 60, PLAY = 36, EDGE = 80, STEP = 1 / 60, FIN = RULES.dailyFinishM;
 let world;
 const setWorld = w => { world = w; };
 function makeWorld(seed, finite) {

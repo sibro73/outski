@@ -21,13 +21,13 @@ function mulberry32(a) {
 }
 const rngFor = s => mulberry32(xmur3(s)());
 
-// ---------- day / week ----------
+// ---------- day / week (UTC, so every player worldwide gets the same mountain; the server uses UTC too) ----------
 const now = new Date();
 const pad = n => String(n).padStart(2, '0');
-const TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-const DAYNUM = Math.max(1, Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2026, 11, 1)) / 864e5) + 1);
+const TODAY = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}`;
+const DAYNUM = Math.max(1, Math.round((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.UTC(2026, 11, 1)) / 864e5) + 1);
 function isoWeek(dt) {
-  const d = new Date(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()));
+  const d = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate()));
   const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day);
   const y = d.getUTCFullYear(), w = Math.ceil(((d - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
   return `${y}-W${pad(w)}`;
