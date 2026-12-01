@@ -139,6 +139,7 @@ const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the
 // speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
 const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
+const WARN_TIME = 10;      // seconds after a bounce during which the next hit ends the run (orange vignette)
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
@@ -148,7 +149,7 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, closeCalls: 0,
-    gvy: 0, hopCd: 0, splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
+    gvy: 0, hopCd: 0, warn: 0, splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest roof under (x, d) that is not above maxY (you can step up a little or land from above), 0 = plain snow
 function roofAt(near, x, d, maxY) { let y = 0; for (const c of near) for (const h of c.huts) if (Math.abs(h.d - d) < 5) { const r = roofOff(h, x, d); if (r <= maxY) y = Math.max(y, r); } return y; }
@@ -184,10 +185,12 @@ function step(dt, inp) {
   const prevD = st.d;
   st.t += dt;
   if (st.inv > 0) st.inv -= dt;
+  if (st.warn > 0 && !st.finished) st.warn -= dt;
   if (st.hopCd > 0 && !st.air) st.hopCd -= dt; // counts down once you are back on the snow
   if (st.boost > 0) st.boost -= dt;
   if (st.multT > 0) { st.multT -= dt; if (st.multT <= 0) st.mult = 1; }
   if (st.stun > 0 || st.finished) { st.stun -= dt; inp = { steer: 0, tuck: false, jump: false }; }
+  if (st.finished) st.th += ((Math.sign(st.md) || 1) * 1.35 - st.th) * Math.min(1, 7 * dt); // skis turn sideways to brake
   const svRate = inp.steer === 0 || inp.steer * st.sv < 0 ? 10 : 4; // let go = skis stop turning quickly
   st.sv += clamp(inp.steer - st.sv, -svRate * dt, svRate * dt);
   const surf = st.air ? SNOW : surface(st.x, st.d), ice = surf === ICE;
@@ -215,7 +218,7 @@ function step(dt, inp) {
     st.wob = mogulAt(st.x, st.d) * (inp.tuck && Math.abs(st.th) < 0.3 ? 0.25 : 1);
     if (st.wob > 0.2) a -= 6 * st.wob;
   }
-  if (st.finished) a = -7;
+  if (st.finished) a = -16; // hockey stop after the finish line
   st.v = clamp(st.v + a * dt, st.finished ? 0 : 2, vm);
   st.x += st.v * sx * dt; st.d += st.v * cz * dt;
   if (Math.abs(st.x) > PLAY) { st.x = Math.sign(st.x) * PLAY; st.th *= 0.85; st.md *= 0.85; st.v *= 0.985; }
@@ -249,8 +252,8 @@ function step(dt, inp) {
     if (st.yOff <= ground) { st.yOff = ground; land(); }
   }
 
-  // obstacles, close calls, coins
-  for (const c of near) {
+  // obstacles, close calls, coins (nothing can hit you after the finish line)
+  if (!st.finished) for (const c of near) {
     for (const an of c.animals) {
       if (!an.trig && st.d > an.d - 55 && Math.abs(st.x - an.x0) < 70) { an.trig = true; an.t0 = st.t; }
       if (an.trig) { const x = an.x0 + an.dir * an.sp * (st.t - an.t0); if (Math.abs(x) < EDGE) an.x = x; }
@@ -263,7 +266,7 @@ function step(dt, inp) {
     for (const o of c.obs) {
       if (o.kind === 'hut') {
         if (!GOD && st.inv <= 0 && Math.abs(st.x - o.x) < HOUSE.hw + 0.3 && Math.abs(st.d - o.d) < HOUSE.hd + 0.3 && st.yOff < roofOff(o, st.x, st.d) - 0.5) {
-          if (st.v >= CRASH_V) { wipeout('crash'); return; }
+          if (st.v >= CRASH_V || st.warn > 0) { wipeout(st.v >= CRASH_V ? 'crash' : 'crash2'); return; }
           bounce(o); break;
         }
         continue;
@@ -273,7 +276,7 @@ function step(dt, inp) {
       if (dx > o.rad + 2) continue;
       const touching = o.shape === 'box' ? inBox(o, st.x, st.d, 0.35) : Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35;
       if (!GOD && st.inv <= 0 && st.yOff < o.h && touching) {
-        if (st.v >= CRASH_V) { wipeout('crash'); return; }
+        if (st.v >= CRASH_V || st.warn > 0) { wipeout(st.v >= CRASH_V ? 'crash' : 'crash2'); return; }
         bounce(o); break;
       }
       if (!o.shape && !o.cc && prevD < o.d && st.d >= o.d && !st.air && st.stun <= 0 && st.inv <= 0 && dx > o.rad + 0.35 && dx < o.rad + 1.3) {
@@ -316,7 +319,8 @@ function bounce(o) {
   if (Math.abs(ux) < 0.55) { ux = (Math.sign(nx) || (Math.sign(st.x) || 1)) * 0.55; ud = Math.max(ud, 0.8); } // head-on: glance off to the side
   st.md = st.th = clamp(Math.atan2(ux, Math.max(0.08, ud)), -TH_MAX, TH_MAX);
   st.v = Math.max(2, st.v * 0.5); st.stun = 0.45; st.inv = 0.3; st.sv = 0; st.mult = 1; st.multT = 0;
-  shake = Math.max(shake, 0.3); sfx('bump'); popup('Bounced off', 'Too fast = crash', true);
+  st.warn = WARN_TIME;
+  shake = Math.max(shake, 0.3); sfx('bump'); popup('Bounced off', 'Next hit = crash', true);
 }
 // fatal: hit something too fast or fell into a crevasse
 function wipeout(reason) {
@@ -400,7 +404,7 @@ const myRank = (m, value) => { const rows = lbCache[m] || []; const isBetter = m
 // rec = flat [x, d, yOff, yaw] samples at GHOST_HZ starting at t = 0
 const GHOST_KEY = 'dd2:ghost:' + TODAY;
 let ghostData = null;
-const ghostMat = new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.38, depthWrite: false });
+const ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.62, depthWrite: false });
 const ghost = skier.clone(true);
 ghost.traverse(o => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; } });
 ghost.visible = false; scene.add(ghost);
@@ -495,7 +499,7 @@ async function endRun(reason) {
   if (reason !== 'finish') { body.rotation.z = 1.4; body.position.y = reason === 'spalte' || reason === 'bridge' ? -2.5 : -0.4; }
   const finished = reason === 'finish';
   const newGhost = finished && mode === 'daily' && saveGhost();
-  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
+  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', crash2: 'Crashed – second hit right after a bounce', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
   $('overTitle').className = finished ? 'good' : '';
   $('overCoins').textContent = st.coins;
   $('again').textContent = 'Again (Enter)';
@@ -585,7 +589,8 @@ function frame(nowT) {
   if (phase === 'over') {
     overT += dt;
     if (overReason !== 'finish') st.aD += st.aV * dt;
-    if (overT > (overReason === 'finish' ? 1.6 : 1.2) && $('over').hidden) $('over').hidden = false;
+    const ready = overReason === 'finish' ? (st.v < 0.5 && overT > 0.6) || overT > 3 : overT > 1.2; // finish: once you have stopped
+    if (ready && $('over').hidden) $('over').hidden = false;
   }
   if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + 240); // the intro looks back uphill, play only needs a little behind
 
@@ -603,7 +608,7 @@ function frame(nowT) {
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
     if (wob) shake = Math.max(shake, 0.1 * st.wob);
     body.scale.y = 1 - tuckAmt * 0.25;
-    if (phase === 'play' && st.v > 6 && st.stun <= 0) {
+    if ((phase === 'play' || st.finished) && st.v > (st.finished ? 1 : 6) && st.stun <= 0) {
       if (st.air || st.yOff > 0.3) { const l = trail[trail.length - 1]; if (l) l.w = 0; } // no ski tracks in the air or on roofs
       else {
         const l = trail[trail.length - 1];
@@ -668,6 +673,8 @@ function frame(nowT) {
   // HUD
   const dustO = phase === 'over' && overReason === 'lawine' ? clamp(overT * 1.2, 0, 1) : Math.pow(prox, 1.5) * 0.85;
   $('dust').style.opacity = dustO.toFixed(3);
+  const warnO = phase === 'play' && st.warn > 0 ? Math.min(1, st.warn / WARN_TIME * 1.6) * (0.85 + 0.15 * Math.sin(clock * 6)) : 0; // fades as the warning runs out
+  $('warn').style.opacity = warnO.toFixed(3);
   $('speedlines').style.opacity = phase === 'play' && st.boost > 0 ? String(Math.min(1, st.boost) * 0.9) : '0';
   if (phase === 'play' || phase === 'intro') {
     if (mode === 'daily') {

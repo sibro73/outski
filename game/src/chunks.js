@@ -251,7 +251,7 @@ function buildChunk(i) {
     if (roll > p) continue;
     if (ax < PLAY && inLane(x, d, 0.4 * s)) continue;
     if (d > -18 && d < 28 && ax < 16) continue;
-    if (world.finite && Math.abs(d - FIN) < 6) continue;
+    if (world.finite && d > FIN - 6 && d < FIN + 60) continue; // open run-out after the finish
     if (!clearOf(x, d)) continue;
     trees.push({ x, d, s, ry });
   }

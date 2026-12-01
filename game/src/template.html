@@ -86,6 +86,7 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 #skipHint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--frost);padding:6px 12px;border-radius:8px;white-space:nowrap}
 #dust{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 45%,rgba(248,250,253,0) 25%,rgba(248,250,253,.75) 65%,#f8fafd 95%)}
 #speedlines{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;background:repeating-conic-gradient(from 0deg at 50% 52%,rgba(255,255,255,0) 0deg 4deg,rgba(255,255,255,.7) 4deg 4.5deg);-webkit-mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%);mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%)}
+#warn{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 50%,rgba(255,140,0,0) 45%,rgba(255,120,0,.35) 75%,rgba(255,90,0,.7) 100%)}
 #flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:rgba(227,38,47,.28)}
 #flash.on{animation:flash .45s}
 @keyframes flash{0%{opacity:1}100%{opacity:0}}
@@ -115,6 +116,7 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 <div id="stage"></div>
 <div id="speedlines"></div>
 <div id="dust"></div>
+<div id="warn"></div>
 <div id="flash"></div>
 <div id="banner"></div>
 <div id="pops"></div>

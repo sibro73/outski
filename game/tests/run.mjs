@@ -31,7 +31,7 @@ await page.evaluate(() => {
   window.T = {
     // start a run and wait (in real frames) until it is playable
     async start(mode, seed) { D.start(mode, seed); for (let k = 0; k < 400 && D.phase !== 'play'; k++) await new Promise(r => setTimeout(r, 25)); D.ensure(); },
-    place(o) { const s = D.st; Object.assign(s, { th: 0, md: 0, sv: 0, air: false, yOff: 0, vy: 0, gvy: 0, inv: 0, stun: 0, spin: 0 }, o); s.aD = s.d - 80; D.ensure(); },
+    place(o) { const s = D.st; Object.assign(s, { th: 0, md: 0, sv: 0, air: false, yOff: 0, vy: 0, gvy: 0, inv: 0, stun: 0, spin: 0, warn: 0 }, o); s.aD = s.d - 80; D.ensure(); },
     // ride along a safe lane with normal steering, returns hits
     followLane(lane, maxD) {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
@@ -99,6 +99,30 @@ await test('slow hit bounces you off, fast hit ends the run', async () => {
   assert(fast === 'over', 'fast hit did not end the run');
 });
 
+await test('after a bounce the next hit ends the run, the warning wears off after 10 s', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const r = await ev(() => {
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
+    const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
+    const hit = t => { T.place({ x: t.x, d: t.d - 3, v: 12, warn: __dd.st.warn }); T.ride(30); };
+    hit(lone[0]); const first = { phase: __dd.phase, warn: __dd.st.warn };
+    hit(lone[1]); const second = __dd.phase;
+    return { first, second };
+  });
+  assert(r.first.phase === 'play' && r.first.warn > 9, `first hit should only bounce and warn ${JSON.stringify(r.first)}`);
+  assert(r.second === 'over', 'second hit during the warning did not end the run');
+  await ev(() => T.start('daily', 'test-alpha'));
+  const later = await ev(() => {
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
+    const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
+    T.place({ x: lone[0].x, d: lone[0].d - 3, v: 12 }); T.ride(30);
+    __dd.god(); T.place({ x: 0, d: 200, v: 10, warn: __dd.st.warn }); __dd.drive(60 * 10.5, () => ({ steer: 0, tuck: false, jump: false })); __dd.ungod();
+    T.place({ x: lone[1].x, d: lone[1].d - 3, v: 12, warn: __dd.st.warn }); T.ride(30);
+    return __dd.phase;
+  });
+  assert(later === 'play', 'a hit 10 s after a bounce still ended the run');
+});
+
 await test('trees: a hop clears them, riding into them hits', async () => {
   await ev(() => T.start('daily', 'test-bravo'));
   const r = await ev(() => {
@@ -164,16 +188,19 @@ await test('avalanche only catches you when you are slow', async () => {
   assert(r.phase === 'over', 'avalanche never caught a crawling rider');
 });
 
-await test('finishing saves a ghost that the next run loads', async () => {
+await test('finishing: hockey stop, result screen, ghost saved and loaded', async () => {
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); });
   await ev(() => T.start('daily'));
   const r = await ev(() => { __dd.god(); const s = __dd.st; for (let k = 0; k < 60 * 240 && !s.finished; k++) { if (k % 30 === 0) __dd.ensure(); s.aD = Math.min(s.aD, s.d - 40); __dd.step(1); } return { finished: s.finished, ms: s.finishMs }; });
   assert(r.finished, 'did not reach the finish');
-  await page.waitForTimeout(500);
+  // after the line you brake to a stop, then the result shows
+  await page.waitForFunction(() => !document.getElementById('over').hidden, null, { timeout: 30000 });
+  const stop = await ev(() => ({ v: __dd.st.v, past: __dd.st.d - 2200, title: document.getElementById('overTitle').textContent }));
+  assert(stop.v < 0.6 && stop.past < 80, `did not stop after the finish ${JSON.stringify(stop)}`);
   await ev(() => T.start('daily'));
   const g = await ev(() => __dd.ghost && __dd.ghost.ms);
   assert(g === r.ms, `ghost not loaded (${g} vs ${r.ms})`);
-  return `finish ${(r.ms / 1000).toFixed(1)} s`;
+  return `finish ${(r.ms / 1000).toFixed(1)} s, stopped ${stop.past.toFixed(0)} m after the line`;
 });
 
 // find a map (seed) with something on it: pick(chunk) returns candidates
