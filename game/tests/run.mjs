@@ -53,6 +53,17 @@ await page.evaluate(() => {
 });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 
+// find a map (seed) with something on it: pick(chunk) returns candidates
+const findOn = (pick, maxD = 2200) => ev(async ([pickSrc, maxD]) => {
+  const pick = new Function('c', 'return ' + pickSrc);
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta', 'test-echo', 'test-foxtrot']) {
+    await T.start('endless', seed);
+    const found = T.scan(maxD, c => pick(c) || []);
+    if (found.length) return { seed, found: found.map(o => ({ ...o, mesh: undefined, legs: undefined })) };
+  }
+  return null;
+}, [pick.toString().replace(/^c => /, ''), maxD]);
+
 let failed = 0;
 async function test(name, fn) {
   const t0 = Date.now();
@@ -99,7 +110,7 @@ await test('slow hit bounces you off, fast hit ends the run', async () => {
   assert(fast === 'over', 'fast hit did not end the run');
 });
 
-await test('after a bounce the next hit ends the run, the warning wears off after 10 s', async () => {
+await test('after a bounce the next hit ends the run, the warning wears off after 5 s', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   const r = await ev(() => {
     const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
@@ -109,18 +120,18 @@ await test('after a bounce the next hit ends the run, the warning wears off afte
     hit(lone[1]); const second = __dd.phase;
     return { first, second };
   });
-  assert(r.first.phase === 'play' && r.first.warn > 9, `first hit should only bounce and warn ${JSON.stringify(r.first)}`);
+  assert(r.first.phase === 'play' && r.first.warn > 4, `first hit should only bounce and warn ${JSON.stringify(r.first)}`);
   assert(r.second === 'over', 'second hit during the warning did not end the run');
   await ev(() => T.start('daily', 'test-alpha'));
   const later = await ev(() => {
     const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
     const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
     T.place({ x: lone[0].x, d: lone[0].d - 3, v: 12 }); T.ride(30);
-    __dd.god(); T.place({ x: 0, d: 200, v: 10, warn: __dd.st.warn }); __dd.drive(60 * 10.5, () => ({ steer: 0, tuck: false, jump: false })); __dd.ungod();
+    __dd.god(); T.place({ x: 0, d: 200, v: 10, warn: __dd.st.warn }); __dd.drive(60 * 5.5, () => ({ steer: 0, tuck: false, jump: false })); __dd.ungod();
     T.place({ x: lone[1].x, d: lone[1].d - 3, v: 12, warn: __dd.st.warn }); T.ride(30);
     return __dd.phase;
   });
-  assert(later === 'play', 'a hit 10 s after a bounce still ended the run');
+  assert(later === 'play', 'a hit 5 s after a bounce still ended the run');
 });
 
 await test('trees: a hop clears them, riding into them hits', async () => {
@@ -133,6 +144,27 @@ await test('trees: a hop clears them, riding into them hits', async () => {
   });
   assert(!r.hopHit, 'hop over a tree still hit it');
   assert(r.rideHit, 'riding into a tree did not hit it');
+});
+
+await test('flips: full front- and backflips score, half a flip crashes, tucking into a jump does not flip', async () => {
+  const f = await findOn(c => c.ramps.filter(r => r.size >= 1 && !r.lip), 3000);
+  assert(f, 'no medium/big jump on any test map');
+  const jump = mode => ev(([seed, r, mode]) => T.start('endless', seed).then(() => {
+    __dd.god(); T.place({ x: r.x, d: r.d - r.len / 2 - 4, v: 24 }); __dd.ungod();
+    const s = __dd.st, goal = mode === 'half' ? Math.PI : Math.PI * 2 - 0.05; let maxFlip = 0, crashed = false;
+    __dd.drive(240, st => {
+      maxFlip = Math.max(maxFlip, Math.abs(st.flip)); if (st.stun > 0) crashed = true;
+      const dir = mode === 'back' ? -1 : 1, going = st.air && Math.abs(st.flip) < goal;
+      if (mode === 'tuck') return { steer: 0, tuck: true, jump: false, flip: 1 }; // holds "down" from before the jump
+      return { steer: 0, tuck: false, jump: false, flip: st.air && st.airT > 0.05 && going ? dir : 0 };
+    });
+    return { trick: s.lastTrick, flips: s.flips, crashed, maxFlip: +maxFlip.toFixed(2), phase: __dd.phase };
+  }), [f.seed, f.found[0], mode]);
+  const front = await jump('front'), back = await jump('back'), half = await jump('half'), tuck = await jump('tuck');
+  assert(front.trick === 'Frontflip' && !front.crashed, `frontflip ${JSON.stringify(front)}`);
+  assert(back.trick === 'Backflip' && !back.crashed, `backflip ${JSON.stringify(back)}`);
+  assert(half.crashed, `half a flip landed cleanly ${JSON.stringify(half)}`);
+  assert(tuck.maxFlip === 0 && !tuck.crashed, `tucking into the jump started a flip ${JSON.stringify(tuck)}`);
 });
 
 await test('hop has a cooldown', async () => {
@@ -202,17 +234,6 @@ await test('finishing: hockey stop, result screen, ghost saved and loaded', asyn
   assert(g === r.ms, `ghost not loaded (${g} vs ${r.ms})`);
   return `finish ${(r.ms / 1000).toFixed(1)} s, stopped ${stop.past.toFixed(0)} m after the line`;
 });
-
-// find a map (seed) with something on it: pick(chunk) returns candidates
-const findOn = (pick, maxD = 2200) => ev(async ([pickSrc, maxD]) => {
-  const pick = new Function('c', 'return ' + pickSrc);
-  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta', 'test-echo', 'test-foxtrot']) {
-    await T.start('endless', seed);
-    const found = T.scan(maxD, c => pick(c) || []);
-    if (found.length) return { seed, found: found.map(o => ({ ...o, mesh: undefined, legs: undefined })) };
-  }
-  return null;
-}, [pick.toString().replace(/^c => /, ''), maxD]);
 
 await test('map is mainly forest and snow fields, villages and glaciers are rare zones', async () => {
   const shares = [];

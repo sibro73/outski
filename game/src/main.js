@@ -99,7 +99,7 @@ function updateAvalanche(dt, gap) {
 
 // ---------- input ----------
 const keys = {}, touches = new Map();
-let jumpQ = false, tL = false, tR = false, skipIntro = false;
+let jumpQ = false, tL = false, tR = false, tUp = false, skipIntro = false;
 addEventListener('keydown', e => {
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
@@ -112,7 +112,8 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-function updTouch() { tL = tR = false; for (const o of touches.values()) { if (o.j) continue; if (o.x < innerWidth / 2) tL = true; else tR = true; } }
+// tUp = a swipe-up finger still held down (backflip in the air)
+function updTouch() { tL = tR = tUp = false; for (const o of touches.values()) { if (o.j) { tUp = true; continue; } if (o.x < innerWidth / 2) tL = true; else tR = true; } }
 canvas.addEventListener('touchstart', e => { e.preventDefault(); for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y0: t.clientY, j: false }); if (phase === 'intro') skipIntro = true; updTouch(); }, { passive: false });
 canvas.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) { const o = touches.get(t.identifier); if (!o) continue; o.x = t.clientX; if (!o.j && o.y0 - t.clientY > 45) { o.j = true; jumpQ = true; } } updTouch(); }, { passive: false });
 const endTouch = e => { for (const t of e.changedTouches) touches.delete(t.identifier); updTouch(); };
@@ -125,7 +126,9 @@ function readInput() {
   let tuck = !!(keys.ArrowDown || keys.KeyS);
   if (tL && tR) tuck = true; else steer += (tR ? 1 : 0) - (tL ? 1 : 0);
   const jump = jumpQ; jumpQ = false;
-  return { steer: clamp(steer, -1, 1), tuck, jump };
+  // in the air: down / both sides = frontflip, up / held swipe = backflip
+  const flip = (keys.ArrowDown || keys.KeyS || (tL && tR) ? 1 : 0) - (keys.ArrowUp || keys.KeyW || tUp ? 1 : 0);
+  return { steer: clamp(steer, -1, 1), tuck, jump, flip };
 }
 
 // ---------- game state ----------
@@ -139,7 +142,8 @@ const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the
 // speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
 const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
-const WARN_TIME = 10;      // seconds after a bounce during which the next hit ends the run (orange vignette)
+const WARN_TIME = 5;       // seconds after a bounce during which the next hit ends the run (orange vignette)
+const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
@@ -148,8 +152,8 @@ const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 
 function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
-    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, closeCalls: 0,
-    gvy: 0, hopCd: 0, warn: 0, splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
+    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
+    gvy: 0, hopCd: 0, warn: 0, flip: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest roof under (x, d) that is not above maxY (you can step up a little or land from above), 0 = plain snow
 function roofAt(near, x, d, maxY) { let y = 0; for (const c of near) for (const h of c.huts) if (Math.abs(h.d - d) < 5) { const r = roofOff(h, x, d); if (r <= maxY) y = Math.max(y, r); } return y; }
@@ -165,19 +169,24 @@ function award(label, pts, kick, boostT) {
   sfx('boost');
 }
 function launch(vy, ramp) {
-  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.rampAir = ramp;
+  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.flipArm = false; st.rampAir = ramp;
   const l = trail[trail.length - 1]; if (l) l.w = 0;
 }
 function land() {
   st.vy = 0; st.gvy = 0; st.air = false; st.landed = true;
-  if (!st.rampAir) { st.spin = 0; return; } // plain hops never score
+  if (!st.rampAir) { st.spin = st.flip = 0; return; } // plain hops never score
   const turns = st.spin / (Math.PI * 2), n = Math.round(turns), err = Math.abs(turns - n);
-  st.spin = 0;
-  if (err > 0.14) { crash(st.x, st.d - 1, 'Crashed the landing'); return; }
-  const k = Math.abs(n);
-  if (k >= 1) {
+  const fturns = st.flip / (Math.PI * 2), f = Math.round(fturns), ferr = Math.abs(fturns - f);
+  st.spin = st.flip = 0;
+  if (err > 0.14 || ferr > 0.16) { crash(st.x, st.d - 1, 'Crashed the landing'); return; }
+  const k = Math.abs(n), fl = Math.abs(f);
+  if (k >= 1 || fl >= 1) {
     st.bestTrick = Math.max(st.bestTrick, k * 360);
-    award(`${k * 360}°`, [0, 300, 800, 1500, 2500][Math.min(k, 4)] + Math.round(st.airT * 100), 1.5 + k * 1.5, 0.8 + 0.4 * k);
+    if (fl) st.flips += fl;
+    const flipName = fl ? `${['', '', 'Double ', 'Triple '][Math.min(fl, 3)]}${f > 0 ? 'Frontflip' : 'Backflip'}` : '';
+    st.lastTrick = [flipName, k ? `${k * 360}°` : ''].filter(Boolean).join(' + ');
+    const pts = [0, 300, 800, 1500, 2500][Math.min(k, 4)] + fl * 900 + (k && fl ? 500 : 0) + Math.round(st.airT * 100);
+    award(st.lastTrick, pts, 1.5 + (k + fl) * 1.5, 0.8 + 0.4 * (k + fl));
   } else if (st.airT > 0.9) award('Big Air', Math.round(st.airT * 150), 0.8, 0.5);
 }
 
@@ -199,7 +208,11 @@ function step(dt, inp) {
     // free steering: the heading stays where you leave it
     st.th = clamp(st.th + st.sv * (inp.tuck ? 1.2 : 1.7) * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
     st.md += (st.th - st.md) * Math.min(1, (ice ? 1.6 : 9) * dt); // on ice you drift
-  } else if (st.rampAir) st.spin += inp.steer * 8 * dt; // tricks only after a ramp
+  } else if (st.rampAir) { // tricks only after a jump
+    st.spin += inp.steer * 8 * dt;
+    if (!inp.flip) st.flipArm = true; // flips need a fresh press in the air, so tucking into a jump does not start one
+    if (st.flipArm) st.flip += (inp.flip || 0) * FLIP_RATE * dt;
+  }
 
   const sx = Math.sin(st.md), cz = Math.cos(st.md), e = 0.6;
   const drop = (height(st.x - sx * e, st.d - cz * e) - height(st.x + sx * e, st.d + cz * e)) / (2 * e);
@@ -324,7 +337,7 @@ function bounce(o) {
 }
 // fatal: hit something too fast or fell into a crevasse
 function wipeout(reason) {
-  st.crashN = (st.crashN || 0) + 1; st.v = 0; st.air = false; st.yOff = 0; st.spin = 0;
+  st.crashN = (st.crashN || 0) + 1; st.v = 0; st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0;
   shake = 1; sfx('crash');
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   const y = height(st.x, st.d);
@@ -333,7 +346,7 @@ function wipeout(reason) {
 }
 function crash(ox, od, label = 'Crash') {
   st.stun = 0.85; st.inv = 1.6; st.crashN = (st.crashN || 0) + 1; st.v *= 0.3; st.md = st.th = -st.th * 0.5; st.sv = 0; st.mult = 1; st.multT = 0;
-  st.air = false; st.yOff = 0; st.spin = 0;
+  st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0;
   const dx = st.x - ox, dd = st.d - od, l = Math.hypot(dx, dd) || 1; st.x += dx / l * 0.5;
   shake = Math.max(shake, 0.6); sfx('crash'); popup(label, '', true);
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
@@ -571,7 +584,7 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
 };
-if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · both sides = tuck · swipe up = hop · steer in the air after a jump = trick';
+if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · both sides = tuck · swipe up = hop · after a jump: steer = spin, both sides = frontflip, keep holding the swipe = backflip';
 
 // ---------- frame loop ----------
 let last = performance.now();
@@ -596,14 +609,16 @@ function frame(nowT) {
 
   // skier visuals
   const gy = height(st.x, st.d);
-  skier.position.set(st.x, gy + st.yOff, -st.d);
+  const pivot = st.air ? 0.9 : 0; // in the air the skier turns around the body centre, not the feet
+  skier.position.set(st.x, gy + st.yOff + pivot, -st.d);
+  if (phase === 'play') body.position.y = -pivot;
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
   updateGhost();
   if (phase === 'play' || phase === 'intro' || st.finished) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
     lean = lerp(lean, tgtLean, 1 - Math.exp(-dt * 10));
     tuckAmt = lerp(tuckAmt, (lastIn.tuck && st.stun <= 0) || st.air ? 1 : 0, 1 - Math.exp(-dt * 10));
-    skier.rotation.set(st.air ? -Math.atan(S) * 0.5 : -Math.atan(st.drop), -(st.th + st.spin), 0, 'YXZ');
+    skier.rotation.set(st.air ? -Math.atan(S) * 0.5 - st.flip : -Math.atan(st.drop), -(st.th + st.spin), 0, 'YXZ');
     const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
     if (wob) shake = Math.max(shake, 0.1 * st.wob);
