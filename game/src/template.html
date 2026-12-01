@@ -81,6 +81,7 @@ body[data-mode=endless] .prog{display:none}
 @keyframes pulse{50%{transform:scale(1.18)}}
 #coins{display:inline-block}
 .sub{display:flex;justify-content:space-between;max-width:900px;margin:8px auto 0;font:600 17px 'Barlow Condensed',sans-serif}
+#ghostDelta{font-variant-numeric:tabular-nums}#ghostDelta.ahead{color:#1f8a4c}#ghostDelta.behind{color:var(--red)}
 #modeTag{background:var(--red);color:#fff;border-radius:6px;padding:1px 9px}
 body[data-mode=daily] #modeTag::after{content:'Daily Run'}
 body[data-mode=endless] #modeTag::after{content:'Endless'}
@@ -131,7 +132,7 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
     </div>
     <div class="pill num"><i class="coin"></i><span id="coins">0</span></div>
   </div>
-  <div class="sub"><span id="modeTag"></span><span id="speed" class="pill">0 km/h</span></div>
+  <div class="sub"><span id="modeTag"></span><span id="ghostDelta" class="pill" hidden></span><span id="speed" class="pill">0 km/h</span></div>
 </div>
 <button id="mute" aria-pressed="false">Ton an</button>
 <div id="skipHint" hidden>Taste oder Tippen = Intro überspringen</div>
@@ -154,7 +155,7 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
   <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Berg #1</span><b>Daily Run</b><span id="dailyBest">90 Sekunden bis ins Ziel. Ein Berg für alle.</span></button>
   <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">Neue Map bei jedem Lauf</span></button>
   <div class="foot"><span><span id="who"></span> <button class="link" id="changeName" hidden>Name ändern</button></span><span id="backendNote"></span></div>
-  <p class="controls" id="controls">← → lenken · ↓ Hocke · Leertaste springen · in der Luft ← → = Drehung · M Ton</p>
+  <p class="controls" id="controls">← → lenken (Richtung bleibt) · ↓ Hocke · Leertaste = Hüpfer · über Schanzen in der Luft ← → = Trick · M Ton</p>
 </section>
 
 <section id="namePanel" class="panel" hidden aria-label="Name">
