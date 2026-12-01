@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: daily-descent
+  datasource:
+    # Lokal: H2-Datei. Produktion: DB_URL=jdbc:postgresql://host:5432/dailydescent
+    url: ${DB_URL:jdbc:h2:file:./data/dailydescent}
+    username: ${DB_USER:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: always
+
+dd:
+  cors:
+    # Kommagetrennte Liste der Domains, auf denen das Spiel läuft
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:8000,https://silvanbrors.ch}
