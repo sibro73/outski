@@ -219,7 +219,7 @@ function step(dt, inp) {
     st.th = clamp(st.th + st.sv * (inp.tuck ? 1.2 : 1.7) * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
     st.md += (st.th - st.md) * Math.min(1, (ice ? 1.6 : 9) * dt); // on ice you drift
   } else {
-    st.th = clamp(st.th + st.sv * AIR_STEER * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right always steers a little in the air, also while spinning
+    st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir ? 0.7 : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right always steers a little in the air, 30% less while spinning
     if (st.rampAir) { // tricks after kickers, wind lips and roof launches
       st.spin += inp.steer * 8 * dt;
       if (!inp.flip) st.flipArm = true; // flips need a fresh press in the air, so tucking into a jump does not start one
