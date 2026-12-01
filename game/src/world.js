@@ -17,15 +17,47 @@ function ihash(a, b, s) {
 }
 const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-function baseHeight(x, d) {
+function baseHeight(x, d, noTerrace) {
   const w = world;
   let h = -d * S;
   h += 1.6 * Math.sin(x * 0.06 + w.p[0]) * Math.sin(d * 0.035 + w.p[1]);
   h += 0.7 * Math.sin(d * 0.09 + x * 0.04 + w.p[2]);
   h += 0.35 * Math.sin(x * 0.21 + w.p[3]) * Math.cos(d * 0.13 + w.p[4]);
   h += 5 * Math.sin(x * 0.017 + w.p[5]) * Math.sin(d * 0.008 + w.p[6]); // broad ridges and bowls across the slope
-  const e = Math.max(0, Math.abs(x) - PLAY + 6);
-  return h + e * e * 0.04;
+  const ax = Math.abs(x), e = Math.max(0, ax - PLAY + 6);
+  h += e * e * 0.04;
+  if (ax > PLAY + 6) { h += crag(x, d, ax); if (!noTerrace) h = terraced(x, d, h); }
+  return h;
+}
+// flat terraces cut into the valley side for lift stations and inns (outside the slope, physics never sees them)
+const INN_HW = 7.3, INN_HD = 6.25; // = HOUSE.rw * 1.45 * 1.4 and HOUSE.rd * 1.45 (the inn is a scaled chalet)
+const innOf = f => ({ x: f.side * Math.min(Math.abs(f.x) + 12, EDGE - 8), d: f.a - 15, hw: INN_HW, hd: INN_HD });
+function terracesOf(f) {
+  if (!f.terraces) {
+    f.terraces = [{ x: f.x, d: f.a, hw: 3.5, hd: 3 }, { x: f.x, d: f.b, hw: 3.5, hd: 3 }, ...(f.inn ? [innOf(f)] : [])];
+    for (const t of f.terraces) t.y = baseHeight(t.x, t.d, true);
+  }
+  return f.terraces;
+}
+function terraced(x, d, h) {
+  for (const f of wallLiftList(d + 600)) {
+    if (d < f.a - 40 || d > f.b + 20) continue;
+    for (const t of terracesOf(f)) {
+      const m = smooth((t.hw + 1.5 + 6 - Math.abs(x - t.x)) / 6) * smooth((t.hd + 1.5 + 6 - Math.abs(d - t.d)) / 6);
+      if (m > 0) h += (t.y - h) * m;
+    }
+  }
+  return h;
+}
+// valley sides: rock benches and cliff bands (stronger at glaciers, gentle at villages, smoothed under pistes)
+function crag(x, d, ax) {
+  const p = world.p, zd = zoneD(x, d), z = zoneAt(zd);
+  const za = z ? 1 + ((z.type === VILLAGE ? 0.3 : 1.25) - 1) * smooth(Math.min(zd - z.a, z.b - zd) / 12) : 1; // fades in over 12 m at zone borders
+  const amp = za * smooth((ax - PLAY - 8) / 18) * (1 - pisteMask(x, d));
+  if (amp <= 0) return 0;
+  const u = (ax - PLAY) * 0.11 + 0.9 * Math.sin(d * 0.013 + p[x > 0 ? 1 : 3]) + 0.3 * Math.sin(d * 0.05 + x * 0.02), f = u - Math.floor(u);
+  const bench = Math.floor(u) + smooth((f - 0.72) / 0.28) - u; // flat benches broken by short steep steps
+  return amp * (7 * bench + 1.4 * Math.sin(x * 0.45 + d * 0.31) * Math.sin(d * 0.23 - x * 0.37));
 }
 function height(x, d) {
   let h = baseHeight(x, d);
@@ -35,6 +67,7 @@ function height(x, d) {
     if (c.mogul) { const m = c.mogul, f = smooth((m.r - Math.hypot(x - m.x, d - m.d)) / 4); if (f > 0) h += f * 0.55 * Math.sin(x * 0.85 + m.ph) * Math.sin(d * 0.85); }
     if (c.lake) { const f = lakeMask(c.lake, x, d); if (f > 0) h = h + (c.lake.h - (d - c.lake.d) * S * 0.25 - h) * f; } // nearly flat ice
     if (c.creek) { const t = Math.abs(d - creekD(c.creek, x)); if (t < 2.6 && !onBridge(c.creek, x)) h -= 0.35 * smooth((2.6 - t) / 1.6); } // shallow creek channel
+    for (const cv of c.crevs) { const t = crevDist(cv, x, d); if (t < CREV_SAG) h -= 0.9 * smooth(1 - t / CREV_SAG); } // snow sags into crevasses
   }
   return h;
 }
@@ -44,8 +77,8 @@ const nearFinish = d => world.finite && d > FIN - 50 && d < FIN + 70;
 const LANE = 3.2;
 const laneX = (k, d) => { const p = world.p; return clamp((PLAY - 6) * (0.6 * Math.sin(d * (0.008 + 0.003 * k) + p[12 + k]) + 0.4 * Math.sin(d * (0.021 + 0.005 * k) + p[14 + k])), -(PLAY - 5), PLAY - 5); };
 const inLane = (x, d, m = 0) => Math.abs(x - laneX(0, d)) < LANE + m || Math.abs(x - laneX(1, d)) < LANE + m;
-// 0 at the start, 1 at the daily finish, keeps growing to 1.5 in endless
-const difficulty = d => clamp(d / 2000, 0, 1.5);
+// 0.3 at the start (never an empty slope), ~1.2 at the daily finish, keeps growing to 1.5 in endless
+const difficulty = d => clamp(0.3 + 0.8 * d / 2000, 0, 1.5);
 
 // ---------- biomes ----------
 // The map is mostly forest and open snow fields (patches side by side). Every 650-1150 m there is a rare zone
@@ -90,7 +123,7 @@ function cell(i) {
   const w = world;
   let c = w.cells.get(i);
   if (c) return c;
-  c = {};
+  c = { crevs: [] };
   w.cells.set(i, c); // set first: biome() below does not call height()
   const u = k => ihash(i, k, w.bs), d0 = i * L;
   if (d0 > 150 && !nearFinish(d0 + 30) && u(501) < 0.2) {
@@ -106,7 +139,29 @@ function cell(i) {
     const k = { d: d0 + 20 + 20 * u(702), ph: u(703) * 6 };
     if (biome(0, k.d) === FOREST && !zoneAt(k.d - 15) && !zoneAt(k.d + 15)) { k.bridges = [laneX(0, k.d), laneX(1, k.d)]; c.creek = k; }
   }
+  // glaciers: crevasses, some with snow bridges; never across a safe lane
+  const r = rngFor(w.seed + ':crev' + i), diff = difficulty(d0);
+  for (let k = 0; k < 10; k++) {
+    const x = (r() * 2 - 1) * (PLAY - 6), d = d0 + 10 + r() * (L - 20); // stay inside the chunk so the ice halo is not cut off
+    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.35 + 0.35 * diff) continue;
+    const a = (r() - 0.5) * 0.6, cv = { x, d, len: 6 + r() * 10 + diff * 6, wid: 1.8 + r() * 1.0 + diff * 0.8, ca: Math.cos(a), sa: Math.sin(a) };
+    if (cv.len >= 9 && r() < 0.45) cv.bridge = { t: (r() - 0.5) * 0.4 * cv.len, w: 2.6 };
+    if (c.crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + cv.len) / 2 + 4) || boxInLane(x, d, cv.len / 2, cv.wid / 2, a, 1)) continue;
+    c.crevs.push(cv);
+  }
   return c;
+}
+// distance from (x, d) to the crevasse rectangle, 0 inside
+const CREV_SAG = 3.5;
+function crevDist(c, x, d) {
+  const dx = x - c.x, dd = d - c.d, lx = dx * c.ca + dd * c.sa, ld = -dx * c.sa + dd * c.ca;
+  return Math.hypot(Math.max(0, Math.abs(lx) - c.len / 2), Math.max(0, Math.abs(ld) - c.wid / 2));
+}
+// does a box (centre, half sizes, angle) touch a safe lane? sampled along its long side
+function boxInLane(x, d, hw, hd, a, m) {
+  const ca = Math.cos(a), sa = Math.sin(a);
+  for (let t = -1; t <= 1; t += 0.25) if (inLane(x + ca * hw * t, d + sa * hw * t, hd + m)) return true;
+  return false;
 }
 const creekD = (k, x) => k.d + 2.2 * Math.sin(x * 0.15 + k.ph);
 const onBridge = (k, x) => k.bridges.some(b => Math.abs(x - b) < 3.4);
@@ -134,6 +189,48 @@ function surface(x, d) {
   return biome(x, d) === GLACIER && !nearFinish(d) ? ICE : SNOW;
 }
 
+// ---------- kickers and wind lips ----------
+// small / medium / big kicker / wind lip: width, length, lip height, launch speed (vy0 + v * vyk, up to 1.6x at top speed),
+// land = typical landing area, kept free of low obstacles (trees, rocks, logs, houses);
+// clear = the flight at top speed plus 10 m, kept free of tall things you cannot fly over (pylons, lamps, seracs, church)
+const RAMPS = [
+  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, land: 22, clear: 67 },
+  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, land: 32, clear: 93 },
+  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, land: 55, clear: 125 },
+  { w: 3.0, len: 6.0, h: 0.7, vy0: 3, vyk: 0.14, land: 28, clear: 74, lip: true }, // natural wind lip (snow, no poles)
+];
+// ramp plus its landing corridor (len metres beyond the lip), a little wider further down since you can take off at an angle
+const rampZone = (o, x, d, m, len = o.clear) => d > o.d - o.len - m && d < o.d + len && Math.abs(o.x - x) < m + o.w + 0.5 + Math.min(6, Math.max(0, d - o.d) * 0.25);
+// lakes and creeks stay clear
+function reservedAt(x, d, m = 0) {
+  const i = Math.floor(d / L);
+  for (let k = i - 1; k <= i + 1; k++) { const c = cell(k); if ((c.lake && lakeMask(c.lake, x, d) > 0) || (c.creek && Math.abs(d - creekD(c.creek, x)) < 2.6 + m)) return true; }
+  return false;
+}
+// ramps per cell (not per chunk build), so the chunks below can keep their landing zones clear; never in a crevasse's way
+function rampsOf(i) {
+  const w = world;
+  if (!w.rampCells) w.rampCells = new Map();
+  let list = w.rampCells.get(i);
+  if (list) return list;
+  list = []; w.rampCells.set(i, list);
+  const r = rngFor(w.seed + ':ramps' + i), d0 = i * L, diff = difficulty(d0), rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
+  const crevs = []; for (let k = i - 1; k <= i + 3; k++) crevs.push(...cell(k).crevs);
+  const clearOfCrevs = o => !crevs.some(c => rampZone(o, c.x, c.d, c.len / 2 + 2));
+  for (let k = 0; k < 2; k++) { // kickers, most on open snow fields; the safe lanes never force a jump
+    const x = rx(10), d = rd(), b = biome(x, d), u = r();
+    if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6) || inLane(x, d, 3) || reservedAt(x, d, 6)) continue;
+    const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2; // big kickers get more common further down
+    const rp = { x, d, size, ...RAMPS[size] };
+    if (clearOfCrevs(rp)) list.push(rp);
+  }
+  if (r() < 0.4) { // natural wind lips on snow fields
+    const x = rx(8), d = rd(), rp = { x, d, size: 3, ...RAMPS[3] };
+    if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && !inLane(x, d, 4) && !reservedAt(x, d, 8) && clearOfCrevs(rp)) list.push(rp);
+  }
+  return list;
+}
+
 // ---------- chairlifts: a line of pylons down the slope every 700-1300 m ----------
 function liftList(upTo) {
   const w = world, l = w.lifts, r = w.liftRng;
@@ -143,6 +240,31 @@ function liftList(upTo) {
   }
   return l;
 }
+// valley-side resort: a chairlift line with stations on the wall and a groomed piste coming down the wall into the valley
+function wallLiftList(upTo) {
+  const w = world;
+  if (!w.wallLifts) { w.wallLifts = []; w.wallLiftRng = rngFor('walllifts:' + w.seed); }
+  const l = w.wallLifts, r = w.wallLiftRng;
+  while (!l.length || l[l.length - 1].b < upTo) {
+    const a = (l.length ? l[l.length - 1].b : -200) + 150 + r() * 450, b = a + 260 + r() * 200, side = r() < 0.5 ? -1 : 1;
+    l.push({ side, x: side * (50 + r() * 10), a, b, ph: r() * 100, grade: Math.floor(r() * 3), inn: r() < 0.6,
+      piste: { x0: side * 76, d0: a + 20, x1: side * (PLAY + 9), d1: b + 70 } });
+  }
+  return l;
+}
+const wallLiftsIn = (d0, d1) => wallLiftList(d1 + 600).filter(f => f.piste.d1 > d0 - 20 && f.a < d1 + 20);
+const PISTE_W = 14;
+// 1 on a valley-side piste, fading out over a few metres at its edges
+function pisteMask(x, d) {
+  let m = 0;
+  for (const f of wallLiftList(d + 600)) { // hot path (terrain height on the valley sides): no filtering into new arrays
+    const p = f.piste;
+    if (d < p.d0 - 10 || d > p.d1 + 10) continue;
+    const t = clamp((d - p.d0) / (p.d1 - p.d0), 0, 1), cx = p.x0 + (p.x1 - p.x0) * t;
+    m = Math.max(m, smooth((PISTE_W / 2 + 6 - Math.abs(x - cx)) / 6) * smooth((d - p.d0 + 10) / 10) * smooth((p.d1 + 10 - d) / 10));
+  }
+  return m;
+}
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

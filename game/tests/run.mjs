@@ -35,7 +35,9 @@ await page.evaluate(() => {
     // ride along a safe lane with normal steering, returns hits
     followLane(lane, maxD) {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
-      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: false }; };
+      // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
+      const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; };
       s.x = D.laneX(lane, 0);
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
@@ -187,7 +189,7 @@ await test('crevasses are fatal', async () => {
 
 await test('houses: walls are solid, solid houses stop you, rideable roofs can be ridden over', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
-  const r = await ev(() => {
+  const r = await ev(async () => {
     const huts = T.scan(2200, c => c.huts);
     const res = { houses: huts.length };
     res.rideable = huts.filter(h => h.ride).length;
@@ -195,8 +197,10 @@ await test('houses: walls are solid, solid houses stop you, rideable roofs can b
     if (ride) { T.place({ x: ride.x, d: ride.d - 9, v: 12 }); let onRoof = false; __dd.drive(120, st => { if (!st.air && st.yOff > 0.5) onRoof = true; return { steer: 0, tuck: false, jump: false }; }); res.rode = onRoof; res.alive = __dd.phase === 'play'; }
     // a solid house: riding straight at its uphill wall stops you
     const solid = huts.find(h => !h.ride);
+    await T.start('daily', 'test-alpha'); // each check on a fresh run: what happens after a bounce must not decide the next one
     if (solid) { T.place({ x: solid.x, d: solid.d - 9, v: 12 }); let hit = false; __dd.drive(120, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: false }; }); res.solidHit = hit; }
     const h = huts[0];
+    await T.start('daily', 'test-alpha');
     T.place({ x: h.x - 6, d: h.d - 1, v: 8, th: 1.2, md: 1.2 }); let hit = false; __dd.drive(90, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: false }; });
     res.wallHit = hit;
     return res;

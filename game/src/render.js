@@ -40,14 +40,17 @@ function applyPalette(p) {
   hemi.color.set(p.hs); hemi.groundColor.set(p.hg); hemi.intensity = p.hi;
   sun.color.set(p.sun); sun.intensity = p.sunI;
   snowfall.visible = p.snow;
+  // peaks take on the haze of the day: far ring almost fog coloured, near ring a bit clearer
+  matPeaksFar.color.set(p.fog).lerp(new THREE.Color(0xffffff), 0.35);
+  matPeaksNear.color.set(p.fog).lerp(new THREE.Color(0xffffff), 0.2).multiplyScalar(0.95);
 }
 
 // ---------- shared geometry ----------
 const STD = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 const matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, vertexColors: true });
 const matTrunk = STD(0x4a3426, { roughness: 1 }), matFol = STD(0x1f3b2d, { flatShading: true }), matCap = STD(0xf2f6fa, { flatShading: true });
-const matRock = STD(0x6b6f75, { roughness: 0.95, flatShading: true });
-const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.85, roughness: 0.25, emissive: 0x6b4a00, emissiveIntensity: 0.4 });
+const matRock = STD(0x7d6650, { roughness: 0.95, flatShading: true }); // brown-grey, stands out under the snow cap
+const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.45, roughness: 0.3, emissive: 0xffaa00, emissiveIntensity: 0.45 }); // glows gold in the shade too
 const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
 const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
 const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
@@ -56,15 +59,70 @@ const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 6).translate(0, 0.7,
 const folGeo = mergeGeometries([new THREE.ConeGeometry(1.9, 3, 8).translate(0, 2.3, 0), new THREE.ConeGeometry(1.45, 3, 8).translate(0, 3.7, 0)]);
 const capGeo = new THREE.ConeGeometry(0.75, 1.2, 8).translate(0, 4.75, 0);
 const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+// snow cap on rocks: the upper part of a slightly bigger rock, flattened below
+const rockCapGeo = (() => {
+  const g = new THREE.DodecahedronGeometry(1.05, 0), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.62) p.setY(i, 0.62); // only the top: the brown flanks stay visible
+  g.computeVertexNormals(); return g;
+})();
+// tree variants, each a list of instanced parts; foliage is tinted per tree (colors)
+const FOL_TINTS = [0x1f3b2d, 0x24432f, 0x1a3328, 0x2c4a33].map(c => new THREE.Color(c));
+const matFolTint = STD(0xffffff, { flatShading: true }), matBareWood = STD(0x6b5644, { flatShading: true, roughness: 1 });
+const cone = (r, h, y, seg = 8) => new THREE.ConeGeometry(r, h, seg).translate(0, y, 0);
+const TREES = [
+  // 0 fir (the classic)
+  [{ geo: trunkGeo, mat: matTrunk }, { geo: folGeo, mat: matFolTint, colors: FOL_TINTS }, { geo: capGeo, mat: matCap }],
+  // 1 slim tall spruce
+  [{ geo: new THREE.CylinderGeometry(0.1, 0.17, 1.8, 6).translate(0, 0.9, 0), mat: matTrunk },
+    { geo: mergeGeometries([cone(1.35, 3, 2.4), cone(1.05, 2.8, 3.9), cone(0.75, 2.6, 5.3)]), mat: matFolTint, colors: FOL_TINTS },
+    { geo: cone(0.5, 1.1, 6.6), mat: matCap }],
+  // 2 snow-laden fir: snow on every tier
+  [{ geo: trunkGeo, mat: matTrunk }, { geo: folGeo, mat: matFolTint, colors: FOL_TINTS },
+    { geo: mergeGeometries([cone(1.55, 1.0, 3.25), cone(1.15, 1.0, 4.65), cone(0.75, 1.2, 4.75)]), mat: matCap }],
+  // 3 old wide fir
+  [{ geo: new THREE.CylinderGeometry(0.16, 0.26, 1.2, 6).translate(0, 0.6, 0), mat: matTrunk },
+    { geo: mergeGeometries([cone(2.4, 2.6, 2.0), cone(1.9, 2.4, 3.2), cone(1.3, 2.2, 4.3)]), mat: matFolTint, colors: FOL_TINTS },
+    { geo: mergeGeometries([cone(1.4, 0.8, 3.95), cone(0.8, 1.0, 5.0)]), mat: matCap }],
+  // 4 bare larch: trunk and a few branches with a little snow
+  [{ geo: mergeGeometries([new THREE.CylinderGeometry(0.06, 0.18, 5.5, 6).translate(0, 2.75, 0),
+      ...[1.6, 2.3, 3.0, 3.7, 4.4].map((y, k) => new THREE.BoxGeometry(1.8 - k * 0.25, 0.07, 0.07).rotateZ(0.35).rotateY(k * 1.3).translate(0, y, 0))]), mat: matBareWood },
+    { geo: mergeGeometries([1.6, 3.0, 4.4].map((y, k) => new THREE.BoxGeometry(1.2 - k * 0.25, 0.05, 0.1).rotateZ(0.35).rotateY(k * 2.6).translate(0, y + 0.06, 0))), mat: matCap }],
+];
+// pistes on the valley sides: groomed corduroy lines along the run
+const corduroyTex = canvasTex(4, 64, (g, w, h) => { for (let y = 0; y < h; y++) { const v = 236 + (y % 4 < 2 ? 12 : 0); g.fillStyle = `rgb(${v},${v + 2},${v + 6})`; g.fillRect(0, y, w, 1); } });
+corduroyTex.wrapS = corduroyTex.wrapT = THREE.RepeatWrapping; corduroyTex.repeat.set(1, 6);
+const matPiste = new THREE.MeshStandardMaterial({ map: corduroyTex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+// distant peaks: two jagged rings around the camera beyond the valley walls, hazy and unaffected by fog.
+// Each column has a rock base, a snow line and a (snowy if high enough) summit.
+function peakRing(radius, amp, seed, snowLine) {
+  const n = 220, pos = [], col = [], idx = [];
+  let a = seed;
+  const rnd = () => (a = (a * 16807) % 2147483647) / 2147483647;
+  const ph = [...Array(5)].map(() => rnd() * 6.28), rock = [0.5, 0.57, 0.68], snow = [1, 1, 1], haze = [1, 1, 1];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n * Math.PI * 2;
+    const ridge = 1 - Math.abs(Math.sin(t * 9 + ph[0])), sharp = 1 - Math.abs(Math.sin(t * 23 + ph[1]));
+    const hgt = amp * (0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * 3 + ph[2])) + 0.3 * ridge * ridge + 0.12 * sharp * sharp + 0.05 * rnd());
+    const x = Math.sin(t) * radius, z = Math.cos(t) * radius, sl = Math.min(hgt, snowLine);
+    pos.push(x, -115, z, x, sl, z, x, hgt, z);
+    const f = Math.min(1, Math.max(0, (hgt - snowLine) / (0.3 * snowLine))), top = rock.map((c, q) => c + (snow[q] - c) * f);
+    col.push(...haze, ...rock, ...top); // foot fades into the haze (material colour = fog), snow grows on the higher summits
+    if (k < n) for (const r of [0, 1]) { const o = k * 3 + r; idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx); return g;
+}
+const matPeaksFar = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });
+const matPeaksNear = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });
+const peaks = new THREE.Group();
+peaks.add(new THREE.Mesh(peakRing(570, 150, 12345, 85), matPeaksFar), new THREE.Mesh(peakRing(500, 110, 777, 70), matPeaksNear));
+peaks.children.forEach((m, k) => { m.renderOrder = -2 + k; m.frustumCulled = false; });
+scene.add(peaks);
 const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
 const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6);
-// small / medium / big kicker / wind lip: width, length, lip height, launch speed (vy0 + v * vyk), clear landing zone, pole colour
-const RAMPS = [
-  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, clear: 22, mat: STD(0x3bb273) },
-  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, clear: 32, mat: STD(0xff7a1a) },
-  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, clear: 55, mat: STD(0xe3262f) },
-  { w: 3.0, len: 6.0, h: 0.7, vy0: 3, vyk: 0.14, clear: 28, lip: true }, // natural wind lip (snow, no poles)
-];
+// pole colour per kicker size (small / medium / big); the kicker data itself is in world.js RAMPS
+const RAMP_MATS = [STD(0x3bb273), STD(0xff7a1a), STD(0xe3262f)];
 const finishPostGeo = new THREE.CylinderGeometry(0.25, 0.25, 6.5, 10), finishBannerGeo = new THREE.BoxGeometry(19.5, 1.5, 0.2);
 const matBanner = new THREE.MeshStandardMaterial({ map: bannerTex }), finishBannerMats = [matRed, matRed, matRed, matRed, matBanner, matBanner];
 checkerTex.wrapS = THREE.RepeatWrapping;
@@ -90,4 +148,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, RAMPS, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };

@@ -14,10 +14,12 @@ const matSteel = M(0x6f7780, { metalness: 0.5, roughness: 0.5 }), matDarkSteel =
 const matPlasterW = M(0xf3efe6), matRoofDark = M(0x4a3a35, { flatShading: true }), matGlassBlue = M(0x2a4a6a, { emissive: 0x0d1b2a, emissiveIntensity: 0.4 });
 const matWarm = M(0xffe2a0, { emissive: 0xffb040, emissiveIntensity: 0.9 }), matRedPaint = M(0xc4282f), matIce = M(0xbfe3f7, { roughness: 0.25, metalness: 0.05, emissive: 0x16405e, emissiveIntensity: 0.25, flatShading: true });
 const matFenceWood = M(0x7a5232), matWhiteFlag = M(0xffffff, { side: THREE.DoubleSide });
+const matWarnOrange = M(0xff5a10, { emissive: 0x7a1e00, emissiveIntensity: 0.35, side: THREE.DoubleSide }), matConcrete = M(0x9ea3a8), matStone = M(0x77736c, { flatShading: true });
 
 const PROPS = {
   // fallen log lying along local x, unit length and radius (scaled per instance)
   log: [{ geo: new THREE.CylinderGeometry(1, 1, 1, 9).rotateZ(Math.PI / 2), mat: matBark },
+    { geo: new THREE.CylinderGeometry(1.04, 1.04, 0.97, 9, 1, false, Math.PI / 2 - 0.75, 1.5).rotateZ(Math.PI / 2), mat: matSnowCap }, // snow along the top
     { geo: new THREE.CylinderGeometry(1.01, 1.01, 0.02, 9).rotateZ(Math.PI / 2).translate(0.5, 0, 0), mat: matWoodEnd },
     { geo: new THREE.CylinderGeometry(1.01, 1.01, 0.02, 9).rotateZ(Math.PI / 2).translate(-0.5, 0, 0), mat: matWoodEnd }],
   stump: [{ geo: cyl(0.32, 0.4, 0.5, 0, 0.2, 0), mat: matBark }, { geo: cyl(0.34, 0.34, 0.08, 0, 0.48, 0), mat: matSnowCap }],
@@ -26,6 +28,7 @@ const PROPS = {
   lamp: [{ geo: merge([cyl(0.07, 0.09, 4.2, 0, 2.1, 0, 6), box(0.08, 0.08, 0.9, 0, 4.15, -0.4)]), mat: matDarkSteel },
     { geo: box(0.35, 0.2, 0.35, 0, 4.0, -0.8), mat: matWarm }],
   snowcat: [{ geo: merge([box(2.3, 1.1, 3.0, 0, 1.25, 0), box(1.9, 0.9, 1.5, 0, 2.2, 0.5), box(2.9, 0.9, 0.2, 0, 0.8, -1.9)]), mat: matRedPaint },
+    { geo: merge([box(2.25, 0.1, 1.4, 0, 1.85, -0.8), box(1.85, 0.12, 1.45, 0, 2.71, 0.5)]), mat: matSnowCap }, // snow on the bonnet and the cab roof
     { geo: merge([box(0.65, 0.85, 3.6, -1.15, 0.45, 0), box(0.65, 0.85, 3.6, 1.15, 0.45, 0)]), mat: matDarkSteel },
     { geo: box(1.95, 0.6, 1.4, 0, 2.3, 0.45), mat: matGlassBlue }],
   // ice tower, unit size (scaled per instance)
@@ -36,6 +39,22 @@ const PROPS = {
   // slalom gate: pole with a flag panel (colour per instance)
   gate: [{ geo: cyl(0.03, 0.03, 1.9, 0, 0.95, 0, 6), mat: matDarkSteel }, { geo: box(0.02, 0.55, 0.75, 0, 1.55, 0), mat: matWhiteFlag, colors: [0xd8262f, 0x1f5fd0].map(c => new THREE.Color(c)) }],
   // wooden footbridge over a creek: deck spans local z (downhill) and is 7 m wide
+  // orange warning triangle on a post uphill of each crevasse, facing uphill (+z); no collision
+  warnsign: [{ geo: cyl(0.05, 0.05, 2.0, 0, 1.0, 0, 6), mat: matDarkSteel },
+    { geo: new THREE.CylinderGeometry(0.75, 0.75, 0.06, 3).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(0, 2.3, 0.04), mat: matWarnOrange },
+    { geo: merge([box(0.1, 0.42, 0.03, 0, 2.38, 0.09), box(0.1, 0.1, 0.03, 0, 2.06, 0.09)]), mat: M(0x1a1a1a) }], // "!"
+  // piste marker pole on the valley-side pistes (colour = grade: blue, red, black)
+  pistepole: [{ geo: cyl(0.05, 0.05, 1.6, 0, 0.8, 0, 6), mat: M(0xffffff), colors: [0x1f5fd0, 0xd8262f, 0x1a1a1a].map(c => new THREE.Color(c)) }],
+  // avalanche barrier: steel posts with a dark net, 4 m along local x, leaning uphill
+  barrier: [{ geo: merge([...[-2, 0, 2].map(x => box(0.12, 3.2, 0.12, x, 1.6, 0)), box(4.1, 0.12, 0.12, 0, 3.1, 0), box(4.1, 0.12, 0.12, 0, 0.3, 0)]).rotateX(-0.25), mat: matDarkSteel },
+    { geo: box(4, 2.7, 0.04, 0, 1.7, 0).rotateX(-0.25), mat: M(0x2a2e33, { transparent: true, opacity: 0.75 }) }],
+  // lift station on the valley side: concrete base reaching down into the slope, wooden hall, bullwheel
+  station: [{ geo: box(6, 2, 5, 0, 0, 0), mat: matConcrete },
+    { geo: merge([box(5.6, 3, 4.6, 0, 2.5, 0)]), mat: matFenceWood },
+    { geo: merge([new THREE.BoxGeometry(6.6, 0.3, 3.2).rotateX(0.4).translate(0, 4.6, 1.2), new THREE.BoxGeometry(6.6, 0.3, 3.2).rotateX(-0.4).translate(0, 4.6, -1.2)]), mat: matSnowCap },
+    { geo: cyl(2.3, 2.3, 0.25, 0, 3.6, 0, 16).rotateX(Math.PI / 2), mat: matDarkSteel }],
+  // stone base under buildings on the steep valley sides (unit cube, top at y = 0, scaled per instance)
+  plinth: [{ geo: box(1, 1, 1, 0, -0.5, 0), mat: matStone }],
   bridge: [{ geo: merge([box(7, 0.18, 4.6, 0, 0.1, 0), ...[-3.4, 3.4].flatMap(x => [box(0.12, 0.9, 0.12, x, 0.55, -2.1), box(0.12, 0.9, 0.12, x, 0.55, 2.1), box(0.1, 0.1, 4.4, x, 0.95, 0)])]), mat: matFenceWood }],
 };
 // church: nave across the slope, tower on the uphill end so you see it coming. Footprint 7 x 11 m.
@@ -47,7 +66,8 @@ PROPS.church = (() => {
   const tower = box(2.8, 15 - base, 2.8, 0, (15 + base) / 2, 4.2);
   const spire = new THREE.ConeGeometry(2.2, 6, 4).rotateY(Math.PI / 4).translate(0, 18, 4.2);
   const windows = [...[-2.5, 0, 2.5].flatMap(z => [box(0.06, 2.2, 0.9, 3.53, 3, z), box(0.06, 2.2, 0.9, -3.53, 3, z)]), box(1.2, 1.2, 0.06, 0, 12, 5.63), box(1.2, 1.2, 0.06, 0, 12, 2.77)];
-  return [{ geo: merge([nave, tower]), mat: matPlasterW }, { geo: merge([...roof, spire]), mat: matRoofDark }, { geo: merge(windows), mat: matGlassBlue },
+  const snow = [-1, 1].map(s => new THREE.BoxGeometry(4.2, 0.14, 11.2).rotateZ(-s * 0.75).translate(s * 1.7, wallTop + 1.45 + 0.16, 0)); // 0.22 m out along the slope normal
+  return [{ geo: merge([nave, tower]), mat: matPlasterW }, { geo: merge([...roof, spire]), mat: matRoofDark }, { geo: merge(snow), mat: matSnowCap }, { geo: merge(windows), mat: matGlassBlue },
     { geo: box(0.3, 0.3, 0.06, 0, 13.4, 5.65), mat: matWarm }];
 })();
 
