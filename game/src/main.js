@@ -1,7 +1,7 @@
 import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
 import { chunks, ensureChunks, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
-import { HOUSE, roofOff } from './houses.js';
-import { PALETTES, SFN, applyPalette, camera, canvas, pal, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
+import { roofOff } from './houses.js';
+import { PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
 import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
 import { BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
@@ -126,8 +126,8 @@ function readInput() {
   if (keys.ArrowRight || keys.KeyD) steer += 1;
   if (!(tL && tR)) steer += (tR ? 1 : 0) - (tL ? 1 : 0); // both sides held = frontflip in the air
   const jump = jumpQ; jumpQ = false;
-  // in the air: down / both sides = frontflip, up / held swipe = backflip
-  const flip = (keys.ArrowDown || keys.KeyS || (tL && tR) ? 1 : 0) - (keys.ArrowUp || keys.KeyW || tUp ? 1 : 0);
+  // in the air: down / Shift / both sides = frontflip, up / held swipe = backflip, up + left/right = air roll
+  const flip = (keys.ArrowDown || keys.KeyS || keys.ShiftLeft || keys.ShiftRight || (tL && tR) ? 1 : 0) - (keys.ArrowUp || keys.KeyW || tUp ? 1 : 0);
   return { steer: clamp(steer, -1, 1), jump, flip };
 }
 
@@ -147,8 +147,14 @@ const WARN_TIME = 5;       // seconds after a bounce during which the next hit e
 const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
 const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
 const BOOST_V = 4;        // m/s above the limit while a boost lasts
+const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jump)
+const ROLL_DRIFT = 4;      // m/s sideways while rolling: the roll carries you towards its side
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
+const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
+const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
+const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
+const AIR_STEER = 0.7;      // rad/s of heading change in the air (hops, drops, roof launches) to aim the landing
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
 // avalanche speed = share of the current speed limit (f, growing by acc per second up to cap)
 const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 0.66, acc: 0.002, cap: 0.9, max: 110 } };
@@ -156,10 +162,14 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
-    gvy: 0, hopCd: 0, warn: 0, flip: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
+    gvy: 0, hopCd: 0, warn: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
-// highest roof under (x, d) that is not above maxY (you can step up a little or land from above), 0 = plain snow
-function roofAt(near, x, d, maxY) { let y = 0; for (const c of near) for (const h of c.huts) if (Math.abs(h.d - d) < 5) { const r = roofOff(h, x, d); if (r <= maxY) y = Math.max(y, r); } return y; }
+// highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
+function surfaceAt(near, x, d, maxY) {
+  let y = 0;
+  for (const c of near) for (const o of c.obs) if (o.top && Math.abs(o.d - d) < o.rad + 1 && Math.abs(o.x - x) < o.rad + 1) { const t = o.top(x, d); if (t > y && t <= maxY) y = t; }
+  return y;
+}
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 function award(label, pts, kick, boostT) {
@@ -171,25 +181,29 @@ function award(label, pts, kick, boostT) {
   } else popup(label, 'Speed boost');
   sfx('boost');
 }
+// ramp: a trick jump (kicker, wind lip, roof): left/right spins, up/down flips, it scores
 function launch(vy, ramp) {
-  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.flipArm = false; st.rampAir = ramp;
+  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.roll = 0; st.flipArm = false; st.rampAir = ramp;
   const l = trail[trail.length - 1]; if (l) l.w = 0;
 }
 function land() {
   st.vy = 0; st.gvy = 0; st.air = false; st.landed = true;
-  if (!st.rampAir) { st.spin = st.flip = 0; return; } // plain hops never score
+  if (!st.rampAir) { st.spin = st.flip = st.roll = 0; return; } // plain hops never score
   const turns = st.spin / (Math.PI * 2), n = Math.round(turns), err = Math.abs(turns - n);
   const fturns = st.flip / (Math.PI * 2), f = Math.round(fturns), ferr = Math.abs(fturns - f);
-  st.spin = st.flip = 0;
-  if (err > 0.14 || ferr > 0.16) { crash(st.x, st.d - 1, 'Crashed the landing'); return; }
-  const k = Math.abs(n), fl = Math.abs(f);
-  if (k >= 1 || fl >= 1) {
+  const rturns = (st.roll || 0) / (Math.PI * 2), rl = Math.round(rturns), rerr = Math.abs(rturns - rl);
+  st.spin = st.flip = st.roll = 0;
+  if (err > 0.14 || ferr > 0.16 || rerr > 0.16) { crash(st.x, st.d - 1, 'Crashed the landing'); return; }
+  const k = Math.abs(n), fl = Math.abs(f), ro = Math.abs(rl), times = q => ['', '', 'Double ', 'Triple '][Math.min(q, 3)];
+  if (k >= 1 || fl >= 1 || ro >= 1) {
     st.bestTrick = Math.max(st.bestTrick, k * 360);
     if (fl) st.flips += fl;
-    const flipName = fl ? `${['', '', 'Double ', 'Triple '][Math.min(fl, 3)]}${f > 0 ? 'Frontflip' : 'Backflip'}` : '';
-    st.lastTrick = [flipName, k ? `${k * 360}°` : ''].filter(Boolean).join(' + ');
-    const pts = [0, 300, 800, 1500, 2500][Math.min(k, 4)] + fl * 900 + (k && fl ? 500 : 0) + Math.round(st.airT * 100);
-    award(st.lastTrick, pts, 1.5 + (k + fl) * 1.5, 0.8 + 0.4 * (k + fl));
+    const flipName = fl ? `${times(fl)}${f > 0 ? 'Frontflip' : 'Backflip'}` : '';
+    const rollName = ro ? `${times(ro)}Air Roll ${rl > 0 ? 'right' : 'left'}` : '';
+    st.lastTrick = [flipName, rollName, k ? `${k * 360}°` : ''].filter(Boolean).join(' + ');
+    const tricks = k + fl + ro;
+    const pts = [0, 300, 800, 1500, 2500][Math.min(k, 4)] + (fl + ro) * 900 + (tricks > 1 ? 500 : 0) + Math.round(st.airT * 100);
+    award(st.lastTrick, pts, 1.5 + tricks * 1.5, 0.8 + 0.4 * tricks);
   } else if (st.airT > 0.9) award('Big Air', Math.round(st.airT * 150), 0.8, 0.5);
 }
 
@@ -211,10 +225,17 @@ function step(dt, inp) {
     // free steering: the heading stays where you leave it
     st.th = clamp(st.th + st.sv * 1.7 * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
     st.md += (st.th - st.md) * Math.min(1, (ice ? 1.6 : 9) * dt); // on ice you drift
-  } else if (st.rampAir) { // tricks only after a jump
-    st.spin += inp.steer * 8 * dt;
-    if (!inp.flip) st.flipArm = true; // flips need a fresh press in the air, so holding ↓ into a jump does not start one
-    if (st.flipArm) st.flip += (inp.flip || 0) * FLIP_RATE * dt;
+  } else {
+    st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir ? 0.7 : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right always steers a little in the air, 30% less while spinning
+    if (st.rampAir) { // tricks after kickers, wind lips and roof launches
+      if (!inp.flip) st.flipArm = true; // flips and rolls need a fresh press in the air, so tucking into a jump does not start one
+      if (st.flipArm && inp.flip < 0 && inp.steer) { // up + left/right = air roll towards that side, and it carries you that way
+        st.roll += inp.steer * ROLL_RATE * dt; st.x += inp.steer * ROLL_DRIFT * dt;
+      } else {
+        st.spin += inp.steer * 8 * dt;
+        if (st.flipArm) st.flip += (inp.flip || 0) * FLIP_RATE * dt;
+      }
+    }
   }
 
   const sx = Math.sin(st.md), cz = Math.cos(st.md), e = 0.6;
@@ -244,23 +265,24 @@ function step(dt, inp) {
       if (Math.abs(st.x - r.x) > r.w) continue;
       const s0 = r.d - r.len / 2, s1 = r.d + r.len / 2;
       if (st.d >= s0 && st.d < s1) rampY = r.h * (st.d - s0) / r.len;
-      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(r.vy0 + st.v * r.vyk, true); }
+      // the faster you hit the kicker, the more it throws you up (up to 1.6x the linear launch at top speed)
+      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(r.vy0 + st.v * r.vyk * (1 + 0.6 * clamp((st.v - 15) / (VMAX - 15), 0, 1)), true); }
     }
     if (!st.air) {
-      const roof = roofAt(near, st.x, st.d, st.yOff + 0.5), target = Math.max(rampY, roof);
+      const roof = surfaceAt(near, st.x, st.d, st.yOff + STEP_UP), target = Math.max(rampY, roof);
       // on a roof: if the surface drops away faster than gravity can pull you down (ridge, edges), you fly
       const free = st.yOff + st.gvy * dt - 6.85 * dt * dt;
-      if (rampY === 0 && st.yOff > 0.4 && target < free - 0.01) launch(st.gvy, true);
+      if (rampY === 0 && st.yOff > 0.4 && target < free - 0.01) launch(st.gvy, st.yOff > 1.5); // tricks only off roofs, not off rocks and logs
       else {
         st.gvy = clamp((target - st.yOff) / dt, 0, 0.6 * st.v);
         st.yOff = target;
-        if (inp.jump && st.stun <= 0 && !st.finished && st.hopCd <= 0) { launch(4.5, false); st.hopCd = HOP_COOLDOWN; }
+        if (inp.jump && st.stun <= 0 && !st.finished && st.hopCd <= 0) { launch(HOP_V, false); st.hopCd = HOP_COOLDOWN; }
       }
     }
   } else {
     const above = st.yOff;
     st.yOff += st.vy * dt; st.vy -= 13.7 * dt; st.airT += dt;
-    const ground = roofAt(near, st.x, st.d, above);
+    const ground = surfaceAt(near, st.x, st.d, Math.max(above, st.yOff) + (st.vy <= 0 ? AIR_ASSIST : 0));
     if (st.yOff <= ground) { st.yOff = ground; land(); }
   }
 
@@ -276,18 +298,13 @@ function step(dt, inp) {
       wipeout(bridge ? 'bridge' : 'spalte'); return;
     }
     for (const o of c.obs) {
-      if (o.kind === 'hut') {
-        if (!GOD && st.inv <= 0 && Math.abs(st.x - o.x) < HOUSE.hw + 0.3 && Math.abs(st.d - o.d) < HOUSE.hd + 0.3 && st.yOff < roofOff(o, st.x, st.d) - 0.5) {
-          if (st.v >= CRASH_V || st.warn > 0) { wipeout(st.v >= CRASH_V ? 'crash' : 'crash2'); return; }
-          bounce(o); break;
-        }
-        continue;
-      }
-      if (Math.abs(o.d - st.d) > 3.5) continue;
+      if (Math.abs(o.d - st.d) > o.rad + 3.5) continue;
       const dx = Math.abs(o.x - st.x);
       if (dx > o.rad + 2) continue;
       const touching = o.shape === 'box' ? inBox(o, st.x, st.d, 0.35) : Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35;
-      if (!GOD && st.inv <= 0 && st.yOff < o.h && touching) {
+      // things with snow on top only hit you when you are below their surface (more than a step on the snow, a little in the air)
+      const limit = o.top ? o.top(st.x, st.d) - (st.air ? AIR_ASSIST : STEP_UP) : o.h;
+      if (!GOD && st.inv <= 0 && st.yOff < limit && touching) {
         if (st.v >= CRASH_V || st.warn > 0) { wipeout(st.v >= CRASH_V ? 'crash' : 'crash2'); return; }
         bounce(o); break;
       }
@@ -324,7 +341,12 @@ function step(dt, inp) {
 // slow hit: bounce off the obstacle, lose half the speed, wobble briefly
 function bounce(o) {
   let nx = st.x - o.x, nd = st.d - o.d; const l = Math.hypot(nx, nd) || 1; nx /= l; nd /= l;
-  if (o.kind === 'hut') { nx = Math.sign(st.x - o.x) || 1; nd = 0; st.x = o.x + nx * (HOUSE.hw + 0.6); } // off the side wall
+  if (o.kind === 'hut' || o.top) { // houses (kept on purpose: rule of cool), logs, rocks, stumps, church, snowcat: pushed sideways clear of it
+    const ex = o.shape === 'box' ? Math.abs(o.ca) * o.hw + Math.abs(o.sa) * o.hd : o.rad;
+    nx = Math.sign(st.x - o.x) || 1; nd = 0;
+    if (Math.abs(o.x + nx * (ex + 0.6)) > PLAY) nx = -nx; // not into the edge of the slope, it would push you back in
+    st.x = o.x + nx * (ex + 0.6);
+  }
   else { st.x = o.x + nx * (o.rad + 0.45); st.d = o.d + nd * (o.rad + 0.45); }
   let ux = Math.sin(st.md), ud = Math.cos(st.md); const dot = ux * nx + ud * nd;
   if (dot < 0) { ux -= 1.6 * dot * nx; ud -= 1.6 * dot * nd; }
@@ -336,7 +358,7 @@ function bounce(o) {
 }
 // fatal: hit something too fast or fell into a crevasse
 function wipeout(reason) {
-  st.crashN = (st.crashN || 0) + 1; st.v = 0; st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0;
+  st.crashN = (st.crashN || 0) + 1; st.v = 0; st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0; st.roll = 0;
   shake = 1; sfx('crash');
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   const y = height(st.x, st.d);
@@ -345,7 +367,7 @@ function wipeout(reason) {
 }
 function crash(ox, od, label = 'Crash') {
   st.stun = 0.85; st.inv = 1.6; st.crashN = (st.crashN || 0) + 1; st.v *= 0.3; st.md = st.th = -st.th * 0.5; st.sv = 0; st.mult = 1; st.multT = 0;
-  st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0;
+  st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0; st.roll = 0;
   const dx = st.x - ox, dd = st.d - od, l = Math.hypot(dx, dd) || 1; st.x += dx / l * 0.5;
   shake = Math.max(shake, 0.6); sfx('crash'); popup(label, '', true);
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
@@ -356,7 +378,7 @@ function tpTarget() {
   const hd = st.md * 0.75, back = 5.5, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
   const sy = height(st.x, st.d) + st.yOff;
   return {
-    pos: new THREE.Vector3(cx, height(cx, cd) + 2.4 + st.yOff * 0.4, -cd),
+    pos: new THREE.Vector3(cx, height(cx, cd) + 2.4 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // closer camera; high jumps: stay above, see the landing
     look: new THREE.Vector3(st.x + Math.sin(hd) * 8, sy + 0.8, -(st.d + Math.cos(hd) * 8)),
   };
 }
@@ -416,7 +438,7 @@ const myRank = (m, value) => { const rows = lbCache[m] || []; const isBetter = m
 
 // ---------- ghost: your best run on today's mountain, stored locally ----------
 // rec = flat [x, d, yOff, yaw] samples at GHOST_HZ starting at t = 0
-const GHOST_KEY = `dd2:ghost:${TODAY}:v${RULES.version}`; // a ghost from other physics would not fit
+const GHOST_KEY = `dd2:ghost:v${RULES.version}:${TODAY}`; // a ghost from another game version would replay a different map
 let ghostData = null;
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.62, depthWrite: false });
 const ghost = skier.clone(true);
@@ -596,7 +618,7 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
 };
-if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip';
+if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip, swipe + one side = air roll';
 
 // ---------- frame loop ----------
 let last = performance.now();
@@ -617,7 +639,7 @@ function frame(nowT) {
     const ready = overReason === 'finish' ? (st.v < 0.5 && overT > 0.6) || overT > 3 : overT > 1.2; // finish: once you have stopped
     if (ready && $('over').hidden) $('over').hidden = false;
   }
-  if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + 240); // the intro looks back uphill, play only needs a little behind
+  if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + 320); // the intro looks back uphill, play only needs a little behind
 
   // skier visuals
   const gy = height(st.x, st.d);
@@ -630,7 +652,7 @@ function frame(nowT) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
     lean = lerp(lean, tgtLean, 1 - Math.exp(-dt * 10));
     tuckAmt = lerp(tuckAmt, st.air ? 1 : 0, 1 - Math.exp(-dt * 10)); // crouch in the air
-    skier.rotation.set(st.air ? -Math.atan(S) * 0.5 - st.flip : -Math.atan(st.drop), -(st.th + st.spin), 0, 'YXZ');
+    skier.rotation.set(st.air ? -Math.atan(S) * 0.5 - st.flip : -Math.atan(st.drop), -(st.th + st.spin), st.air ? -(st.roll || 0) : 0, 'YXZ');
     const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
     if (wob) shake = Math.max(shake, 0.1 * st.wob);
@@ -696,6 +718,7 @@ function frame(nowT) {
     for (let k = 0; k < SFN; k++) { let y = sfPos[k * 3 + 1] - dt * 3; if (y < -30) y += 60; sfPos[k * 3 + 1] = y; sfPos[k * 3] += Math.sin(clock + k) * dt * 0.6; }
     snowfall.position.copy(camera.position); sfGeo.attributes.position.needsUpdate = true;
   }
+  peaks.position.set(camera.position.x, camera.position.y - 45, camera.position.z); // distant peaks stay on the horizon
 
   // HUD
   const dustO = phase === 'over' && overReason === 'lawine' ? clamp(overT * 1.2, 0, 1) : Math.pow(prox, 1.5) * 0.85;
@@ -728,4 +751,4 @@ setupWorld(TODAY, true);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 240); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };

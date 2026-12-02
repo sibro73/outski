@@ -35,7 +35,9 @@ await page.evaluate(() => {
     // ride along a safe lane with normal steering, returns hits
     followLane(lane, maxD) {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
-      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: false }; };
+      // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
+      const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; };
       s.x = D.laneX(lane, 0);
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
