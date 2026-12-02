@@ -1,0 +1,22 @@
+# Render blueprint: the game + backend as one free Docker web service.
+# The database is external (e.g. a free Neon Postgres) because Render's free Postgres expires after 30 days.
+# Render → New → Blueprint → pick this repo, then fill in the variables marked sync: false.
+services:
+  - type: web
+    name: daily-descent
+    runtime: docker
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_URL          # jdbc:postgresql://<host>/<db>?sslmode=require
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: FORWARD_HEADERS_STRATEGY # behind Render's proxy: rate limits see the real client IP
+        value: native
+      - key: ADS_CLIENT      # ca-pub-… from AdSense (empty: no ads); Render passes it to the Docker build
+        sync: false
+      - key: ADS_TEST        # 1 = Google test ads while you wait for approval, remove when approved
+        sync: false

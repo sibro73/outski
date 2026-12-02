@@ -33,4 +33,15 @@ One Docker image (`docker build -t daily-descent .`) plus a Postgres database. E
 
 HTTPS comes from the reverse proxy or the hosting platform. Health check: `GET /actuator/health`.
 
+Build args: `ADS_CLIENT=ca-pub-…` turns on Google H5 game ads (rewarded "watch an ad and keep going" after a crash, once per run) and writes `/ads.txt`; `ADS_TEST=1` asks Google for test ads. Without `ADS_CLIENT` there are no ads (on localhost a fake 3 s test ad is shown instead).
+
+### Free hosting: Render + Neon
+
+1. **Database:** create a free project on [neon.com](https://neon.com). From its connection string `postgresql://USER:PASSWORD@HOST/DB?sslmode=require` take
+   `DB_URL=jdbc:postgresql://HOST/DB?sslmode=require`, `DB_USER=USER`, `DB_PASSWORD=PASSWORD`.
+2. **App:** on [render.com](https://render.com) → New → Blueprint → this repository (uses `render.yaml`), enter the three DB variables.
+   Free services sleep after ~15 idle minutes; the first visit after that takes about a minute.
+3. **Ads (optional):** AdSense account → add your site → apply for H5 Games Ads. Set `ADS_CLIENT` (and `ADS_TEST=1` until approved) in Render and redeploy.
+   In AdSense, set up the consent message (Privacy & messaging) for visitors from the EU/UK/Switzerland, and add a privacy policy page.
+
 When physics or scoring change, bump `version` in `rules.json`: players with an old tab open are asked to reload and cannot submit results from the old version.

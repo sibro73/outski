@@ -1,3 +1,4 @@
+import { initAds, offerReward } from './ads.js';
 import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
 import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
 import { roofOff } from './houses.js';
@@ -158,7 +159,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') toggleMute();
   // result screen: any key plays again (not M = sound, Tab / Escape / modifiers), once it has been up for a moment
   const onButton = document.activeElement && document.activeElement.tagName === 'BUTTON' && ['Enter', 'Space', 'NumpadEnter'].includes(e.code); // the button handles that itself
-  if (phase === 'over' && !$('over').hidden && !onButton && overT - overShownT > 0.25 && !['KeyM', 'Tab', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) { e.preventDefault(); $('again').click(); }
+  if (phase === 'over' && e.code === 'KeyR' && !$('revive').hidden) { watchReviveAd(); return; }
+  if (phase === 'over' && !adPlaying && !$('over').hidden && !onButton && overT - overShownT > 0.25 && !['KeyM', 'Tab', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) { e.preventDefault(); $('again').click(); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -217,7 +219,7 @@ const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 
 function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
-    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, splits: [], sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
+    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, splits: [], revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
     gvy: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
@@ -660,6 +662,7 @@ function requestStart(m) {
 }
 let pendingMode = 'daily';
 function startRun(m, seed) { // seed only used by tests
+  settleRun(); // the previous run, if a revive was still on offer
   tutorialStart();
   fall = null;
   mode = m;
@@ -730,27 +733,73 @@ async function endRun(reason) {
   }
   $('shareText').textContent = mode === 'daily' ? `🎿 Daily Descent #${DAYNUM} – ${shareMain} – 🪙 ${st.coins}` : `🎿 Daily Descent Endless – ${shareMain} – 🪙 ${st.coins}`;
   $('copy').textContent = 'Copy result';
-  profile.coins += st.coins;
-  const submit = mode === 'daily' ? (finished ? { mode, key: TODAY, value: st.finishMs } : null) : { mode, key: WEEK, value: score };
+  $('revive').hidden = true;
+  if (finished || st.revived) settleRun(); else offerRevive(); // a death can still be undone with an ad: settle later
+}
+
+// ---------- revive: watch an ad and keep going (once per run, daily and endless, no time penalty) ----------
+let reviveShow = null, adPlaying = false;
+function offerRevive() {
+  reviveShow = null;
+  offerReward({
+    available: show => { if (phase !== 'over' || st.settled) return; reviveShow = show; $('revive').hidden = false; },
+    unavailable: () => { $('revive').hidden = true; settleRun(); },
+    rewarded: () => { adPlaying = false; revive(); },
+    dismissed: () => { adPlaying = false; $('over').hidden = false; settleRun(); },
+    pause: () => { adPlaying = true; if (AU.ctx && AU.ctx.suspend) AU.ctx.suspend(); },
+    resume: () => { adPlaying = false; if (AU.ctx && AU.ctx.resume) AU.ctx.resume(); },
+  });
+}
+function watchReviveAd() {
+  if (!reviveShow || phase !== 'over' || st.settled) return;
+  const show = reviveShow; reviveShow = null; $('revive').hidden = true; $('over').hidden = true; adPlaying = true;
+  show();
+}
+$('revive').onclick = watchReviveAd;
+// back on the slope where you died, on the nearest safe lane, avalanche pushed back, a moment of protection
+function revive() {
+  if (phase !== 'over' || st.settled) return;
+  st.revived = true; fall = null;
+  const lx = [0, 1].map(k => laneX(k, st.d)).reduce((a, b) => (Math.abs(b - st.x) < Math.abs(a - st.x) ? b : a));
+  Object.assign(st, { x: lx, th: 0, md: 0, sv: 0, air: false, yOff: 0, vy: 0, gvy: 0, stun: 0, inv: 2.5, spin: 0, flip: 0, roll: 0, sw: false, swY: 0, rampAir: false, boost: 0 });
+  st.v = Math.max(12, vmaxAt(st.d) * 0.6); st.aD = Math.min(st.aD, st.d - 60);
+  skier.visible = true; body.rotation.set(0, 0, 0); body.scale.set(1, 1, 1); body.position.y = 0;
+  $('over').hidden = true; $('revive').hidden = true;
+  phase = 'play'; overT = 0; acc = 0; jumpQ = false;
+  const tp = tpTarget(); camPos.copy(tp.pos); camLook.copy(tp.look);
+  popup('Back in the race!', 'Revived');
+}
+// the run is really over: coins and result go to the profile / server (exactly once)
+async function settleRun() {
+  if (!st || st.settled || phase !== 'over') return;
+  // capture everything now: a new run (startRun) may replace st, mode and runReq while we wait for the server
+  const S = st, m = mode, finished = overReason === 'finish', runReqNow = runReq, startErr = runStartErr;
+  S.settled = true; reviveShow = null; $('revive').hidden = true;
+  const score = Math.floor(S.maxD) + S.bonus;
+  profile.coins += S.coins;
+  const submit = m === 'daily' ? (finished ? { mode: m, key: TODAY, value: S.finishMs } : null) : { mode: m, key: WEEK, value: score };
+  const base = { distance: S.maxD, coins: S.coins, durationMs: S.t * 1000, name: profile.name };
   let submitErr = null;
   try {
     if (api) {
-      const runId = await runReq;
-      await api.finishRun(submit ? { ...submit, runId, distance: st.maxD, coins: st.coins, durationMs: st.t * 1000, name: profile.name } : { runId, mode, key: TODAY, value: 0, distance: st.maxD, coins: st.coins, durationMs: st.t * 1000, name: profile.name, coinsOnly: true });
+      const runId = await runReqNow;
+      await api.finishRun(submit ? { ...submit, runId, ...base } : { runId, mode: m, key: TODAY, value: 0, ...base, coinsOnly: true });
       await refreshBoards();
     }
   } catch (e) { submitErr = e; }
+  if (st !== S) return; // already in the next run
   if (submitErr) {
     $('overRank').textContent = api && api.outdated ? 'New version available – reload the page to submit results'
-      : runStartErr && runStartErr.status === 400 ? `Result not submitted: ${runStartErr.message} – change your name in the main menu`
+      : startErr && startErr.status === 400 ? `Result not submitted: ${startErr.message} – change your name in the main menu`
       : 'Result could not be submitted';
   } else if (submit) {
-    const rows = lbCache[mode] || [], mine = rows.find(r => r.me);
-    const { rank, total } = myRank(mode, submit.value);
-    const pb = mine && mine.value !== submit.value ? ` · Your best: ${mode === 'daily' ? fmtTime(mine.value) : fmt(mine.value)}` : ' · New personal best!';
-    $('overRank').textContent = `Rank ${rank} of ${total}${mode === 'endless' ? ' this week' : ' today'}${pb}`;
+    const rows = lbCache[m] || [], mine = rows.find(r => r.me);
+    const { rank, total } = myRank(m, submit.value);
+    const pb = mine && mine.value !== submit.value ? ` · Your best: ${m === 'daily' ? fmtTime(mine.value) : fmt(mine.value)}` : ' · New personal best!';
+    $('overRank').textContent = `Rank ${rank} of ${total}${m === 'endless' ? ' this week' : ' today'}${pb}`;
   }
 }
+addEventListener('pagehide', () => { settleRun(); }); // leaving with an unused revive offer still books the coins
 
 // ---------- start screen: tabs (play, shop, ranking, profile) next to a 3D preview of your skier ----------
 let menuTab = 'play', shopSlot = 'jacket', shopSel = null, shopBusy = false, pendingBuy = null;
@@ -834,6 +883,7 @@ function renderMenu() {
   renderBoard();
 }
 function toMenu() {
+  settleRun();
   phase = 'menu'; $('over').hidden = true; $('hud').hidden = true; $('menu').hidden = false; $('namePanel').hidden = true;
   delete document.body.dataset.mode;
   setupWorld(TODAY, true); trail.length = 0; rebuildTrail(); showTab(menuTab); renderMenu(); refreshBoards(); loadProfile(); // coins may have changed
@@ -842,6 +892,7 @@ function toMenu() {
 $('dailyBtn').onclick = () => requestStart('daily');
 $('endlessBtn').onclick = () => requestStart('endless');
 $('again').onclick = () => startRun(mode);
+initAds();
 $('menuBtn').onclick = toMenu;
 $('mute').onclick = toggleMute;
 $('tabDaily').onclick = () => { lbTab = 'daily'; renderBoard(); };
@@ -962,7 +1013,7 @@ function frame(nowT) {
     if (overReason !== 'finish') st.aD += st.aV * dt * (fall ? fall.ts : 1);
     const ready = overReason === 'finish' ? (st.v < 0.5 && overT > 0.6) || overT > 3 // finish: once you have stopped
       : overT > 1.5; // crash: after 1.5 s, the fall keeps playing behind the result
-    if (ready && $('over').hidden) { $('over').hidden = false; overShownT = overT; }
+    if (ready && $('over').hidden && !adPlaying) { $('over').hidden = false; overShownT = overT; }
   }
   // the intro looks back uphill, play only needs a little behind; ahead only as far as the fog lets you see
   if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + Math.min(320, pal.ff + 40), st.d);

@@ -519,6 +519,37 @@ await test('landing on a big rock catapults you up, and you can do a trick there
   return `${r.n} big rocks on 1.5 km, catapult to ${r.top} m`;
 });
 
+await test('revive: after a crash an ad lets you keep going once, coins are booked once', async () => {
+  await ev(() => document.getElementById('menuBtn').click()); // books earlier runs and shows the current coins
+  await page.waitForTimeout(500);
+  const coins0 = await ev(() => Number(localStorage.getItem('dd2:coins')) || 0); // offline mode: the booked coins
+  await ev(() => T.start('endless', 'test-bravo'));
+  const crashAt = () => ev(() => {
+    const s = __dd.st, trees = T.scan(s.d + 400, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25 && o.d > s.d + 40));
+    const t = trees.find(o => trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
+    T.place({ x: t.x, d: t.d - 9, v: 20 }); s.inv = 0; T.ride(60); return __dd.phase;
+  });
+  assert(await crashAt() === 'over', 'no crash');
+  await ev(() => { __dd.st.coins = 7; });
+  await page.waitForFunction(() => !document.getElementById('over').hidden && !document.getElementById('revive').hidden, null, { timeout: 40000 });
+  await page.keyboard.press('KeyR'); // watch the (test) ad
+  await page.waitForFunction(() => document.getElementById('fakeAd'), null, { timeout: 5000 });
+  await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 10000 });
+  const r = await ev(() => { const s = __dd.st; return { revived: s.revived, settled: s.settled, lane: Math.min(Math.abs(s.x - __dd.laneX(0, s.d)), Math.abs(s.x - __dd.laneX(1, s.d))), inv: s.inv, gap: s.d - s.aD }; });
+  assert(r.revived && !r.settled && r.lane < 0.5 && r.inv > 1.5 && r.gap >= 55, `revive did not put you back safely ${JSON.stringify(r)}`);
+  assert(await crashAt() === 'over', 'no second crash');
+  await page.waitForFunction(() => !document.getElementById('over').hidden, null, { timeout: 40000 }); // slow headless frames
+  await page.waitForTimeout(300);
+  const second = await ev(() => ({ offer: !document.getElementById('revive').hidden, settled: __dd.st.settled }));
+  assert(!second.offer && second.settled, `only one revive per run ${JSON.stringify(second)}`);
+  const crashCoins = await ev(() => __dd.st.coins);
+  await ev(() => document.getElementById('menuBtn').click());
+  await page.waitForTimeout(500);
+  const coins1 = await ev(() => Number(localStorage.getItem('dd2:coins')) || 0);
+  assert(coins1 - coins0 === crashCoins, `coins booked ${coins1 - coins0} times instead of ${crashCoins}`);
+  return `revived on the safe lane; +${crashCoins} coins booked once`;
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
   await page.reload(); await page.waitForFunction(() => window.__dd && document.getElementById('coinTotal').textContent === '500');
