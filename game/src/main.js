@@ -155,7 +155,7 @@ const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
 const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
 const BOOST_V = 4;        // m/s above the limit while a boost lasts
 const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jump)
-const ROLL_DRIFT = 4;      // m/s sideways while rolling: the roll carries you towards its side
+const ROLL_DRIFT = 1.2;    // m/s sideways while rolling: the roll carries you a little towards its side
 const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
@@ -163,6 +163,7 @@ const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get on
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
 const AIR_STEER = 0.7;      // rad/s of heading change in the air (hops, drops, roof launches) to aim the landing
+const TRICK_STEER = 0.15;   // share of AIR_STEER after trick jumps: left/right spins you, the direction changes only a little
 const GHOST_HZ = 20, GHOST_EVERY = Math.round(1 / STEP / GHOST_HZ);
 // avalanche speed = share of the current speed limit (f, growing by acc per second up to cap)
 const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 0.66, acc: 0.002, cap: 0.9, max: 110 } };
@@ -234,7 +235,7 @@ function step(dt, inp) {
     st.th = clamp(st.th + st.sv * 1.7 * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
     st.md += (st.th - st.md) * Math.min(1, (ice ? 1.6 : 9) * dt); // on ice you drift
   } else {
-    st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir ? 0.7 : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right always steers a little in the air, 30% less while spinning
+    st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir ? TRICK_STEER : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right steers a little in the air, hardly at all on trick jumps
     if (st.rampAir) { // tricks after kickers, wind lips and roof launches
       if (!inp.flip) st.flipArm = true; // flips and rolls need a fresh press in the air, so tucking into a jump does not start one
       if (st.flipArm && inp.flip < 0 && inp.steer) { // up + left/right = air roll towards that side, and it carries you that way

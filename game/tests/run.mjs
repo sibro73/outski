@@ -273,6 +273,20 @@ await test('coins: one line at most per 60 m, lines never overlap', async () => 
   return res.map(r => `${r.coins} coins`).join(', ') + ' on 2.2 km';
 });
 
+await test('spinning on a jump barely changes your direction', async () => {
+  const f = await findOn(c => c.ramps.filter(r => r.size >= 1 && !r.lip), 3000);
+  assert(f, 'no medium/big jump on any test map');
+  const r = await ev(([seed, rp]) => T.start('endless', seed).then(() => {
+    __dd.god(); T.place({ x: rp.x, d: rp.d - rp.len / 2 - 4, v: 24 });
+    let th0 = null, th1 = 0, spin = 0;
+    __dd.drive(240, st => { if (st.air && th0 === null) th0 = st.th; if (st.air) { th1 = st.th; spin = st.spin; } return { steer: st.air ? 1 : 0, jump: false, flip: 0 }; });
+    __dd.ungod(); return { turn: Math.abs(th1 - (th0 || 0)), spin };
+  }), [f.seed, f.found[0]]);
+  assert(r.spin > 3, `no spin happened ${JSON.stringify(r)}`);
+  assert(r.turn < 0.2, `direction changed by ${(r.turn * 57.3).toFixed(0)} degrees while spinning`);
+  return `${(r.spin / Math.PI * 180).toFixed(0)}° spin, direction changed by ${(r.turn * 57.3).toFixed(0)}°`;
+});
+
 await test('hop has a cooldown', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   const hops = await ev(() => { __dd.god(); T.place({ x: 0, d: 50, v: 10 }); let n = 0, was = false; __dd.drive(300, st => { if (st.air && !was) n++; was = st.air; return { steer: 0, tuck: false, jump: true }; }); __dd.ungod(); return n; });
