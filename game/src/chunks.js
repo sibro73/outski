@@ -240,9 +240,9 @@ function buildChunk(i) {
     if (biome(x, d) !== GLACIER || r() > 0.55 || inLane(x, d, rad + 0.6) || !free(x, d, rad, rad, 1) || nearRampTall(x, d, rad)) continue;
     P.serac.push({ x, d, y: height(x, d) - 0.4, ry, sx: rad, sy: hgt / 1.6, sz: rad * 0.8 }); obs.push({ kind: 'serac', x, d, rad: rad * 0.85, h: 99 }); block(x, d, rad, rad);
   }
-  // coin lines
-  for (let k = 0; k < 2; k++) {
-    const x = rx(6), cd = d0 + r() * L * 0.6, n = 5 + Math.floor(r() * 4), ph = r() * 6.28;
+  // coins: at most one line per chunk, kept fully inside it, so two lines never lie on top of each other
+  if (r() < 0.55) {
+    const n = 5 + Math.floor(r() * 4), len = (n - 1) * 3.2, x = rx(6), cd = d0 + 3 + r() * (L - 6 - len), ph = r() * 6.28;
     for (let q = 0; q < n; q++) { const d = cd + q * 3.2, cx = x + Math.sin(q * 0.7 + ph) * 1.6; if (d >= 25 && !inAnyCrev(cx, d, 1.5)) coins.push({ x: cx, d }); }
   }
   // slalom gates on snow fields: five gates zig-zagging down, pass between the flags for a boost
@@ -408,18 +408,20 @@ function buildChunk(i) {
   // trees, density depends on the biome; forests have clearings and lanes
   const clearOf = (x, d) => coins.every(c => Math.abs(c.x - x) > 2 || Math.abs(c.d - d) > 2) && free(x, d, 0.6, 0.6, 1.2)
     && !nearRamp(x, d, 3) && !inAnyCrev(x, d, 2.5) && !onRoad(x, d, 1.5) && !reserved(x, d, 0.5) && !gates.some(q => Math.abs(q.x - x) < 5 && Math.abs(q.d - d) < 4);
-  const TREE_C = 0.05, dens = [0.034, 0.0042, 0, 0.005], N = Math.floor(2 * EDGE * L * TREE_C); // same density along the whole run
+  // Trees are spread evenly over the width so you have to weave through them: snow fields get almost as many as forests,
+  // groups and clearings are only gentle, and no two trees stand closer than TREE_GAP. Same density along the whole run.
+  const TREE_C = 0.05, TREE_GAP = 3, dens = [0.03, 0.025, 0, 0.007], N = Math.floor(2 * EDGE * L * TREE_C);
   // tree type weights (fir, spruce, snow-laden fir, old wide fir, bare larch) per biome, valley sides last
   const TW = [[3.5, 3, 2, 1.5, 0.3], [4, 0, 4, 0.5, 1.5], [1, 0, 1, 0, 0], [5, 0, 2, 0, 3], [4, 3.5, 2.5, 1, 0.5]];
   const wallLifts = wallLiftsIn(d0, d1);
   for (let k = 0; k < N; k++) {
     const x = (r() * 2 - 1) * EDGE, d = rd(), s = 0.75 + r() * 0.7, ry = r() * 6.28, roll = r(), ax = Math.abs(x), pick = r(), tint = Math.floor(r() * 4);
-    const cl = 0.35 + 1.3 * smooth(0.5 + 0.6 * Math.sin(x * 0.11 + world.p[15]) * Math.sin(d * 0.07 + world.p[2])); // trees stand in groups
+    const cl = 0.8 + 0.4 * smooth(0.5 + 0.6 * Math.sin(x * 0.11 + world.p[15]) * Math.sin(d * 0.07 + world.p[2])); // gentle groups
     let p = 0.85 * cl, b = 4;
     if (ax < PLAY - 1) {
       b = biome(x, d);
       p = dens[b] / TREE_C * cl;
-      if (b === FOREST && Math.sin(x * 0.09 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.1;
+      if (b === FOREST && Math.sin(x * 0.09 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.6; // soft clearings
     }
     if (roll > p) continue;
     if (ax < PLAY && inLane(x, d, 0.4 * s + 1.2)) continue; // safe lanes forgive some drift (~1 m beyond the lane edge)
@@ -429,6 +431,7 @@ function buildChunk(i) {
     if (ax > PLAY + 6 && (cliffAt(x, d) > 0.3 || pisteMask(x, d) > 0.2 || wallLifts.some(f => (Math.abs(x - f.x) < 4 && d > f.a - 8 && d < f.b + 8)
       || (f.inn && (q => Math.abs(x - q.x) < q.hw + 1.5 && Math.abs(d - q.d) < q.hd + 1.5)(innOf(f)))))) continue;
     if (!clearOf(x, d)) continue;
+    if (ax < PLAY && trees.some(t => Math.abs(t.d - d) < TREE_GAP && Math.hypot(t.x - x, t.d - d) < TREE_GAP)) continue; // no clumps on the slope
     const w = TW[b].slice(); if (world.palette === 1) w[2] *= 2; // more snow-laden trees on snowy days
     let v = 0, acc = pick * w.reduce((a, q) => a + q, 0); while (acc > w[v] && v < w.length - 1) acc -= w[v++];
     trees.push({ x, d, s, ry, v, color: tint, rx: (r() - 0.5) * 0.1, rz: (r() - 0.5) * 0.1 });

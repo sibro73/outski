@@ -257,6 +257,22 @@ await test('NPC skiers never ride inside a safe lane', async () => {
   return `closest to a lane edge ${worst.toFixed(1)} m`;
 });
 
+await test('coins: one line at most per 60 m, lines never overlap', async () => {
+  const res = [];
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+    await ev(seed => T.start('daily', seed), seed);
+    res.push(await ev(() => {
+      const coins = T.scan(2200, c => c.coins.map(k => Object.assign(k, { chunk: c.i }))); // original objects, so each coin counts once
+      let close = 0; // coins of different lines (chunks) closer than 2.5 m
+      for (const a of coins) for (const b of coins) if (a.chunk < b.chunk && Math.hypot(a.x - b.x, a.d - b.d) < 2.5) close++;
+      const perChunk = new Map(); for (const k of coins) perChunk.set(k.chunk, (perChunk.get(k.chunk) || 0) + 1);
+      return { coins: coins.length, close, maxPerChunk: Math.max(...perChunk.values()) };
+    }));
+  }
+  for (const r of res) { assert(r.close === 0, `coin lines overlap ${JSON.stringify(r)}`); assert(r.maxPerChunk <= 8, `more than one line in a chunk ${JSON.stringify(r)}`); }
+  return res.map(r => `${r.coins} coins`).join(', ') + ' on 2.2 km';
+});
+
 await test('hop has a cooldown', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   const hops = await ev(() => { __dd.god(); T.place({ x: 0, d: 50, v: 10 }); let n = 0, was = false; __dd.drive(300, st => { if (st.air && !was) n++; was = st.air; return { steer: 0, tuck: false, jump: true }; }); __dd.ungod(); return n; });
