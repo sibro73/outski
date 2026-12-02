@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
-import { CAR_COLORS, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
+import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { matKerb, matZebra, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
 import { laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
@@ -322,7 +322,10 @@ function buildChunk(i) {
       // a constant stream of cars, one lane each way, coming out of one tunnel and into the other; a hop clears them
       for (const [k, dir] of [[-1, 1], [1, -1]]) {
         const sp = 10 + r() * 3, gap = 9 + r() * 5, n = Math.floor(CAR_SPAN / gap), off = r() * CAR_SPAN;
-        for (let j = 0; j < n; j++) cars.push({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: 2.1, hd: 0.9, ca: 1, sa: 0, h: 0.95, rad: 2.3, color: Math.floor(r() * CAR_COLORS.length) });
+        for (let j = 0; j < n; j++) {
+          const type = [0, 1, 1, 2, 2, 3][Math.floor(r() * 6)], T = CAR_TYPES[type]; // sedans and SUVs most often
+          cars.push({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: T.hw, hd: 0.95, ca: 1, sa: 0, h: T.h, rad: T.hw + 0.3, type, color: Math.floor(r() * CAR_COLORS.length) });
+        }
       }
     }
     // church below the first cross road
@@ -555,8 +558,10 @@ function buildChunk(i) {
   coins.forEach((c, k) => { c.idx = k; c.y = height(c.x, c.d) + 1.0; });
   const coinMeshes = addInstances(g, [{ geo: coinGeo, mat: matCoin }], coins.map(c => ({ x: c.x, d: c.d, y: c.y, ry: c.d, sx: COIN_SCALE })), false);
   obs.push(...cars);
-  const carMeshes = addInstances(g, PROPS.car, cars.map(cr => ({ x: 999, d: cr.d, y: -999, color: cr.color })), true);
-  cars.forEach((cr, k) => { cr.idx = k; });
+  const carMeshes = CAR_TYPES.map((T, type) => { // one instanced set per car type
+    const mine = cars.filter(cr => cr.type === type); mine.forEach((cr, k) => { cr.idx = k; });
+    return addInstances(g, T.parts, mine.map(cr => ({ x: 999, d: cr.d, y: -999, color: cr.color })), true);
+  });
   if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
   if (world.finite) CHECKS.forEach((c, k) => { if (c >= d0 && c < d1) addCheckpoint(g, disposables, k, c); });
   scene.add(g);
@@ -571,13 +576,14 @@ function updateChunkAnims(time, runT) {
     if (c.cars.length) {
       for (const cr of c.cars) {
         const x = carX(cr, runT);
-        if (Math.abs(x) > PORTAL_X + 1) { for (const h of c.carMeshes) h.p.mesh.setMatrixAt(h.slots[cr.idx], _hidden); continue; } // inside the tunnel
+        const hs = c.carMeshes[cr.type];
+        if (Math.abs(x) > PORTAL_X + 1) { for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], _hidden); continue; } // inside the tunnel
         it.x = x; it.d = cr.d; it.y = height(x, cr.d) + 0.06; it.ry = cr.dir > 0 ? 0 : Math.PI; it.sx = 1;
         it.rz = Math.atan((height(x + 2, cr.d) - height(x - 2, cr.d)) / 4) * cr.dir; // follows the road's tilt
-        for (const h of c.carMeshes) h.p.mesh.setMatrixAt(h.slots[cr.idx], itemMatrix(it));
+        for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], itemMatrix(it));
         it.rz = 0;
       }
-      for (const h of c.carMeshes) markDirty(h.p);
+      for (const hs of c.carMeshes) for (const h of hs) markDirty(h.p);
     }
     c.chairs.forEach((ch, k) => {
       const len = ch.bd - ch.ad, u = (((ch.off + ch.dir * time * 2.2 / len) % 1) + 1) % 1;

@@ -208,10 +208,10 @@ function surface(x, d) {
 // land = typical landing area, kept free of low obstacles (trees, rocks, logs, houses);
 // clear = the flight at top speed plus 10 m, kept free of tall things you cannot fly over (pylons, lamps, seracs, church)
 const RAMPS = [
-  { w: 1.8, len: 4.6, h: 0.8, vy0: 3, vyk: 0.12, land: 28, clear: 85 },
-  { w: 2.1, len: 5.9, h: 1.3, vy0: 4, vyk: 0.18, land: 41, clear: 117 },
-  { w: 2.9, len: 9.1, h: 2.3, vy0: 5.5, vyk: 0.25, land: 69, clear: 157 },
-  { w: 3.9, len: 7.8, h: 0.9, vy0: 3, vyk: 0.14, land: 35, clear: 94, lip: true }, // natural wind lip (snow, no poles)
+  { w: 2.5, len: 6.4, h: 1.1, vy0: 3, vyk: 0.12, land: 32, clear: 98 },
+  { w: 2.9, len: 8.3, h: 1.8, vy0: 4, vyk: 0.18, land: 47, clear: 135 },
+  { w: 4.0, len: 12.7, h: 3.2, vy0: 5.5, vyk: 0.25, land: 79, clear: 181 },
+  { w: 5.4, len: 10.9, h: 1.3, vy0: 3, vyk: 0.14, land: 40, clear: 108, lip: true }, // natural wind lip (snow, no poles)
 ];
 // ramp plus its landing corridor (len metres beyond the lip), a little wider further down since you can take off at an angle
 // intermediate times in the daily: three checkpoints split the run into four equal sections, the fourth ends at the finish
@@ -237,14 +237,15 @@ function rampsOf(i) {
   const jumpD = () => d0 + 12 + r() * (L - 24);
   for (let k = 0; k < 3 && !list.length; k++) { // kickers, most on open snow fields; the safe lanes never force a jump
     const x = rx(10), d = jumpD(), b = biome(x, d), u = r();
-    if (d < 60 || nearFinish(d) || r() > [0.6, 0.95, 0.65, 0.2][b] || onRoad(x, d, 6) || inLane(x, d, 3) || reservedAt(x, d, 6)) continue;
     const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2; // big kickers get more common further down
+    const R = RAMPS[size], ramp = [-R.len / 2, 0, R.len / 2].some(o => inLane(x, d + o, R.w + 1)) || onRoad(x, d, R.len / 2 + 4);
+    if (d < 60 || nearFinish(d) || r() > [0.6, 0.95, 0.65, 0.2][b] || ramp || reservedAt(x, d, R.len / 2 + 2)) continue;
     const rp = { x, d, size, ...RAMPS[size] };
     if (clearOfCrevs(rp)) list.push(rp);
   }
   if (r() < 0.5 && !list.length) { // natural wind lips on snow fields
     const x = rx(8), d = jumpD(), rp = { x, d, size: 3, ...RAMPS[3] };
-    if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && !inLane(x, d, 4) && !reservedAt(x, d, 8) && clearOfCrevs(rp)) list.push(rp);
+    if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && ![-6, 0, 6].some(o => inLane(x, d + o, RAMPS[3].w + 1)) && !reservedAt(x, d, 8) && clearOfCrevs(rp)) list.push(rp);
   }
   return list;
 }

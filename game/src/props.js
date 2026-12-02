@@ -16,16 +16,31 @@ const matWarm = M(0xffe2a0, { emissive: 0xffb040, emissiveIntensity: 0.9 }), mat
 const matFenceWood = M(0x7a5232), matWhiteFlag = M(0xffffff, { side: THREE.DoubleSide });
 const matWarnOrange = M(0xff5a10, { emissive: 0x7a1e00, emissiveIntensity: 0.35, side: THREE.DoubleSide }), matConcrete = M(0x9ea3a8), matStone = M(0x77736c, { flatShading: true });
 
-// cars: body colour per instance (CAR_COLORS), about 4.2 m long and 1.35 m high – a hop clears them
-const CAR_COLORS = [0xd0302f, 0x1f5fd0, 0xf2c21b, 0x2a9d5b, 0xeeeeee, 0x2b2f36, 0xff7a1a].map(c => new THREE.Color(c));
-const matCarBody = M(0xffffff, { roughness: 0.4, metalness: 0.3 }), matTyre = M(0x1b1d21), matHead = M(0xfff6d8, { emissive: 0xfff0c0, emissiveIntensity: 1.2 }), matTail = M(0xff2a2a, { emissive: 0xff1010, emissiveIntensity: 1 });
+// cars: four types in everyday colours (body colour per instance), all low enough that a hop clears them
+const CAR_COLORS = [0xb8bcc2, 0xb8bcc2, 0x6b7078, 0x6b7078, 0x23262b, 0x23262b, 0xe6e7e9, 0xe6e7e9, 0x2c3e5c, 0x6e2a33, 0xa89a80, 0x3d5243].map(c => new THREE.Color(c));
+const matCarBody = M(0xffffff, { roughness: 0.45, metalness: 0.35 }), matTyre = M(0x1b1d21), matTrim = M(0x2a2d31, { roughness: 0.7 });
+const matHead = M(0xfff6d8, { emissive: 0xfff0c0, emissiveIntensity: 1.2 }), matTail = M(0xd62a2a, { emissive: 0xb01010, emissiveIntensity: 0.8 });
+// L x W body on wheels of radius wr, cabin cabL long at cabX (+x = front), optional open bed with snow (pickup)
+function makeCar({ L, W, wr, bodyH, cabL, cabX, cabH, bed = false }) {
+  const bot = wr * 0.75, top = bot + bodyH, cy = top + cabH / 2, wx = L / 2 - wr - 0.4;
+  return [
+    { geo: merge([box(L, bodyH, W, 0, bot + bodyH / 2, 0), box(cabL, cabH, W - 0.14, cabX, cy, 0)]), mat: matCarBody, colors: CAR_COLORS },
+    { geo: merge([box(cabL + 0.04, cabH * 0.62, W - 0.34, cabX, cy + 0.02, 0), box(cabL - 0.36, cabH * 0.6, W - 0.1, cabX, cy + 0.02, 0)]), mat: matGlassBlue }, // windscreens and side windows
+    { geo: merge([box(cabL - 0.2, 0.08, W - 0.34, cabX, top + cabH + 0.04, 0), ...(bed ? [box(L / 2 + cabX - cabL / 2 - 0.3, 0.12, W - 0.3, (cabX - cabL / 2 - L / 2) / 2, top + 0.02, 0)] : [])]), mat: matSnowCap },
+    { geo: merge([box(0.08, 0.16, W + 0.02, L / 2, bot + 0.05, 0), box(0.08, 0.16, W + 0.02, -L / 2, bot + 0.05, 0)]), mat: matTrim }, // bumpers
+    { geo: merge([-wx, wx].flatMap(x => [-1, 1].map(s => new THREE.CylinderGeometry(wr, wr, 0.26, 12).rotateX(Math.PI / 2).translate(x, wr, s * (W / 2 - 0.1))))), mat: matTyre },
+    { geo: merge([-1, 1].map(s => box(0.05, 0.13, 0.32, L / 2 + 0.01, top - 0.15, s * (W / 2 - 0.3)))), mat: matHead },
+    { geo: merge([-1, 1].map(s => box(0.05, 0.13, 0.28, -L / 2 - 0.01, top - 0.15, s * (W / 2 - 0.25)))), mat: matTail },
+  ];
+}
+// hitbox per type: half length along the road, height (a hop clears all of them)
+const CAR_TYPES = [
+  { name: 'hatch', hw: 1.85, h: 0.95, parts: makeCar({ L: 3.7, W: 1.7, wr: 0.3, bodyH: 0.58, cabL: 2.1, cabX: -0.4, cabH: 0.52 }) },
+  { name: 'sedan', hw: 2.2, h: 0.95, parts: makeCar({ L: 4.4, W: 1.78, wr: 0.32, bodyH: 0.55, cabL: 2.2, cabX: -0.2, cabH: 0.48 }) },
+  { name: 'suv', hw: 2.3, h: 1.05, parts: makeCar({ L: 4.6, W: 1.88, wr: 0.38, bodyH: 0.66, cabL: 2.9, cabX: -0.45, cabH: 0.5 }) },
+  { name: 'pickup', hw: 2.6, h: 1.0, parts: makeCar({ L: 5.2, W: 1.88, wr: 0.38, bodyH: 0.62, cabL: 1.9, cabX: 0.75, cabH: 0.52, bed: true }) },
+];
 const PROPS = {
-  car: [{ geo: merge([box(4.2, 0.62, 1.78, 0, 0.6, 0), box(2.2, 0.5, 1.62, -0.25, 1.15, 0)]), mat: matCarBody, colors: CAR_COLORS },
-    { geo: merge([box(2.26, 0.36, 1.5, -0.25, 1.13, 0), box(0.06, 0.34, 1.5, 0.88, 1.13, 0)]), mat: matGlassBlue },
-    { geo: box(2.0, 0.08, 1.45, -0.25, 1.44, 0), mat: matSnowCap },
-    { geo: merge([-1.35, 1.35].flatMap(x => [-0.82, 0.82].map(z => new THREE.CylinderGeometry(0.33, 0.33, 0.26, 10).rotateX(Math.PI / 2).translate(x, 0.33, z)))), mat: matTyre },
-    { geo: merge([box(0.05, 0.14, 0.34, 2.1, 0.72, -0.6), box(0.05, 0.14, 0.34, 2.1, 0.72, 0.6)]), mat: matHead },
-    { geo: merge([box(0.05, 0.14, 0.3, -2.1, 0.75, -0.62), box(0.05, 0.14, 0.3, -2.1, 0.75, 0.62)]), mat: matTail }],
   // street lamp by the road, arm over the road (+z = towards the road centre)
   lamp: [{ geo: merge([cyl(0.08, 0.11, 5.2, 0, 2.6, 0, 6), box(0.08, 0.08, 1.6, 0, 5.15, 0.75)]), mat: matDarkSteel },
     { geo: box(0.32, 0.12, 0.5, 0, 5.05, 1.45), mat: matWarm }],
@@ -132,4 +147,4 @@ function makeSnowmobile() {
   return g;
 }
 
-export { CAR_COLORS, PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable, makeNpcSkier, makeSnowmobile };
+export { CAR_COLORS, CAR_TYPES, PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable, makeNpcSkier, makeSnowmobile };

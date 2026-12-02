@@ -455,11 +455,12 @@ await test('cars stream across village roads: riding into one is fatal, a hop cl
   await ev(() => T.start('daily', 'test-alpha'));
   // a car on the uphill lane of a road, and a moment when it is in the middle while the other lane is clear there
   const setup = () => ev(() => {
-    const cars = T.scan(950, c => c.cars || []).sort((a, b) => a.d - b.d), cr = cars.find(c => c.dir > 0);
-    if (!cr) return null;
-    const other = cars.filter(c => c.d > cr.d && c.d - cr.d < 5);
-    for (let t = 5; t < 60; t += 0.01) {
-      if (Math.abs(__dd.carX(cr, t + 0.45)) < 0.2 && other.every(o => Math.abs(__dd.carX(o, t + 0.8)) > 6)) return { d: cr.d, t };
+    const cars = T.scan(950, c => c.cars || []).sort((a, b) => a.d - b.d);
+    for (const cr of cars.filter(c => c.dir > 0)) {
+      const near = cars.filter(c => c !== cr && Math.abs(c.d - cr.d) < 0.5); // the rest of its lane
+      for (let t = 5; t < 60; t += 0.01) {
+        if (Math.abs(__dd.carX(cr, t + 0.45)) < 0.2 && near.every(o => Math.abs(__dd.carX(o, t + 0.45)) > 6)) return { d: cr.d, t };
+      }
     }
     return null;
   });
@@ -469,7 +470,7 @@ await test('cars stream across village roads: riding into one is fatal, a hop cl
     return ev(({ p, hop }) => {
       const s = __dd.st; T.place({ x: 0, d: p.d - 4.5, v: 10 }); s.t = p.t; __dd.movers(true);
       let n = 0;
-      for (; n < 120 && __dd.phase === 'play' && s.d < p.d + 6; n++) __dd.drive(1, () => ({ steer: 0, jump: hop && n === 6 }));
+      for (; n < 120 && __dd.phase === 'play' && s.d < p.d + 1.4; n++) /* just past this lane */ __dd.drive(1, () => ({ steer: 0, jump: hop && n === 6 }));
       return { phase: __dd.phase, d: +(s.d - p.d).toFixed(1), y: +s.yOff.toFixed(2) };
     }, { p, hop });
   };

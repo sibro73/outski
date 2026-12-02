@@ -185,13 +185,15 @@ let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lea
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false, MOVERS = true; // MOVERS: debug switch for tests about static obstacles
 const VMAX = RULES.maxSpeed;
-// speed limit grows with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from 1600 m
-const VMIN = 15;
-const vmaxAt = d => VMIN + (VMAX - VMIN) * clamp(d / 1600, 0, 1);
+// speed limit grows steadily with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from VFULL m
+const VMIN = 15, VFULL = 1000;
+const vmaxAt = d => VMIN + (VMAX - VMIN) * clamp(d / VFULL, 0, 1);
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
 const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
 const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
 const BOOST_V = 4;        // m/s above the limit while a boost lasts
+const BOOST_TIME = 1.6;    // boosts last this much longer than their base duration
+const BOOST_FADE = 1.2;    // m/s² at most: after a boost you slow down back to the limit gently
 const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jump)
 const ROLL_DRIFT = 1.2;    // m/s sideways while rolling: the roll carries you a little towards its side
 const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
@@ -222,7 +224,7 @@ function surfaceAt(near, x, d, maxY) {
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 function award(label, pts, kick, boostT) {
-  st.v = Math.min(vmaxAt(st.d) + BOOST_V, st.v + kick); st.boost = Math.min(2.5, st.boost + boostT);
+  st.v = Math.min(vmaxAt(st.d) + BOOST_V, st.v + kick); st.boost = Math.min(4, st.boost + boostT * BOOST_TIME);
   if (mode === 'endless') {
     const p = Math.round(pts * st.mult); st.bonus += p;
     popup(label, `+${fmt(p)}${st.mult > 1 ? ` · ×${st.mult}` : ''}`);
@@ -295,7 +297,7 @@ function step(dt, inp) {
   // Riding sideways costs at most TURN_LOSS; boosts push you above the limit for a moment.
   const onRoadNow = !st.air && surf === ROAD; // cleared road: at most ROAD_SPEED of the limit, hop over it
   const vm = vmaxAt(st.d), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) * (onRoadNow ? ROAD_SPEED : 1) + (st.boost > 0 && !onRoadNow ? BOOST_V : 0);
-  let a = clamp((target - st.v) * (onRoadNow ? 3 : 0.6), onRoadNow ? -14 : -4, 3.5);
+  let a = clamp((target - st.v) * (onRoadNow ? 3 : 0.6), onRoadNow ? -14 : -BOOST_FADE, 3.5);
   if (!st.air) {
     // mogul fields shake you and slow you down unless you ride straight through
     st.wob = mogulAt(st.x, st.d) * (Math.abs(st.th) < 0.3 ? 0.25 : 1);
