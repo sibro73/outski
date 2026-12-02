@@ -54,7 +54,24 @@ const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.4
 const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
 const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
 const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
-const matRoad = STD(0x5b6068, { roughness: 0.95, ...OVERLAY, polygonOffsetFactor: -2 });
+// roads: one texture tile = 8 m of road (u along the road in metres, v across): grainy asphalt, white edge lines,
+// a dashed yellow centre line and a bit of snow blown onto the edges
+const roadTex = canvasTex(256, 128, (g, w, h) => {
+  g.fillStyle = '#4f545b'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 2600; k++) { const c = 60 + Math.random() * 50; g.fillStyle = `rgba(${c},${c + 3},${c + 8},.55)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  g.fillStyle = '#3e4349'; g.fillRect(0, h * 0.30, w, h * 0.06); g.fillRect(0, h * 0.64, w, h * 0.06); // darker tyre tracks
+  g.fillStyle = '#eef2f5'; g.fillRect(0, h * 0.08, w, h * 0.035); g.fillRect(0, h * 0.885, w, h * 0.035); // edge lines
+  g.fillStyle = '#f2c21b'; g.fillRect(0, h * 0.485, w * 0.4, h * 0.03); // dashed centre line, 3.2 m dash per 8 m
+  const sn = g.createLinearGradient(0, 0, 0, h); sn.addColorStop(0, 'rgba(240,245,250,.95)'); sn.addColorStop(0.06, 'rgba(240,245,250,0)'); sn.addColorStop(0.94, 'rgba(240,245,250,0)'); sn.addColorStop(1, 'rgba(240,245,250,.95)');
+  g.fillStyle = sn; g.fillRect(0, 0, w, h);
+});
+roadTex.wrapS = THREE.RepeatWrapping; roadTex.repeat.set(1 / 8, 1); roadTex.anisotropy = 4;
+const matRoad = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.9, ...OVERLAY, polygonOffsetFactor: -2 });
+// zebra crossing where the safe lanes cross a road (u along the crossing in metres: bars every metre)
+const zebraTex = canvasTex(64, 8, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#f4f6f8'; g.fillRect(0, 0, w * 0.55, h); });
+zebraTex.wrapS = THREE.RepeatWrapping;
+const matZebra = new THREE.MeshStandardMaterial({ map: zebraTex, transparent: true, roughness: 0.8, ...OVERLAY, polygonOffsetFactor: -3 });
+const matKerb = STD(0xb9bec4, { ...OVERLAY, polygonOffsetFactor: -3 });
 const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 6).translate(0, 0.7, 0);
 const folGeo = mergeGeometries([new THREE.ConeGeometry(1.9, 3, 8).translate(0, 2.3, 0), new THREE.ConeGeometry(1.45, 3, 8).translate(0, 3.7, 0)]);
 const capGeo = new THREE.ConeGeometry(0.75, 1.2, 8).translate(0, 4.75, 0);
@@ -168,4 +185,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { CHECK_COLORS, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { matZebra, matKerb, CHECK_COLORS, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };

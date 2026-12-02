@@ -208,10 +208,10 @@ function surface(x, d) {
 // land = typical landing area, kept free of low obstacles (trees, rocks, logs, houses);
 // clear = the flight at top speed plus 10 m, kept free of tall things you cannot fly over (pylons, lamps, seracs, church)
 const RAMPS = [
-  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, land: 25, clear: 77 },
-  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, land: 37, clear: 106 },
-  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, land: 63, clear: 143 },
-  { w: 3.0, len: 6.0, h: 0.7, vy0: 3, vyk: 0.14, land: 32, clear: 85, lip: true }, // natural wind lip (snow, no poles)
+  { w: 1.8, len: 4.6, h: 0.8, vy0: 3, vyk: 0.12, land: 28, clear: 85 },
+  { w: 2.1, len: 5.9, h: 1.3, vy0: 4, vyk: 0.18, land: 41, clear: 117 },
+  { w: 2.9, len: 9.1, h: 2.3, vy0: 5.5, vyk: 0.25, land: 69, clear: 157 },
+  { w: 3.9, len: 7.8, h: 0.9, vy0: 3, vyk: 0.14, land: 35, clear: 94, lip: true }, // natural wind lip (snow, no poles)
 ];
 // ramp plus its landing corridor (len metres beyond the lip), a little wider further down since you can take off at an angle
 // intermediate times in the daily: three checkpoints split the run into four equal sections, the fourth ends at the finish

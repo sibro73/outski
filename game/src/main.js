@@ -1,5 +1,5 @@
 import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
-import { chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
+import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
 import { roofOff } from './houses.js';
 import { CHECK_COLORS, PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
 import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
@@ -197,6 +197,8 @@ const ROLL_DRIFT = 1.2;    // m/s sideways while rolling: the roll carries you a
 const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const RAMP_LIFT = Math.sqrt(1.3); // ramp jumps fly 30% higher than the base values in world.js RAMPS
+const SWITCH_RATE = Math.PI / 0.35; // rad/s of the half turn into / out of riding backwards
+const TURN_RATE = 1.2;       // rad/s the heading turns while steering (was 1.7, 30% calmer)
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
@@ -208,7 +210,7 @@ const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 
 function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
-    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, splits: [], landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
+    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, splits: [], sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
     gvy: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
@@ -262,13 +264,16 @@ function step(dt, inp) {
   if (st.multT > 0) { st.multT -= dt; if (st.multT <= 0) st.mult = 1; }
   if (st.stun > 0 || st.finished) { st.stun -= dt; inp = { steer: 0, jump: false, flip: 0 }; }
   if (st.finished) st.th += ((Math.sign(st.md) || 1) * 1.35 - st.th) * Math.min(1, 7 * dt); // skis turn sideways to brake
+  if (st.sw) inp = { ...inp, steer: -inp.steer }; // riding backwards: the camera looks uphill, so left/right on screen are mirrored
+  // the half turn of a switch hop: 180° in ~0.35 s, one way into backwards, the other way back
+  st.swY += clamp((st.sw ? Math.PI : 0) - st.swY, -SWITCH_RATE * dt, SWITCH_RATE * dt);
   const svRate = inp.steer === 0 || inp.steer * st.sv < 0 ? 10 : 4; // let go = skis stop turning quickly
   st.sv += clamp(inp.steer - st.sv, -svRate * dt, svRate * dt);
   const surf = st.air ? SNOW : surface(st.x, st.d), ice = surf === ICE;
   st.surf = surf;
   if (!st.air) {
     // free steering: the heading stays where you leave it
-    st.th = clamp(st.th + st.sv * 1.7 * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
+    st.th = clamp(st.th + st.sv * TURN_RATE * (ice ? 0.8 : 1) * dt, -TH_MAX, TH_MAX);
     st.md += (st.th - st.md) * Math.min(1, (ice ? 1.6 : 9) * dt); // on ice you drift
   } else {
     st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir ? TRICK_STEER : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right steers a little in the air, hardly at all on trick jumps
@@ -321,7 +326,11 @@ function step(dt, inp) {
       else {
         st.gvy = clamp((target - st.yOff) / dt, 0, 0.6 * st.v);
         st.yOff = target;
-        if (inp.jump && st.stun <= 0 && !st.finished) launch(HOP_V, false); // you can hop again as soon as you touch the snow
+        if (inp.jump && st.stun <= 0 && !st.finished) { // you can hop again as soon as you touch the snow
+          // Space + Down: hop with a half turn and ride backwards; any hop while backwards turns you forward again
+          if (st.sw || inp.flip > 0) { st.sw = !st.sw; popup(st.sw ? 'Switch!' : 'Forward', st.sw ? 'Riding backwards' : ''); }
+          launch(HOP_V, false);
+        }
       }
     }
   } else {
@@ -333,6 +342,7 @@ function step(dt, inp) {
 
   // obstacles, close calls, coins (nothing can hit you after the finish line)
   if (!st.finished) for (const c of near) {
+    for (const cr of c.cars) cr.x = carX(cr, st.t); // cars stream along the roads
     if (MOVERS) for (const an of c.animals) {
       if (an.kind === 'skier') {
         if (!an.trig && st.d > an.d0 - 90) { an.trig = true; an.t0 = st.t; }
@@ -384,7 +394,7 @@ function step(dt, inp) {
   }
 
   if (st.finished) return;
-  if (++st.n % GHOST_EVERY === 0) st.rec.push(+st.x.toFixed(2), +st.d.toFixed(2), +st.yOff.toFixed(2), +(st.th + st.spin).toFixed(2));
+  if (++st.n % GHOST_EVERY === 0) st.rec.push(+st.x.toFixed(2), +st.d.toFixed(2), +st.yOff.toFixed(2), +(st.th + st.spin - st.swY).toFixed(2));
   const cfg = AVA[mode];
   st.aV = vmaxAt(st.d) * Math.min(cfg.cap, cfg.f + st.t * cfg.acc);
   st.aD += st.aV * dt;
@@ -476,10 +486,11 @@ function crash(ox, od, label = 'Crash') {
   for (let k = 0; k < 40; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6);
 }
 function tpTarget() {
-  const hd = st.md * 0.75, back = 3.3, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
+  // backwards you ride towards the camera and its smoothing lag brings it closer: stand further back by about that lag
+  const hd = st.md * 0.75 * Math.cos(st.swY) + st.swY, back = 3.3 + (1 - Math.cos(st.swY)) / 2 * st.v / 4, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back; // swY: riding backwards turns the camera round
   const sy = height(st.x, st.d) + st.yOff;
   return {
-    pos: new THREE.Vector3(cx, height(cx, cd) + 1.8 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // close behind the skier; high jumps: stay above, see the landing
+    pos: new THREE.Vector3(cx, height(cx, cd) + 1.8 + (1 - Math.cos(st.swY)) * 0.7 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // close behind the skier; high jumps: stay above, see the landing
     look: new THREE.Vector3(st.x + Math.sin(hd) * 8, sy + 1.0, -(st.d + Math.cos(hd) * 8)),
   };
 }
@@ -836,7 +847,7 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
 };
-if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip, swipe + one side = air roll';
+if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · hold both sides + swipe up = ride backwards · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip, swipe + one side = air roll';
 
 // ---------- tutorial: the first run ever ----------
 // At the important places the game goes into slow motion and shows what you can do there; it waits until one of the
@@ -929,7 +940,7 @@ function frame(nowT) {
     while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, jump: false, flip: 0 }; step(STEP, lastIn); acc -= STEP; n++; }
     if (n >= 6) acc = 0;
   } else if (phase === 'intro') updateIntro(dt);
-  updateChunkAnims(clock);
+  updateChunkAnims(clock, st ? st.t : 0);
   if (phase === 'over') {
     overT += dt;
     if (overReason !== 'finish') st.aD += st.aV * dt * (fall ? fall.ts : 1);
@@ -951,9 +962,9 @@ function frame(nowT) {
   if (fall && phase === 'over' && !fall.done) updateFall(dt);
   if (phase === 'play' || phase === 'intro' || st.finished) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
-    lean = lerp(lean, tgtLean, 1 - Math.exp(-dt * 10));
+    lean = lerp(lean, tgtLean * Math.cos(st.swY), 1 - Math.exp(-dt * 10)); // backwards the body is turned, so it leans the other way
     tuckAmt = lerp(tuckAmt, st.air ? 1 : 0, 1 - Math.exp(-dt * 10)); // crouch in the air
-    skier.rotation.set(st.air ? -Math.atan(S) * 0.5 - st.flip : -Math.atan(st.drop), -(st.th + st.spin), st.air ? -(st.roll || 0) : 0, 'YXZ');
+    skier.rotation.set((st.air ? -Math.atan(S) * 0.5 : -Math.atan(st.drop)) * Math.cos(st.swY) - (st.air ? st.flip : 0), -(st.th + st.spin) + st.swY, st.air ? -(st.roll || 0) : 0, 'YXZ');
     const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
     if (wob) shake = Math.max(shake, 0.1 * st.wob);
@@ -1077,4 +1088,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };

@@ -16,7 +16,19 @@ const matWarm = M(0xffe2a0, { emissive: 0xffb040, emissiveIntensity: 0.9 }), mat
 const matFenceWood = M(0x7a5232), matWhiteFlag = M(0xffffff, { side: THREE.DoubleSide });
 const matWarnOrange = M(0xff5a10, { emissive: 0x7a1e00, emissiveIntensity: 0.35, side: THREE.DoubleSide }), matConcrete = M(0x9ea3a8), matStone = M(0x77736c, { flatShading: true });
 
+// cars: body colour per instance (CAR_COLORS), about 4.2 m long and 1.35 m high – a hop clears them
+const CAR_COLORS = [0xd0302f, 0x1f5fd0, 0xf2c21b, 0x2a9d5b, 0xeeeeee, 0x2b2f36, 0xff7a1a].map(c => new THREE.Color(c));
+const matCarBody = M(0xffffff, { roughness: 0.4, metalness: 0.3 }), matTyre = M(0x1b1d21), matHead = M(0xfff6d8, { emissive: 0xfff0c0, emissiveIntensity: 1.2 }), matTail = M(0xff2a2a, { emissive: 0xff1010, emissiveIntensity: 1 });
 const PROPS = {
+  car: [{ geo: merge([box(4.2, 0.62, 1.78, 0, 0.6, 0), box(2.2, 0.5, 1.62, -0.25, 1.15, 0)]), mat: matCarBody, colors: CAR_COLORS },
+    { geo: merge([box(2.26, 0.36, 1.5, -0.25, 1.13, 0), box(0.06, 0.34, 1.5, 0.88, 1.13, 0)]), mat: matGlassBlue },
+    { geo: box(2.0, 0.08, 1.45, -0.25, 1.44, 0), mat: matSnowCap },
+    { geo: merge([-1.35, 1.35].flatMap(x => [-0.82, 0.82].map(z => new THREE.CylinderGeometry(0.33, 0.33, 0.26, 10).rotateX(Math.PI / 2).translate(x, 0.33, z)))), mat: matTyre },
+    { geo: merge([box(0.05, 0.14, 0.34, 2.1, 0.72, -0.6), box(0.05, 0.14, 0.34, 2.1, 0.72, 0.6)]), mat: matHead },
+    { geo: merge([box(0.05, 0.14, 0.3, -2.1, 0.75, -0.62), box(0.05, 0.14, 0.3, -2.1, 0.75, 0.62)]), mat: matTail }],
+  // street lamp by the road, arm over the road (+z = towards the road centre)
+  lamp: [{ geo: merge([cyl(0.08, 0.11, 5.2, 0, 2.6, 0, 6), box(0.08, 0.08, 1.6, 0, 5.15, 0.75)]), mat: matDarkSteel },
+    { geo: box(0.32, 0.12, 0.5, 0, 5.05, 1.45), mat: matWarm }],
   // fallen log lying along local x, unit length and radius (scaled per instance)
   log: [{ geo: new THREE.CylinderGeometry(1, 1, 1, 9).rotateZ(Math.PI / 2), mat: matBark },
     { geo: new THREE.CylinderGeometry(1.04, 1.04, 0.97, 9, 1, false, Math.PI / 2 - 0.75, 1.5).rotateZ(Math.PI / 2), mat: matSnowCap }, // snow along the top
@@ -120,4 +132,4 @@ function makeSnowmobile() {
   return g;
 }
 
-export { PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable, makeNpcSkier, makeSnowmobile };
+export { CAR_COLORS, PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable, makeNpcSkier, makeSnowmobile };

@@ -451,6 +451,55 @@ await test('split times: three coloured checkpoints and the finish, compared wit
   return `${a.mine.map(t => t.toFixed(2)).join(' / ')} s, rows ${b.rows.join(' | ')}`;
 });
 
+await test('cars stream across village roads: riding into one is fatal, a hop clears it', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  // a car on the uphill lane of a road, and a moment when it is in the middle while the other lane is clear there
+  const setup = () => ev(() => {
+    const cars = T.scan(950, c => c.cars || []).sort((a, b) => a.d - b.d), cr = cars.find(c => c.dir > 0);
+    if (!cr) return null;
+    const other = cars.filter(c => c.d > cr.d && c.d - cr.d < 5);
+    for (let t = 5; t < 60; t += 0.01) {
+      if (Math.abs(__dd.carX(cr, t + 0.45)) < 0.2 && other.every(o => Math.abs(__dd.carX(o, t + 0.8)) > 6)) return { d: cr.d, t };
+    }
+    return null;
+  });
+  const run = async hop => {
+    await ev(() => T.start('daily', 'test-alpha'));
+    const p = await setup(); if (!p) return null;
+    return ev(({ p, hop }) => {
+      const s = __dd.st; T.place({ x: 0, d: p.d - 4.5, v: 10 }); s.t = p.t; __dd.movers(true);
+      let n = 0;
+      for (; n < 120 && __dd.phase === 'play' && s.d < p.d + 6; n++) __dd.drive(1, () => ({ steer: 0, jump: hop && n === 6 }));
+      return { phase: __dd.phase, d: +(s.d - p.d).toFixed(1), y: +s.yOff.toFixed(2) };
+    }, { p, hop });
+  };
+  const crash = await run(false), clear = await run(true);
+  assert(crash, 'no car road on this map');
+  assert(crash.phase === 'over', `riding into a car should end the run ${JSON.stringify(crash)}`);
+  assert(clear.phase === 'play', `a hop should clear the car ${JSON.stringify(clear)}`);
+  return `crash at ${crash.d} m, hop cleared it`;
+});
+
+await test('riding backwards: Space + Down turns you round, the camera follows, Space turns you back', async () => {
+  await ev(() => T.start('endless', 'test-bravo'));
+  const r = await ev(() => {
+    const s = __dd.st; __dd.god(); T.place({ x: 0, d: 60, v: 12 });
+    __dd.drive(1, () => ({ steer: 0, jump: true, flip: 1 })); // Space + Down
+    __dd.drive(60, () => ({ steer: 0, jump: false, flip: 0 }));
+    const back = { sw: s.sw, swY: s.swY };
+    const x0 = s.x; __dd.drive(20, () => ({ steer: 1, jump: false, flip: 0 })); // → on the screen: the camera looks uphill, so that is world left
+    const mirrored = s.x < x0;
+    __dd.drive(40, () => ({ steer: 0, jump: false, flip: 0 }));
+    __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 })); // Space alone
+    __dd.drive(60, () => ({ steer: 0, jump: false, flip: 0 }));
+    __dd.ungod();
+    return { back, mirrored, fwd: { sw: s.sw, swY: s.swY } };
+  });
+  assert(r.back.sw && Math.abs(r.back.swY - Math.PI) < 0.01, `not riding backwards ${JSON.stringify(r)}`);
+  assert(r.mirrored, 'steering should be mirrored while the camera looks uphill');
+  assert(!r.fwd.sw && Math.abs(r.fwd.swY) < 0.01, `Space should turn you forward again ${JSON.stringify(r)}`);
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
   await page.reload(); await page.waitForFunction(() => window.__dd && document.getElementById('coinTotal').textContent === '500');
