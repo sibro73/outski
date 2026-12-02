@@ -385,6 +385,13 @@ await test('logs: a hop clears them, riding into them hits', async () => {
   assert(await run(false), 'riding into a log did not hit it');
 });
 
+await test('every quality level renders (automatic quality steps down on slow devices)', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  for (const q of [3, 2, 1, 0]) { await ev(q => __dd.quality(q), q); await page.waitForTimeout(400); }
+  const r = await ev(() => ({ calls: __dd.renderer.info.render.calls, q: __dd.quality(0) }));
+  assert(r.calls > 0 && r.q === 0, `quality switching failed ${JSON.stringify(r)}`);
+});
+
 await test('no JavaScript errors', async () => { assert(pageErrors.length === 0, pageErrors.join('\n')); });
 
 await browser.close();

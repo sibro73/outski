@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
@@ -107,6 +106,22 @@ function itemMatrix(it, m = _m) {
 // with the number of chunks. A chunk takes slots while it is loaded and gives them back when it is unloaded.
 const pools = new Map(), _hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 let building = null; // handles of the chunk that is being built, so it can free them later
+// Detail levels: chunks around the rider get full terrain detail and shadows from trees, rocks and houses;
+// the others (ahead, up to the fog) are coarser and cast no shadows. A chunk switches when the rider gets close.
+let focusD = 0; const NEAR = 90;
+const focusNear = i => Math.abs(i * L + L / 2 - focusD) < NEAR;
+// trees, rocks and houses: re-registered with or without shadows when the level changes
+function addTiered(tiered, parts, items) {
+  const keep = building; building = null;
+  const rec = { parts, items, handles: addInstances(null, parts, items, tiered.near) };
+  building = keep; tiered.recs.push(rec);
+}
+function setDetail(c, near) {
+  if (c.tiered.near === near) return;
+  c.tiered.near = near;
+  for (const rec of c.tiered.recs) { freeHandles(rec.handles); rec.handles = addInstances(null, rec.parts, rec.items, near); }
+  const old = c.terrain.geometry; c.terrain.geometry = terrainGeo(c.i, near ? 1 : 2); old.dispose();
+}
 function growPool(p, cap) {
   const m = new THREE.InstancedMesh(p.part.geo, p.part.mat, cap);
   m.castShadow = p.shadow; m.receiveShadow = true;
@@ -150,11 +165,52 @@ function freeHandles(handles) {
   for (const h of handles) { for (const k of h.slots) { h.p.mesh.setMatrixAt(k, _hidden); h.p.free.push(k); } markDirty(h.p); }
 }
 
+// terrain of chunk i: glaciers icy blue, blue ice around crevasses, frozen lakes, darker banks along creeks.
+// step 1 = full detail (near the rider), 2 = half the grid in each direction (far chunks, a quarter of the triangles)
+function terrainGeo(i, step) {
+  const d0 = i * L, crevs = cell(i).crevs, near = [cell(i - 1), cell(i), cell(i + 1)];
+  // terrain: glaciers icy blue, blue ice around crevasses, frozen lakes, darker banks along creeks
+  const NX = 128 / step, NZ = 48 / step, gx = 2 * EDGE / NX, gz = L / NZ, W = NX + 3;
+  const geo = new THREE.PlaneGeometry(2 * EDGE, L, NX, NZ);
+  geo.rotateX(-Math.PI / 2);
+  // heights once per grid point, with a one-cell border so normals (central differences) match across chunk seams
+  const H = new Float32Array(W * (NZ + 3));
+  for (let j = -1; j <= NZ + 1; j++) for (let k = -1; k <= NX + 1; k++) H[(j + 1) * W + k + 1] = height(-EDGE + k * gx, d0 + j * gz);
+  const pos = geo.attributes.position, nrm = geo.attributes.normal, col = new Float32Array(pos.count * 3);
+  for (let v = 0; v < pos.count; v++) {
+    const x = pos.getX(v), d = d0 + L / 2 - pos.getZ(v), k = Math.round((x + EDGE) / gx) + 1, j = Math.round((d - d0) / gz) + 1, at = j * W + k;
+    pos.setXYZ(v, x, H[at], -d);
+    const hx = (H[at + 1] - H[at - 1]) / (2 * gx), hd = (H[at + W] - H[at - W]) / (2 * gz), len = Math.hypot(hx, 1, hd);
+    nrm.setXYZ(v, -hx / len, 1 / len, hd / len);
+    const t = 0.955 + 0.045 * Math.sin(x * 0.3 + d * 0.17) * Math.sin(d * 0.05 - x * 0.11);
+    let cr = 0.975, cg = 0.985, cb = 1;
+    if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
+    const rock = cliffFrom(x, hx, hd);
+    if (rock > 0) {
+      const z = zoneAt(d), n = 0.9 + 0.15 * Math.sin(x * 1.7 + d * 0.9) * Math.sin(d * 1.3 - x * 0.6), ice = z && z.type === GLACIER;
+      cr = lerp(cr, (ice ? 0.5 : 0.34) * n, rock); cg = lerp(cg, (ice ? 0.7 : 0.33) * n, rock); cb = lerp(cb, (ice ? 0.86 : 0.35) * n, rock);
+    }
+    for (const c of crevs) {
+      const cd = crevDist(c, x, d), halo = 1 - clamp(cd / 7, 0, 1), edge = 1 - clamp(cd / 2.5, 0, 1);
+      if (halo > 0) { const e = halo * halo * 0.35; cr = lerp(cr, 0.4, e); cg = lerp(cg, 0.66, e); cb = lerp(cb, 0.92, e); }
+      if (edge > 0) { const e = edge * edge * 0.85; cr = lerp(cr, 0.36, e); cg = lerp(cg, 0.5, e); cb = lerp(cb, 0.64, e); } // shadowed lip
+    }
+    for (const c of near) {
+      if (c.lake) { const f = lakeMask(c.lake, x, d); if (f > 0) { const w = 0.03 * Math.sin(x * 1.3 + d * 0.7); cr = lerp(cr, 0.66 + w, f); cg = lerp(cg, 0.82 + w, f); cb = lerp(cb, 0.93, f); } }
+      if (c.mogul) { const m = c.mogul, f = clamp((m.r - Math.hypot(x - m.x, d - m.d)) / 4, 0, 1); if (f > 0) { const k = 1 + 0.09 * f * Math.sin(x * 0.85 + m.ph + 0.9) * Math.sin(d * 0.85 + 0.9); cr *= k; cg *= k; cb *= k; } } // bump shading
+      if (c.creek) { const f = 1 - clamp(Math.abs(d - creekD(c.creek, x)) / 3, 0, 1); if (f > 0 && !onBridge(c.creek, x)) { cr = lerp(cr, 0.78, f * 0.5); cg = lerp(cg, 0.82, f * 0.5); cb = lerp(cb, 0.86, f * 0.5); } }
+    }
+    col[v * 3] = t * cr; col[v * 3 + 1] = t * cg; col[v * 3 + 2] = t * cb;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeBoundingSphere(); geo.computeBoundingBox();
+  return geo;
+}
 function buildChunk(i) {
   building = [];
-  // Obstacle density is the same along the whole run (only the first ~120 m stay open); diff only picks bigger jumps further down.
-  const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L, diff = difficulty(d0);
-  const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], wallRocks = [], roads = [], gates = [], chairs = [], cables = [], inns = [];
+  // Obstacle density is the same along the whole run (only the first ~120 m stay open); jump sizes come from rampsOf.
+  const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L;
+  const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], wallRocks = [], roads = [], gates = [], chairs = [], inns = [];
   const P = { log: [], stump: [], fence: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], warnsign: [], portal: [], pistepole: [], barrier: [], station: [], plinth: [], net: [], cannon: [], sign: [], snowman: [] };
   const g = new THREE.Group(), disposables = [];
   const rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
@@ -379,43 +435,7 @@ function buildChunk(i) {
   }
   for (const t of trees) obs.push({ kind: 'tree', x: t.x, d: t.d, rad: 0.3 * t.s + 0.12, h: 0.3 }); // trunk only, any jump clears it
 
-  // terrain: glaciers icy blue, blue ice around crevasses, frozen lakes, darker banks along creeks
-  const NX = 128, NZ = 48, gx = 2 * EDGE / NX, gz = L / NZ, W = NX + 3;
-  const geo = new THREE.PlaneGeometry(2 * EDGE, L, NX, NZ);
-  geo.rotateX(-Math.PI / 2);
-  // heights once per grid point, with a one-cell border so normals (central differences) match across chunk seams
-  const H = new Float32Array(W * (NZ + 3));
-  for (let j = -1; j <= NZ + 1; j++) for (let k = -1; k <= NX + 1; k++) H[(j + 1) * W + k + 1] = height(-EDGE + k * gx, d0 + j * gz);
-  const pos = geo.attributes.position, nrm = geo.attributes.normal, col = new Float32Array(pos.count * 3);
-  for (let v = 0; v < pos.count; v++) {
-    const x = pos.getX(v), d = d0 + L / 2 - pos.getZ(v), k = Math.round((x + EDGE) / gx) + 1, j = Math.round((d - d0) / gz) + 1, at = j * W + k;
-    pos.setXYZ(v, x, H[at], -d);
-    const hx = (H[at + 1] - H[at - 1]) / (2 * gx), hd = (H[at + W] - H[at - W]) / (2 * gz), len = Math.hypot(hx, 1, hd);
-    nrm.setXYZ(v, -hx / len, 1 / len, hd / len);
-    const t = 0.955 + 0.045 * Math.sin(x * 0.3 + d * 0.17) * Math.sin(d * 0.05 - x * 0.11);
-    let cr = 0.975, cg = 0.985, cb = 1;
-    if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
-    const rock = cliffFrom(x, hx, hd);
-    if (rock > 0) {
-      const z = zoneAt(d), n = 0.9 + 0.15 * Math.sin(x * 1.7 + d * 0.9) * Math.sin(d * 1.3 - x * 0.6), ice = z && z.type === GLACIER;
-      cr = lerp(cr, (ice ? 0.5 : 0.34) * n, rock); cg = lerp(cg, (ice ? 0.7 : 0.33) * n, rock); cb = lerp(cb, (ice ? 0.86 : 0.35) * n, rock);
-    }
-    for (const c of crevs) {
-      const cd = crevDist(c, x, d), halo = 1 - clamp(cd / 7, 0, 1), edge = 1 - clamp(cd / 2.5, 0, 1);
-      if (halo > 0) { const e = halo * halo * 0.35; cr = lerp(cr, 0.4, e); cg = lerp(cg, 0.66, e); cb = lerp(cb, 0.92, e); }
-      if (edge > 0) { const e = edge * edge * 0.85; cr = lerp(cr, 0.36, e); cg = lerp(cg, 0.5, e); cb = lerp(cb, 0.64, e); } // shadowed lip
-    }
-    for (const c of near) {
-      if (c.lake) { const f = lakeMask(c.lake, x, d); if (f > 0) { const w = 0.03 * Math.sin(x * 1.3 + d * 0.7); cr = lerp(cr, 0.66 + w, f); cg = lerp(cg, 0.82 + w, f); cb = lerp(cb, 0.93, f); } }
-      if (c.mogul) { const m = c.mogul, f = clamp((m.r - Math.hypot(x - m.x, d - m.d)) / 4, 0, 1); if (f > 0) { const k = 1 + 0.09 * f * Math.sin(x * 0.85 + m.ph + 0.9) * Math.sin(d * 0.85 + 0.9); cr *= k; cg *= k; cb *= k; } } // bump shading
-      if (c.creek) { const f = 1 - clamp(Math.abs(d - creekD(c.creek, x)) / 3, 0, 1); if (f > 0 && !onBridge(c.creek, x)) { cr = lerp(cr, 0.78, f * 0.5); cg = lerp(cg, 0.82, f * 0.5); cb = lerp(cb, 0.86, f * 0.5); } }
-    }
-    col[v * 3] = t * cr; col[v * 3 + 1] = t * cg; col[v * 3 + 2] = t * cb;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.computeBoundingSphere(); geo.computeBoundingBox();
-  const terrain = new THREE.Mesh(geo, matSnow); terrain.receiveShadow = true; g.add(terrain);
-  disposables.push(geo);
+  const terrain = new THREE.Mesh(terrainGeo(i, focusNear(i) ? 1 : 2), matSnow); terrain.receiveShadow = true; g.add(terrain);
   const addStrip = (sg, mat) => { const m = new THREE.Mesh(sg, mat); m.receiveShadow = true; g.add(m); disposables.push(sg); return m; };
 
   // valley sides: chairlifts with stations, a piste with marker poles coming down the wall, an inn on a stone base,
@@ -454,9 +474,9 @@ function buildChunk(i) {
     if (cliffAt(x, d) > 0.3 && pisteMask(x, d) < 0.2 && !(Math.abs(x) < PORTAL_X + 8 && crossRoadNear(d, 6))) wallRocks.push({ x, d, r: sc });
   }
 
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  TREES.forEach((parts, v) => addInstances(g, parts, trees.filter(t => t.v === v).map((t, k) => ({ ...t, y: height(t.x, t.d) - 0.15, sx: t.s, sy: t.s * (0.9 + 0.25 * ((k * 0.618) % 1)), sz: t.s }))));
-  addInstances(g, [{ geo: rockGeo, mat: matRock }, { geo: rockCapGeo, mat: matCap }], [...rocks, ...wallRocks].map(o => ({ x: o.x, d: o.d, y: height(o.x, o.d) - 0.1 * o.r, ry: o.d, sx: o.r * 1.2, sy: o.r * 0.75, sz: o.r })));
+  const tiered = { near: focusNear(i), recs: [] };
+  TREES.forEach((parts, v) => addTiered(tiered, parts, trees.filter(t => t.v === v).map((t, k) => ({ ...t, y: height(t.x, t.d) - 0.15, sx: t.s, sy: t.s * (0.9 + 0.25 * ((k * 0.618) % 1)), sz: t.s }))));
+  addTiered(tiered, [{ geo: rockGeo, mat: matRock }, { geo: rockCapGeo, mat: matCap }], [...rocks, ...wallRocks].map(o => ({ x: o.x, d: o.d, y: height(o.x, o.d) - 0.1 * o.r, ry: o.d, sx: o.r * 1.2, sy: o.r * 0.75, sz: o.r })));
   for (const [ax, ad, bx, bd] of roads) addStrip(stripGeo(ax, ad, bx, bd, RW, 0.06), matRoad);
   for (const c of crevs) addCrevasse(g, disposables, c, P.warnsign);
   // creek water and its footbridges
@@ -465,7 +485,7 @@ function buildChunk(i) {
     for (let x = -PLAY - 4; x < PLAY + 4; x += 4) addStrip(stripGeo(x, creekD(k, x), x + 4, creekD(k, x + 4), 2.6, 0.22), matWater); // not up the valley walls
     for (const bx of k.bridges) P.bridge.push({ x: bx, d: creekD(k, bx), y: height(bx, creekD(k, bx)) });
   }
-  HOUSE_TYPES.forEach((parts, type) => addInstances(g, parts, [...huts.filter(h => h.type === type).map(h => ({ x: h.x, d: h.d, y: h.y0, sx: h.s * h.sx, sy: h.s, sz: h.s, color: h.look })),
+  HOUSE_TYPES.forEach((parts, type) => addTiered(tiered, parts, [...huts.filter(h => h.type === type).map(h => ({ x: h.x, d: h.d, y: h.y0, sx: h.s * h.sx, sy: h.s, sz: h.s, color: h.look })),
     ...(type === 0 ? inns : [])]));
   const propMeshes = {}; // kept so smashed snowmen can be hidden
   const NO_SHADOW = new Set(['gate', 'pistepole', 'sign', 'warnsign']); // thin things: their shadows are barely visible
@@ -488,7 +508,7 @@ function buildChunk(i) {
   const coinMeshes = addInstances(g, [{ geo: coinGeo, mat: matCoin }], coins.map(c => ({ x: c.x, d: c.d, y: c.y, ry: c.d })), false);
   if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
   scene.add(g);
-  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, gates, chairs, chairMeshes, propMeshes, coinMeshes, inst: building, creek: cell(i).creek, disposables });
+  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, gates, chairs, chairMeshes, propMeshes, coinMeshes, inst: building, tiered, terrain, creek: cell(i).creek, disposables });
   building = null;
 }
 function hideInstance(handles, k) { for (const h of handles) { h.p.mesh.setMatrixAt(h.slots[k], _hidden); markDirty(h.p); } }
@@ -526,12 +546,16 @@ function addFinish(g, disposables) {
 function disposeChunk(c) {
   for (const d of c.disposables) d.dispose();
   freeHandles(c.inst); // give the shared instance slots back
+  for (const rec of c.tiered.recs) freeHandles(rec.handles);
+  c.terrain.geometry.dispose();
   scene.remove(c.g);
 }
-function ensureChunks(from, to) {
+function ensureChunks(from, to, focus = (from + to) / 2) {
+  focusD = focus;
   const a = Math.floor(from / L), b = Math.floor(to / L);
   for (const [i, c] of chunks) if (i < a || i > b) { disposeChunk(c); chunks.delete(i); }
   for (let i = a; i <= b; i++) if (!chunks.has(i)) buildChunk(i);
+  for (const [i, c] of chunks) setDetail(c, focusNear(i)); // full detail and shadows only around the rider
 }
 function resetChunks() { for (const c of chunks.values()) disposeChunk(c); chunks.clear(); ensureChunks(-220, 260); }
 

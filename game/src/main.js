@@ -58,44 +58,50 @@ function rebuildTrail() {
 }
 
 // ---------- avalanche ----------
-const ava = new THREE.Group(), puffs = [], dust = [];
+// The cloud is two batches of camera-facing quads (big puffs, small dust in front) instead of 190 sprites,
+// so it costs two draw calls.
+const puffs = [], dust = [], quad = new THREE.PlaneGeometry(1, 1);
+const puffMat = new THREE.MeshBasicMaterial({ map: puffTex, transparent: true, depthWrite: false });
+const dustMat = new THREE.MeshBasicMaterial({ map: puffTex, color: 0xf4f7fb, transparent: true, depthWrite: false, opacity: 0.8 });
+const puffMesh = new THREE.InstancedMesh(quad, puffMat, 150), dustMesh = new THREE.InstancedMesh(quad, dustMat, 40);
 {
-  const ar = mulberry32(7);
+  const ar = mulberry32(7), col = new THREE.Color();
   for (let k = 0; k < 150; k++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: new THREE.Color().setHSL(0.6, 0.14, 0.74 + ar() * 0.16), transparent: true, depthWrite: false }));
-    puffs.push({ s, ox: (ar() * 2 - 1) * 64, oy: ar(), od: -ar() * 30, size: 9 + ar() * 16, ph: ar() * 6.28, sp: 0.5 + ar() });
-    ava.add(s);
+    puffs.push({ ox: (ar() * 2 - 1) * 64, oy: ar(), od: -ar() * 30, size: 9 + ar() * 16, ph: ar() * 6.28, sp: 0.5 + ar() });
+    puffMesh.setColorAt(k, col.setHSL(0.6, 0.14, 0.74 + ar() * 0.16));
   }
-  for (let k = 0; k < 40; k++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xf4f7fb, transparent: true, depthWrite: false, opacity: 0 }));
-    dust.push({ s, life: 0, x: 0, d: 0, y: 0 }); ava.add(s);
-  }
+  for (let k = 0; k < 40; k++) dust.push({ life: 0, x: 0, d: 0, y: 0 });
 }
-scene.add(ava);
+for (const m of [puffMesh, dustMesh]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
+const _bq = new THREE.Quaternion(), _bz = new THREE.Quaternion(), _bp = new THREE.Vector3(), _bs = new THREE.Vector3(), _bm = new THREE.Matrix4(), _zAxis = new THREE.Vector3(0, 0, 1);
+// one quad facing the camera, turned by angle around the view direction
+function billboard(mesh, k, x, y, z, size, angle) {
+  _bq.copy(camera.quaternion).multiply(_bz.setFromAxisAngle(_zAxis, angle));
+  mesh.setMatrixAt(k, _bm.compose(_bp.set(x, y, z), _bq, _bs.set(size, size, 1)));
+}
 let avaX = 0; // the avalanche front follows you sideways across the wide slope
 function updateAvalanche(dt, gap) {
-  ava.visible = st.growth > 0;
-  if (!ava.visible) return;
+  const on = st.growth > 0;
+  puffMesh.visible = dustMesh.visible = on;
+  if (!on) return;
   avaX = lerp(avaX, st.x, 1 - Math.exp(-dt * 1.5));
   const aD = st.aD, growth = st.growth, time = clock;
-  for (const p of puffs) {
+  puffs.forEach((p, k) => {
     const d = aD + p.od, x = avaX + p.ox + Math.sin(time * p.sp + p.ph) * 2, front = 1 + p.od / 30;
     const hgt = growth * (3 + p.oy * 20 * (0.5 + 0.5 * front));
-    p.s.position.set(x, height(x, d) + hgt * 0.6 + p.size * 0.25 * growth, -d);
     const sc = p.size * (0.4 + 0.6 * growth) * (1 + 0.08 * Math.sin(time * 2 * p.sp + p.ph));
-    p.s.scale.set(sc, sc, 1);
-    p.s.material.rotation = time * 0.2 * p.sp + p.ph;
-    p.s.material.opacity = 0.95 * Math.min(1, growth * 1.5);
-  }
+    billboard(puffMesh, k, x, height(x, d) + hgt * 0.6 + p.size * 0.25 * growth, -d, sc, time * 0.2 * p.sp + p.ph);
+  });
+  puffMat.opacity = 0.95 * Math.min(1, growth * 1.5);
+  puffMesh.instanceMatrix.needsUpdate = true;
   const prox = clamp(1 - gap / 35, 0, 1);
-  for (const q of dust) {
+  dust.forEach((q, k) => {
     if (q.life <= 0 && Math.random() < prox * dt * 4) { q.life = 1.6; q.d = aD; q.x = st.x + (Math.random() - 0.5) * 30; q.y = 1 + Math.random() * 7; q.v = st.aV + 8 + Math.random() * 6; q.sz = 4 + Math.random() * 5; }
-    if (q.life > 0) {
-      q.life -= dt; q.d += q.v * dt;
-      q.s.position.set(q.x, height(q.x, q.d) + q.y, -q.d); q.s.scale.set(q.sz, q.sz, 1);
-      q.s.material.opacity = Math.max(0, Math.min(1, q.life)) * 0.8;
-    } else q.s.material.opacity = 0;
-  }
+    if (q.life > 0) { q.life -= dt; q.d += q.v * dt; }
+    // fading out = shrinking (one shared opacity for the batch)
+    billboard(dustMesh, k, q.x, height(q.x, q.d) + q.y, -q.d, q.life > 0 ? q.sz * Math.min(1, q.life) : 0, 0);
+  });
+  dustMesh.instanceMatrix.needsUpdate = true;
 }
 
 // ---------- input ----------
@@ -688,12 +694,48 @@ $('copy').onclick = async () => {
 };
 if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip, swipe + one side = air roll';
 
+// ---------- automatic quality ----------
+// If a run plays below 45 fps for 3 seconds in a row, step down one level: lower resolution, smaller shadow map,
+// no shadows. The level is remembered on this device. Off in the debug view so tests and screenshots stay comparable.
+const QUALITY = [{ pr: 2, shadow: 2048 }, { pr: 1.5, shadow: 1024 }, { pr: 1, shadow: 1024 }, { pr: 1, shadow: 0 }];
+const AUTO_QUALITY = !(__DEBUG__ && location.hash === '#debug');
+let quality = clamp(Math.floor(+LS.get('dd2:quality') || 0), 0, QUALITY.length - 1), fpsT = 0, fpsN = 0, slowFor = 0;
+function applyQuality(q) {
+  quality = q; LS.set('dd2:quality', String(q));
+  const Q = QUALITY[q];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
+  sun.castShadow = Q.shadow > 0;
+  if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+}
+applyQuality(quality);
+function watchFps(dt) {
+  if (!AUTO_QUALITY || phase !== 'play' || quality >= QUALITY.length - 1) { slowFor = 0; fpsT = fpsN = 0; return; }
+  fpsT += dt; fpsN++;
+  if (fpsT < 1) return;
+  const fps = fpsN / fpsT; fpsT = fpsN = 0;
+  slowFor = fps < 45 ? slowFor + 1 : 0;
+  if (slowFor >= 3) { applyQuality(quality + 1); slowFor = 0; }
+}
+// ?stats in the URL (or the debug view): fps, draw calls, triangles and quality level, e.g. to check a phone
+const statsEl = /[?&]stats/.test(location.search) || (__DEBUG__ && location.hash === '#debug') ? document.body.appendChild(document.createElement('div')) : null;
+if (statsEl) statsEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9;font:12px ui-monospace,monospace;background:rgba(0,0,0,.55);color:#fff;padding:4px 7px;border-radius:6px;pointer-events:none';
+let statsT = 0, statsN = 0;
+function updateStats(dt) {
+  if (!statsEl) return;
+  statsT += dt; statsN++;
+  if (statsT < 0.5) return;
+  const r = renderer.info.render;
+  statsEl.textContent = `${Math.round(statsN / statsT)} fps · ${r.calls} draws · ${Math.round(r.triangles / 1000)}k tris · quality ${quality}`;
+  statsT = statsN = 0;
+}
+
 // ---------- frame loop ----------
 let last = performance.now();
 const tmpV = new THREE.Vector3();
 function frame(nowT) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (nowT - last) / 1000); last = nowT; clock += dt;
+  watchFps(dt); updateStats(dt);
 
   if (phase === 'play' || (phase === 'over' && overReason === 'finish')) {
     acc += dt; let n = 0;
@@ -709,7 +751,7 @@ function frame(nowT) {
     if (ready && $('over').hidden) $('over').hidden = false;
   }
   // the intro looks back uphill, play only needs a little behind; ahead only as far as the fog lets you see
-  if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + Math.min(320, pal.ff + 40));
+  if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + Math.min(320, pal.ff + 40), st.d);
 
   // skier visuals
   const gy = height(st.x, st.d);
@@ -828,4 +870,4 @@ setupWorld(TODAY, true);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
