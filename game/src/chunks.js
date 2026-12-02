@@ -176,7 +176,7 @@ function buildChunk(i) {
       if (pts[1] > pd) addCable(f.x, pd, pts[1], f.ph);
     }
   }
-  // villages: cross roads with tunnel portals, houses (30% rideable chalets, the rest solid), church, fences, snowcat
+  // villages: cross roads with tunnel portals, houses (40% rideable chalets, the rest solid), church, fences, snowcat
   // house = type (chalet with/without balcony, barn), size s and stretch sx across the slope
   const newHouse = (x, d, ride, lone, big) => { const s = 0.85 + r() * 0.25, type = r() < 0.45 ? 0 : r() < 0.75 ? 1 : 2; return { x, d, ride, lone, type, s, sx: big ? 1.5 + r() * 0.3 : 1 + r() * 0.2 }; };
   const houseOk = h => {
@@ -206,15 +206,16 @@ function buildChunk(i) {
     if (z.b - 30 >= d0 && z.b - 30 < d1) for (const s of [1, -1]) {
       const x = z.rx + s * (RW / 2 + 2.2), d = z.b - 30;
       if (!inChunk(d, 2) || boxInLane(x, d, 1.5, 2, 0, 0.5) || !free(x, d, 1.5, 2, 0.5)) continue;
-      P.snowcat.push({ x, d, ry: 0, rx: -Math.atan((height(x, d - 2) - height(x, d + 2)) / 4), rz: Math.atan((height(x + 1.2, d) - height(x - 1.2, d)) / 2.4) }); // follows the slope obs.push(withTop(boxObs('snowcat', x, d, 1.5, 2.0, 0, 99), snowcatTop)); block(x, d, 1.5, 2); break;
+      P.snowcat.push({ x, d, ry: 0, rx: -Math.atan((height(x, d - 2) - height(x, d + 2)) / 4), rz: Math.atan((height(x + 1.2, d) - height(x - 1.2, d)) / 2.4) }); // follows the slope
+      obs.push(withTop(boxObs('snowcat', x, d, 1.5, 2.0, 0, 99), snowcatTop)); block(x, d, 1.5, 2); break;
     }
     // houses along the cross roads and the main road
     for (const c of cross) for (let x = -PLAY + 6; x < PLAY - 4; x += 10 + r() * 3) for (const s of [-1, 1]) {
-      const h = newHouse(x + (r() - 0.5) * 2, c + s * (RW / 2 + 6 + r() * 1.5), r() < 0.3, false, false);
+      const h = newHouse(x + (r() - 0.5) * 2, c + s * (RW / 2 + 6 + r() * 1.5), r() < 0.4, false, false);
       if (r() < 0.95 && houseOk(h)) addHouse(h);
     }
-    for (let k = 0; mb > ma && k < 8; k++) { // open village: houses scattered between the cross roads, now and then a big inn
-      const h = newHouse(rx(6), ma + r() * (mb - ma), r() < 0.3, false, r() < 0.1);
+    for (let k = 0; mb > ma && k < 12; k++) { // open village: houses scattered between the cross roads, now and then a big inn
+      const h = newHouse(rx(6), ma + r() * (mb - ma), r() < 0.4, false, r() < 0.1);
       if (houseOk(h)) addHouse(h);
     }
     // fences in short runs below the cross roads
@@ -224,9 +225,9 @@ function buildChunk(i) {
       P.fence.push({ x, d: fd, rz: Math.atan((height(x + 2, fd) - height(x - 2, fd)) / 4) }); obs.push(boxObs('fence', x, fd, 2.05, 0.12, 0, 0.6)); block(x, fd, 2.1, 0.3);
     }
   }
-  // lone cabin in the open, half of them rideable
-  if (r() < 0.45) {
-    const h = newHouse(rx(6), rd(), r() < 0.5, true, false);
+  // lone cabins in the open, most of them rideable
+  if (r() < 0.65) {
+    const h = newHouse(rx(6), rd(), r() < 0.6, true, false);
     if (h.d > 140 && biome(h.x, h.d) <= PLAINS && houseOk(h)) addHouse(h);
   }
   // rocks, and logs and stumps in forests (a hop clears logs and stumps)
@@ -311,7 +312,7 @@ function buildChunk(i) {
   // trees, density depends on the biome; forests have clearings and lanes
   const clearOf = (x, d) => coins.every(c => Math.abs(c.x - x) > 2 || Math.abs(c.d - d) > 2) && free(x, d, 0.6, 0.6, 1.2)
     && !nearRamp(x, d, 3) && !inAnyCrev(x, d, 2.5) && !onRoad(x, d, 1.5) && !reserved(x, d, 0.5) && !gates.some(q => Math.abs(q.x - x) < 5 && Math.abs(q.d - d) < 4);
-  const dens = [0.026, 0.0032, 0, 0.0039], N = Math.floor(2 * EDGE * L * 0.034); // same density along the whole run
+  const TREE_C = 0.05, dens = [0.034, 0.0042, 0, 0.005], N = Math.floor(2 * EDGE * L * TREE_C); // same density along the whole run
   // tree type weights (fir, spruce, snow-laden fir, old wide fir, bare larch) per biome, valley sides last
   const TW = [[3.5, 3, 2, 1.5, 0.3], [4, 0, 4, 0.5, 1.5], [1, 0, 1, 0, 0], [5, 0, 2, 0, 3], [4, 3.5, 2.5, 1, 0.5]];
   const wallLifts = wallLiftsIn(d0, d1);
@@ -321,7 +322,7 @@ function buildChunk(i) {
     let p = 0.85 * cl, b = 4;
     if (ax < PLAY - 1) {
       b = biome(x, d);
-      p = dens[b] / 0.034 * cl;
+      p = dens[b] / TREE_C * cl;
       if (b === FOREST && Math.sin(x * 0.09 + world.p[10]) * Math.sin(d * 0.03 + world.p[11]) > 0.45) p *= 0.1;
     }
     if (roll > p) continue;
