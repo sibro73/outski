@@ -399,11 +399,11 @@ function crash(ox, od, label = 'Crash') {
   for (let k = 0; k < 40; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6);
 }
 function tpTarget() {
-  const hd = st.md * 0.75, back = 5.5, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
+  const hd = st.md * 0.75, back = 4.0, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
   const sy = height(st.x, st.d) + st.yOff;
   return {
-    pos: new THREE.Vector3(cx, height(cx, cd) + 2.4 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // closer camera; high jumps: stay above, see the landing
-    look: new THREE.Vector3(st.x + Math.sin(hd) * 8, sy + 0.8, -(st.d + Math.cos(hd) * 8)),
+    pos: new THREE.Vector3(cx, height(cx, cd) + 2.0 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // close behind the skier; high jumps: stay above, see the landing
+    look: new THREE.Vector3(st.x + Math.sin(hd) * 8, sy + 1.0, -(st.d + Math.cos(hd) * 8)),
   };
 }
 const V = (x, d, up) => new THREE.Vector3(x, height(x, d) + up, -d);
