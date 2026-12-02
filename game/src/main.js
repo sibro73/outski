@@ -139,8 +139,9 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false;
 const VMAX = RULES.maxSpeed;
 const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
-// speed limit grows with distance: ~72 km/h at the start, full speed from 1600 m
-const vmaxAt = d => 20 + (VMAX - 20) * clamp(d / 1600, 0, 1);
+// speed limit grows with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from 1600 m
+const VMIN = 15;
+const vmaxAt = d => VMIN + (VMAX - VMIN) * clamp(d / 1600, 0, 1);
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
 const WARN_TIME = 5;       // seconds after a bounce during which the next hit ends the run (orange vignette)
 const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
@@ -352,10 +353,10 @@ function crash(ox, od, label = 'Crash') {
   for (let k = 0; k < 40; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6);
 }
 function tpTarget() {
-  const hd = st.md * 0.75, back = 7.5, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
+  const hd = st.md * 0.75, back = 5.5, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
   const sy = height(st.x, st.d) + st.yOff;
   return {
-    pos: new THREE.Vector3(cx, height(cx, cd) + 3.0 + st.yOff * 0.4, -cd),
+    pos: new THREE.Vector3(cx, height(cx, cd) + 2.4 + st.yOff * 0.4, -cd),
     look: new THREE.Vector3(st.x + Math.sin(hd) * 8, sy + 0.8, -(st.d + Math.cos(hd) * 8)),
   };
 }
@@ -415,7 +416,7 @@ const myRank = (m, value) => { const rows = lbCache[m] || []; const isBetter = m
 
 // ---------- ghost: your best run on today's mountain, stored locally ----------
 // rec = flat [x, d, yOff, yaw] samples at GHOST_HZ starting at t = 0
-const GHOST_KEY = 'dd2:ghost:' + TODAY;
+const GHOST_KEY = `dd2:ghost:${TODAY}:v${RULES.version}`; // a ghost from other physics would not fit
 let ghostData = null;
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.62, depthWrite: false });
 const ghost = skier.clone(true);

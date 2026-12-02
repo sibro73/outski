@@ -173,7 +173,7 @@ await test('one speed mode: you ride at the limit, steering costs at most 10%', 
     __dd.god(); const s = __dd.st, out = {};
     T.place({ x: 0, d: 900, v: 10 }); __dd.drive(60 * 8, () => ({ steer: 0, jump: false, flip: 0 })); out.straight = s.v;
     T.place({ x: 0, d: 900, v: out.straight, th: 1.45, md: 1.45 }); __dd.drive(60 * 4, st => { st.th = st.md = 1.45; st.x = 0; return { steer: 0, jump: false, flip: 0 }; }); out.sideways = s.v;
-    out.limit = 20 + 18 * Math.min(1, s.d / 1600);
+    out.limit = 15 + 14 * Math.min(1, s.d / 1600);
     return out;
   });
   assert(r.straight > r.limit * 0.97, `not at the speed limit when riding straight ${JSON.stringify(r)}`);
@@ -190,6 +190,25 @@ await test('never two jumps next to each other', async () => {
   }
   assert(minGap >= 24, `two jumps only ${minGap.toFixed(1)} m apart`);
   return `closest two jumps ${minGap.toFixed(0)} m apart`;
+});
+
+await test('the same amount of obstacles along the whole run', async () => {
+  const halves = [[0, 0], [0, 0]]; // [obstacles, forest+snow-field area samples] for 150-1150 m and 1150-2150 m
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+    await ev(seed => T.start('daily', seed), seed);
+    const r = await ev(() => {
+      const out = [[0, 0], [0, 0]], half = d => (d < 1150 ? 0 : 1), inRange = d => d >= 150 && d < 2150;
+      const open = (x, d) => { const b = __dd.biome(x, d); return b === 'Forest' || b === 'Plains'; };
+      for (const o of T.scan(2200, c => c.obs.filter(o => ['tree', 'rock', 'log', 'stump'].includes(o.kind) && Math.abs(o.x) < 28)))
+        if (inRange(o.d) && open(o.x, o.d)) out[half(o.d)][0]++;
+      for (let d = 150; d < 2150; d += 10) for (let x = -26; x <= 26; x += 4) if (open(x, d)) out[half(d)][1]++;
+      return out;
+    });
+    for (const k of [0, 1]) { halves[k][0] += r[k][0]; halves[k][1] += r[k][1]; }
+  }
+  const early = halves[0][0] / halves[0][1], late = halves[1][0] / halves[1][1], ratio = late / early;
+  assert(ratio > 0.75 && ratio < 1.33, `density changes along the run: early ${early.toFixed(3)}, late ${late.toFixed(3)} per sample`);
+  return `late / early density ${ratio.toFixed(2)}`;
 });
 
 await test('hop has a cooldown', async () => {
@@ -212,17 +231,18 @@ await test('crevasses are fatal', async () => {
 
 await test('houses: walls are solid, solid houses stop you, rideable roofs can be ridden over', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
-  const r = await ev(() => {
+  // every scenario gets a fresh run, so a crash in one cannot stop the next
+  const r = await ev(async () => {
     const huts = T.scan(2200, c => c.huts);
-    const res = { houses: huts.length };
-    res.rideable = huts.filter(h => h.ride).length;
+    const res = { houses: huts.length, rideable: huts.filter(h => h.ride).length };
+    const fresh = async () => { await T.start('daily', 'test-alpha'); __dd.god(); T.scan(2200, () => []); __dd.ungod(); };
     const ride = huts.find(h => h.ride);
-    if (ride) { T.place({ x: ride.x, d: ride.d - 9, v: 12 }); let onRoof = false; __dd.drive(120, st => { if (!st.air && st.yOff > 0.5) onRoof = true; return { steer: 0, tuck: false, jump: false }; }); res.rode = onRoof; res.alive = __dd.phase === 'play'; }
+    if (ride) { await fresh(); T.place({ x: ride.x, d: ride.d - 9, v: 12 }); let onRoof = false; __dd.drive(120, st => { if (!st.air && st.yOff > 0.5) onRoof = true; return { steer: 0, jump: false }; }); res.rode = onRoof; res.alive = __dd.phase === 'play'; }
     // a solid house: riding straight at its uphill wall stops you
     const solid = huts.find(h => !h.ride);
-    if (solid) { T.place({ x: solid.x, d: solid.d - 9, v: 12 }); let hit = false; __dd.drive(120, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: false }; }); res.solidHit = hit; }
-    const h = huts[0];
-    T.place({ x: h.x - 6, d: h.d - 1, v: 8, th: 1.2, md: 1.2 }); let hit = false; __dd.drive(90, st => { if (st.stun > 0) hit = true; return { steer: 0, tuck: false, jump: false }; });
+    if (solid) { await fresh(); T.place({ x: solid.x, d: solid.d - 9, v: 12 }); let hit = false; __dd.drive(120, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false }; }); res.solidHit = hit || __dd.phase !== 'play'; }
+    const h = huts[0], side = h.x > 0 ? -1 : 1; // approach the side wall from the middle of the slope
+    await fresh(); T.place({ x: h.x - side * 6, d: h.d - 1, v: 8, th: side * 1.2, md: side * 1.2 }); let hit = false; __dd.drive(90, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false }; });
     res.wallHit = hit;
     return res;
   });

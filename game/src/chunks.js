@@ -87,6 +87,7 @@ function addInstances(g, parts, items, shadow = true) {
 }
 
 function buildChunk(i) {
+  // Obstacle density is the same along the whole run (only the first ~120 m stay open); diff only picks bigger jumps further down.
   const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L, diff = difficulty(d0);
   const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], crevs = [], roads = [], gates = [], chairs = [], cables = [];
   const P = { log: [], stump: [], fence: [], lamp: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [] };
@@ -103,14 +104,14 @@ function buildChunk(i) {
   // ramps (the only place for tricks besides wind lips and roofs), most on open snow fields.
   // At most one jump per chunk, kept 12 m from the chunk edges, so two jumps are always at least 24 m apart.
   const jumpD = () => d0 + 12 + r() * (L - 24);
-  for (let k = 0; k < 2 && !ramps.length; k++) {
+  for (let k = 0; k < 3 && !ramps.length; k++) {
     const x = rx(10), d = jumpD(), b = biome(x, d), u = r();
-    if (d < 60 || nearFinish(d) || r() > [0.45, 0.8, 0.5, 0.15][b] || onRoad(x, d, 6) || inLane(x, d, 3) || reserved(x, d, 6)) continue; // the safe lanes never force a jump
+    if (d < 60 || nearFinish(d) || r() > [0.6, 0.95, 0.65, 0.2][b] || onRoad(x, d, 6) || inLane(x, d, 3) || reserved(x, d, 6)) continue; // the safe lanes never force a jump
     const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2; // big kickers get more common further down
     ramps.push({ x, d, size, ...RAMPS[size] });
   }
   // natural wind lips on snow fields
-  if (r() < 0.4 && !ramps.length) {
+  if (r() < 0.5 && !ramps.length) {
     const x = rx(8), d = jumpD();
     if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && !inLane(x, d, 4) && !reserved(x, d, 8)) ramps.push({ x, d, size: 3, ...RAMPS[3] });
   }
@@ -121,8 +122,8 @@ function buildChunk(i) {
   // glaciers: crevasses (some with snow bridges) and seracs
   for (let k = 0; k < 10; k++) {
     const x = rx(6), d = d0 + 10 + r() * (L - 20); // stay inside the chunk so the ice halo is not cut off
-    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.35 + 0.35 * diff) continue;
-    const a = (r() - 0.5) * 0.6, c = { x, d, len: 6 + r() * 10 + diff * 6, wid: 1.8 + r() * 1.0 + diff * 0.8, ca: Math.cos(a), sa: Math.sin(a) };
+    if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.72) continue;
+    const a = (r() - 0.5) * 0.6, c = { x, d, len: 9 + r() * 10, wid: 2.3 + r() * 1.0, ca: Math.cos(a), sa: Math.sin(a) };
     if (c.len >= 9 && r() < 0.45) c.bridge = { t: (r() - 0.5) * 0.4 * c.len, w: 2.6 };
     if (crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + c.len) / 2 + 4) || nearRamp(x, d, c.len / 2 + 2) || boxInLane(x, d, c.len / 2, c.wid / 2, a, 1)) continue;
     crevs.push(c); block(x, d, c.len / 2 + 1, c.wid / 2 + 2);
@@ -216,22 +217,22 @@ function buildChunk(i) {
   // rocks, and logs and stumps in forests (a hop clears logs and stumps)
   for (let k = 0; k < 8; k++) {
     const x = rx(4), d = rd(), b = biome(x, d);
-    if (d < 120 || nearFinish(d) || r() > [0.1, 0.2, 0.3, 0][b] * (0.15 + 0.85 * diff) || inLane(x, d, 1.7) || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || nearRamp(x, d, 2) || reserved(x, d, 1) || !free(x, d, 1, 1)) continue;
+    if (d < 120 || nearFinish(d) || r() > [0.086, 0.165, 0.25, 0][b] || inLane(x, d, 1.7) || onRoad(x, d, 2) || inAnyCrev(x, d, 3) || nearRamp(x, d, 2) || reserved(x, d, 1) || !free(x, d, 1, 1)) continue;
     const rr = 0.7 + r() * 0.5;
     rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 }); block(x, d, rr, rr);
   }
   for (let k = 0; k < 3; k++) {
     const x = rx(4), d = rd(), len = 3.5 + r() * 3, rad = 0.26 + r() * 0.12, a = (r() - 0.5) * 0.9;
-    if (d < 150 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.25 + 0.5 * Math.min(1, diff) || boxInLane(x, d, len / 2, rad, a, 0.6) || nearRamp(x, d, len / 2) || reserved(x, d, 2) || !free(x, d, len / 2, len / 2, 0.5)) continue;
+    if (d < 150 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.69 || boxInLane(x, d, len / 2, rad, a, 0.6) || nearRamp(x, d, len / 2) || reserved(x, d, 2) || !free(x, d, len / 2, len / 2, 0.5)) continue;
     P.log.push({ x, d, y: height(x, d) + rad * 0.7, ry: a, sx: len, sy: rad, sz: rad }); obs.push(boxObs('log', x, d, len / 2, rad + 0.05, a, 0.55)); block(x, d, len / 2, len / 2);
   }
   for (let k = 0; k < 3; k++) {
     const x = rx(4), d = rd();
-    if (d < 120 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.5 || inLane(x, d, 1) || nearRamp(x, d, 1) || reserved(x, d, 1) || !free(x, d, 0.5, 0.5, 0.5)) continue;
+    if (d < 120 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.62 || inLane(x, d, 1) || nearRamp(x, d, 1) || reserved(x, d, 1) || !free(x, d, 0.5, 0.5, 0.5)) continue;
     P.stump.push({ x, d, ry: r() * 6 }); obs.push({ kind: 'stump', x, d, rad: 0.4, h: 0.45 }); block(x, d, 0.5, 0.5);
   }
   // deer, they start walking when you come close
-  if (d0 > 280 && r() < 0.4 * Math.min(1, diff + 0.2)) {
+  if (d0 > 200 && r() < 0.32) {
     const d = rd(), dir = r() < 0.5 ? -1 : 1, x0 = -dir * (PLAY + 4 + r() * 6), b = biome(-x0 * 0.5, d);
     if (!nearFinish(d) && b !== GLACIER && b !== VILLAGE) animals.push({ kind: 'deer', x0, x: x0, d, dir, sp: 3.5 + r() * 2.5, trig: false, t0: 0, rad: 0.8, h: 1.1 });
   }
@@ -241,7 +242,7 @@ function buildChunk(i) {
   // trees, density depends on the biome; forests have clearings and lanes
   const clearOf = (x, d) => coins.every(c => Math.abs(c.x - x) > 2 || Math.abs(c.d - d) > 2) && free(x, d, 0.6, 0.6, 1.2)
     && !nearRamp(x, d, 3) && !inAnyCrev(x, d, 2.5) && !onRoad(x, d, 1.5) && !reserved(x, d, 0.5) && !gates.some(q => Math.abs(q.x - x) < 5 && Math.abs(q.d - d) < 4);
-  const dens = [Math.min(0.022, 0.003 + 0.019 * diff), 0.0006 + 0.002 * diff, 0, 0.001 + 0.002 * diff], N = Math.floor(2 * EDGE * L * 0.034);
+  const dens = [0.0184, 0.0023, 0, 0.0028], N = Math.floor(2 * EDGE * L * 0.034);
   for (let k = 0; k < N; k++) {
     const x = (r() * 2 - 1) * EDGE, d = rd(), s = 0.75 + r() * 0.7, ry = r() * 6.28, roll = r(), ax = Math.abs(x);
     let p = 0.85;

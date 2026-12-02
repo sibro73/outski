@@ -2,7 +2,7 @@ import { clamp, rngFor, xmur3 } from './util.js';
 import RULES from '../../rules.json';
 // ---------- world shape ----------
 // PLAY = half width of the drivable slope, EDGE = half width of the generated terrain (walls beyond PLAY)
-const S = 0.32, L = 60, PLAY = 36, EDGE = 80, STEP = 1 / 60, FIN = RULES.dailyFinishM;
+const S = 0.32, L = 60, PLAY = 28, EDGE = 70, STEP = 1 / 60, FIN = RULES.dailyFinishM;
 let world;
 const setWorld = w => { world = w; };
 function makeWorld(seed, finite) {
@@ -52,14 +52,14 @@ const difficulty = d => clamp(d / 2000, 0, 1.5);
 // across the whole width: a village or a glacier, ~140-230 m long, alternating. Same seed = same map for everyone.
 const FOREST = 0, PLAINS = 1, GLACIER = 2, VILLAGE = 3;
 const BIOME_NAMES = ['Forest', 'Plains', 'Glacier', 'Village'];
-const BW = 36, BD = 220, RW = 7; // patch width/length, road width
+const BW = 28, BD = 220, RW = 7; // patch width/length, road width
 function zoneList(upTo) {
   const w = world, z = w.zones, r = w.zoneRng; // zones are generated in order only, so the map never depends on query order
   while (!z.length || z[z.length - 1].b < upTo) {
     const prev = z[z.length - 1];
     const a = prev ? prev.b + 650 + r() * 500 : 300 + r() * 400;
     const type = prev ? (prev.type === VILLAGE ? GLACIER : VILLAGE) : (r() < 0.5 ? VILLAGE : GLACIER);
-    const b = a + 140 + r() * 90, zone = { a, b, type, rx: (r() - 0.5) * 30, cross: [] };
+    const b = a + 140 + r() * 90, zone = { a, b, type, rx: (r() - 0.5) * 20, cross: [] };
     for (let c = a + 30; c < b - 20; c += 60 + r() * 20) zone.cross.push(c);
     z.push(w.finite && b > FIN - 90 ? { a: 1e9, b: 1e9 + 1, type, rx: 0, cross: [] } : zone); // no zone at the finish
   }
@@ -139,7 +139,7 @@ function liftList(upTo) {
   const w = world, l = w.lifts, r = w.liftRng;
   while (!l.length || l[l.length - 1].b < upTo) {
     const a = (l.length ? l[l.length - 1].b : 150) + 400 + r() * 600, b = a + 280 + r() * 220;
-    l.push({ x: (r() < 0.5 ? -1 : 1) * (10 + r() * 16), a, b, ph: r() * 100 });
+    l.push({ x: (r() < 0.5 ? -1 : 1) * (8 + r() * 12), a, b, ph: r() * 100 });
   }
   return l;
 }
