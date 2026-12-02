@@ -8,7 +8,7 @@ const setWorld = w => { world = w; };
 function makeWorld(seed, finite) {
   const r = rngFor('world:' + seed);
   return { seed, finite, p: [...Array(16)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3),
-    zones: [], zoneRng: rngFor('zones:' + seed), lifts: [], liftRng: rngFor('lifts:' + seed), cells: new Map() };
+    zones: [], zoneRng: rngFor('zones:' + seed), secs: [], secRng: rngFor('sections:' + seed), lifts: [], liftRng: rngFor('lifts:' + seed), cells: new Map() };
 }
 function ihash(a, b, s) {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ s;
@@ -17,9 +17,72 @@ function ihash(a, b, s) {
 }
 const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
+// ---------- slope profile along the run: sections with their own character ----------
+// normal, steep (faster), flat (slower), rollers (waves that throw you up at speed), cliff (a drop line across the
+// slope with a steeper landing below), gully (U-shaped: the sides rise like a halfpipe). Villages, glaciers, the start
+// and the finish stay normal so houses, roads and crevasses sit in an even slope. Generated in order like the zones.
+const NORMAL = 0, STEEP = 1, FLAT = 2, ROLLERS = 3, CLIFF = 4, GULLY = 5, SEC_NAMES = ['Normal', 'Steep', 'Flat', 'Rollers', 'Cliff', 'Gully'];
+const SEC_SLOPE = [S, 0.46, 0.2, S, S, S], SEC_T = 14; // slope per type; slopes blend over SEC_T metres
+const SEC_START = 120;
+function secList(upTo) {
+  const w = world, L2 = w.secs, r = w.secRng;
+  while (!L2.length || L2[L2.length - 1].b < upTo) {
+    const prev = L2[L2.length - 1], a = prev ? prev.b : SEC_START, len = 45 + r() * 55;
+    const u = r(), diff = difficulty(a);
+    let type = u < 0.24 ? NORMAL : u < 0.44 ? STEEP : u < 0.58 ? FLAT : u < 0.76 ? ROLLERS : u < 0.88 ? CLIFF : GULLY;
+    if (prev && prev.type === type) type = NORMAL;
+    const b = a + len, zs = zoneList(b + 60).filter(z => z.a < b + 25 && z.b > a - 25);
+    if (zs.some(z => z.type === VILLAGE) || (w.finite && b > FIN - 80)) type = NORMAL; // houses and roads need the even slope
+    else if (zs.length && type > FLAT) type = STEEP; // glaciers: steep or flat is fine, no rollers / cliffs / gullies
+    const sPrev = prev ? prev.s : S, s = SEC_SLOPE[type], T = Math.min(SEC_T, len);
+    const p0 = prev ? secP(prev, prev.b) : SEC_START * S;
+    const sec = { a, b, type, s, sPrev, T, p0, amp: 0.55 + 0.3 * Math.min(1, diff), wl: 16 + r() * 6, ph: r() * 6,
+      drop: 1.8 + r() * 1.2 + 0.6 * Math.min(1, diff), edge: a + 18 + r() * 10, depth: 3.5 + r() * 1.5 };
+    L2.push(sec);
+  }
+  return L2;
+}
+// height lost along the run from 0 to d inside section c (slope blending in from the previous section)
+function secP(c, d) {
+  const u = d - c.a;
+  const p = u < c.T ? c.p0 + c.sPrev * u + (c.s - c.sPrev) * u * u / (2 * c.T) : c.p0 + (c.sPrev + c.s) * c.T / 2 + c.s * (u - c.T);
+  return c.type === CLIFF ? p + cliffDrop(c, d) : p; // the drop stays in the profile, the next sections start lower
+}
+// cliff: the edge face (2 m), then a steeper landing slope for 12 m
+const cliffDrop = (c, d) => c.drop * smooth((d - c.edge) / 2) + 0.08 * c.drop * clamp(d - c.edge - 2, 0, 12);
+function secAt(d) {
+  if (d < SEC_START) return null;
+  const list = secList(d + 1);
+  let lo = 0, hi = list.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (list[m].a <= d) lo = m; else hi = m - 1; }
+  return list[lo];
+}
+const profile = d => { const c = secAt(d); return c ? secP(c, d) : d * S; };
+// slope of the profile at d (without local bumps): steeper = faster, flatter = slower
+const slopeAt = d => { const c = secAt(d); if (!c) return S; const u = d - c.a; return u < c.T ? c.sPrev + (c.s - c.sPrev) * u / c.T : c.s; };
+// shape of the special sections on top of the profile
+function secShape(c, x, d) {
+  if (!c) return 0;
+  const env = smooth((d - c.a) / 10) * smooth((c.b - d) / 10);
+  if (c.type === ROLLERS) return c.amp * env * Math.sin((d - c.a) * 2 * Math.PI / c.wl + x * 0.035 + c.ph);
+  if (c.type === GULLY) { const q = Math.min(1, Math.abs(x) / PLAY); return c.depth * env * q * q; }
+  return 0;
+}
+// sections where the ground can throw you into the air (physics), and where nothing static may stand (the cliff line)
+const launchSec = d => { const c = secAt(d); return !!c && (c.type === ROLLERS || c.type === CLIFF); };
+// the cliff edge and its landing slope stay open across the whole width: at top speed a cliff flight carries ~40 m,
+// and on a trick flight you cannot steer back to a lane
+const CLIFF_LAND = 45;
+const cliffNear = (d, m = 0) => [secAt(d + 4 + m), secAt(d), secAt(d - CLIFF_LAND - m)].some(c => c && c.type === CLIFF && d > c.edge - 4 - m && d < c.edge + CLIFF_LAND + m);
+// cliff edges between d0 and d1 (for the orange edge line)
+const secEdges = (d0, d1) => (d1 < SEC_START ? [] : secList(d1)).filter(c => c.type === CLIFF && c.edge >= d0 && c.edge < d1).map(c => c.edge);
+const evenAt = d => { const c = secAt(d); return !c || c.type === NORMAL || c.type === STEEP || c.type === FLAT; };
+// the section type at d, for tests and the debug view
+const sectionAt = d => { const c = secAt(d); return c ? SEC_NAMES[c.type] : 'Start'; };
+
 function baseHeight(x, d, noTerrace) {
   const w = world;
-  let h = -d * S;
+  let h = -profile(d) + secShape(secAt(d), x, d);
   h += 1.6 * Math.sin(x * 0.06 + w.p[0]) * Math.sin(d * 0.035 + w.p[1]);
   h += 0.7 * Math.sin(d * 0.09 + x * 0.04 + w.p[2]);
   h += 0.35 * Math.sin(x * 0.21 + w.p[3]) * Math.cos(d * 0.13 + w.p[4]);
@@ -75,9 +138,11 @@ function height(x, d) {
 const nearFinish = d => world.finite && d > FIN - 50 && d < FIN + 70;
 // Two seeded lanes wind down the slope and are never blocked by obstacles, so there is always a way through
 // (in forests they show up as trails). Gentle enough to steer.
+// Further down they get narrower (laneHalf) and wind more.
 const LANE = 3.2;
-const laneX = (k, d) => { const p = world.p; return clamp((PLAY - 6) * (0.6 * Math.sin(d * (0.008 + 0.003 * k) + p[12 + k]) + 0.4 * Math.sin(d * (0.021 + 0.005 * k) + p[14 + k])), -(PLAY - 5), PLAY - 5); };
-const inLane = (x, d, m = 0) => Math.abs(x - laneX(0, d)) < LANE + m || Math.abs(x - laneX(1, d)) < LANE + m;
+const laneHalf = d => LANE * (1 - 0.25 * clamp((d - 150) / 850, 0, 1));
+const laneX = (k, d) => { const p = world.p, late = clamp((d - 250) / 750, 0, 1); return clamp((PLAY - 6) * (0.6 * Math.sin(d * (0.008 + 0.003 * k) + p[12 + k]) + 0.4 * Math.sin(d * (0.021 + 0.005 * k) + p[14 + k]) + 0.3 * late * Math.sin(d * (0.04 + 0.006 * k) + p[10 + k])), -(PLAY - 5), PLAY - 5); };
+const inLane = (x, d, m = 0) => { const w = laneHalf(d) + m; return Math.abs(x - laneX(0, d)) < w || Math.abs(x - laneX(1, d)) < w; };
 // 0.3 at the start (never an empty slope), ~1.2 at the daily finish, keeps growing to 1.5 in endless
 const difficulty = d => clamp(0.3 + 0.8 * d / 2000, 0, 1.5);
 
@@ -140,16 +205,17 @@ function cell(i) {
   c = { crevs: [] };
   w.cells.set(i, c); // set first: biome() below does not call height()
   const u = k => ihash(i, k, w.bs), d0 = i * L;
-  if (d0 > 150 && !nearFinish(d0 + 30) && u(501) < 0.2) {
+  const even = evenAt(d0) && evenAt(d0 + L / 2) && evenAt(d0 + L - 1) && !cliffNear(d0 + L / 2, L / 2);
+  if (even && d0 > 150 && !nearFinish(d0 + 30) && u(501) < 0.2) {
     const m = { x: (u(503) * 2 - 1) * (PLAY - 12), d: d0 + 15 + 30 * u(502), r: 8 + 6 * u(504), ph: u(505) * 6 };
     if (biome(m.x, m.d) <= PLAINS && !zoneAt(m.d - m.r - 6) && !zoneAt(m.d + m.r + 6)) c.mogul = m;
   }
-  if (!c.mogul && d0 > 200 && !nearFinish(d0 + 30) && u(601) < 0.13) {
+  if (even && !c.mogul && d0 > 200 && !nearFinish(d0 + 30) && u(601) < 0.13) {
     const k = { x: (u(603) * 2 - 1) * (PLAY - 16), d: d0 + 20 + 20 * u(602), rx: 9 + 6 * u(604), rd: 6 + 4 * u(605) };
     if (biome(k.x, k.d) === PLAINS && !zoneAt(k.d - 20) && !zoneAt(k.d + 20)) { k.h = baseHeight(k.x, k.d); c.lake = k; }
   }
   // creek across the slope in forests, with footbridges where the safe lanes cross it
-  if (!c.mogul && !c.lake && d0 > 250 && !nearFinish(d0 + 30) && u(701) < 0.12) {
+  if (even && !c.mogul && !c.lake && d0 > 250 && !nearFinish(d0 + 30) && u(701) < 0.12) {
     const k = { d: d0 + 20 + 20 * u(702), ph: u(703) * 6 };
     if (biome(0, k.d) === FOREST && !zoneAt(k.d - 15) && !zoneAt(k.d + 15)) { k.bridges = [laneX(0, k.d), laneX(1, k.d)]; c.creek = k; }
   }
@@ -238,14 +304,14 @@ function rampsOf(i) {
   for (let k = 0; k < 6 && !list.length; k++) { // kickers, most on open snow fields; the safe lanes never force a jump
     const x = rx(10), d = jumpD(), b = biome(x, d), u = r();
     const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2; // big kickers get more common further down
-    const R = RAMPS[size], ramp = [-R.len / 2, 0, R.len / 2].some(o => inLane(x, d + o, R.w + 1)) || onRoad(x, d, R.len / 2 + 4);
+    const R = RAMPS[size], ramp = [-R.len / 2, 0, R.len / 2].some(o => inLane(x, d + o, R.w + 1)) || onRoad(x, d, R.len / 2 + 4) || !evenAt(d) || cliffNear(d, R.len);
     if (d < 60 || nearFinish(d) || r() > [0.85, 1, 0.85, 0.4][b] || ramp || reservedAt(x, d, R.len / 2 + 2)) continue;
     const rp = { x, d, size, ...RAMPS[size] };
     if (clearOfCrevs(rp)) list.push(rp);
   }
   if (r() < 0.85 && !list.length) { // natural wind lips on snow fields
     const x = rx(8), d = jumpD(), rp = { x, d, size: 3, ...RAMPS[3] };
-    if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && ![-6, 0, 6].some(o => inLane(x, d + o, RAMPS[3].w + 1)) && !reservedAt(x, d, 8) && clearOfCrevs(rp)) list.push(rp);
+    if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && evenAt(d) && !cliffNear(d, 12) && ![-6, 0, 6].some(o => inLane(x, d + o, RAMPS[3].w + 1)) && !reservedAt(x, d, 8) && clearOfCrevs(rp)) list.push(rp);
   }
   return list;
 }
@@ -286,4 +352,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

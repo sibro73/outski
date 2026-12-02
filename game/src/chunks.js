@@ -3,7 +3,7 @@ import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { matKerb, matZebra, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
-import { laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
+import { cliffNear, evenAt, secEdges, slopeAt, laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
 const chunks = new Map();
 // flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
@@ -191,6 +191,8 @@ function terrainGeo(i, step) {
     const sh = patch * 0.85 + fine * 0.2; // 0 = bright snow, ~1 = blue shadowed snow
     let cr = lerp(0.95, 0.42, sh) - 0.12 * streak, cg = lerp(0.965, 0.47, sh) - 0.1 * streak, cb = lerp(1, 0.68, sh) - 0.05 * streak; // linear colours (tone mapping brightens them) // blue-grey, not the cyan of glacier ice
     if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
+    const face = Math.abs(x) < PLAY + 8 ? smooth((-hd - 0.75) / 0.4) : 0; // cliff faces in the slope: snowy rock
+    if (face > 0) { cr = lerp(cr, 0.36, face); cg = lerp(cg, 0.37, face); cb = lerp(cb, 0.42, face); }
     const rock = cliffFrom(x, hx, hd);
     if (rock > 0) {
       const z = zoneAt(d), n = 0.9 + 0.15 * Math.sin(x * 1.7 + d * 0.9) * Math.sin(d * 1.3 - x * 0.6), ice = z && z.type === GLACIER;
@@ -237,7 +239,7 @@ function buildChunk(i) {
   const block = (x, d, hw, hd) => blockers.push({ x, d, hw, hd });
   // lakes and creeks stay clear of obstacles
   const near = [cell(i - 1), cell(i), cell(i + 1)];
-  const reserved = (x, d, m = 0) => near.some(c => (c.lake && lakeMask(c.lake, x, d) > 0) || (c.creek && Math.abs(d - creekD(c.creek, x)) < 2.6 + m));
+  const reserved = (x, d, m = 0) => cliffNear(d, m) || near.some(c => (c.lake && lakeMask(c.lake, x, d) > 0) || (c.creek && Math.abs(d - creekD(c.creek, x)) < 2.6 + m));
 
   // ramps (the only place for tricks besides wind lips and roofs) come from the cells; their landing zones reach up to
   // ~125 m downhill, so this chunk keeps clear of the ramps of the three cells above it too
@@ -310,6 +312,7 @@ function buildChunk(i) {
   const houseOk = h => {
     const { x, d } = h, HW = HOUSE.rw * h.s * h.sx, HD = HOUSE.rd * h.s;
     return Math.abs(x) < PLAY - HW - 1 && !nearFinish(d) && inChunk(d, HD)
+      && [d - HD, d, d + HD].every(q => evenAt(q) && Math.abs(slopeAt(q) - S) < 0.03) && !cliffNear(d, HD) // roofs are flush with an even slope
       && [[0, 0], [-HW, -HD], [HW, -HD], [-HW, HD], [HW, HD]].every(([ox, od]) => !onRoad(x + ox, d + od, 0.3))
       && free(x, d, HW, HD, 1.2) && coins.every(c => Math.abs(c.x - x) > HW + 1 || Math.abs(c.d - d) > HD + 1)
       && !inLane(x, d - HD, HW + 0.5) && !inLane(x, d, HW + 0.5) && !inLane(x, d + HD, HW + 0.5)
@@ -369,25 +372,27 @@ function buildChunk(i) {
     if (h.d > 140 && biome(h.x, h.d) <= PLAINS && houseOk(h)) addHouse(h);
   }
   // rocks, and logs and stumps in forests (a hop clears logs and stumps)
+  // further down there is more in the way: 0.8x at the start, ~1.3x at the daily finish, up to 1.5x in endless
+  const more = 0.8 + 0.5 * clamp((difficulty(d0) - 0.3) / 0.9, 0, 1.4);
   for (let k = 0; k < 14; k++) { // big snow-capped rocks: land on one from a jump and it catapults you up
     const x = rx(4), d = rd(), b = biome(x, d);
     const rr = (1 + r() * 1) * AS; // radius 1.5-3 m
-    if (d < 120 || nearFinish(d) || r() > [0.3, 0.5, 0.55, 0.08][b] || inLane(x, d, rr + 1.2) || onRoad(x, d, rr + 1) || inAnyCrev(x, d, rr + 2) || nearRamp(x, d, rr + 1) || reserved(x, d, 1) || !free(x, d, rr, rr)) continue;
+    if (d < 120 || nearFinish(d) || r() > [0.3, 0.5, 0.55, 0.08][b] * more || inLane(x, d, rr + 1.2) || onRoad(x, d, rr + 1) || inAnyCrev(x, d, rr + 2) || nearRamp(x, d, rr + 1) || reserved(x, d, 1) || !free(x, d, rr, rr)) continue;
     rocks.push(withTop({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 }, roundTop(Math.max(0.6, 0.69 * rr)))); block(x, d, rr, rr);
   }
   for (let k = 0; k < 5; k++) {
     const x = rx(4), d = rd(), len = (3.5 + r() * 3) * AS, rad = (0.26 + r() * 0.12) * AS, a = (r() - 0.5) * 0.9;
-    if (d < 150 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.69 || boxInLane(x, d, len / 2, rad, a, 1.2) || nearRamp(x, d, len / 2) || reserved(x, d, 2) || !free(x, d, len / 2, len / 2, 0.5)) continue;
+    if (d < 150 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.69 * more || boxInLane(x, d, len / 2, rad, a, 1.2) || nearRamp(x, d, len / 2) || reserved(x, d, 2) || !free(x, d, len / 2, len / 2, 0.5)) continue;
     const ea = height(x - Math.cos(a) * len / 2, d - Math.sin(a) * len / 2), eb = height(x + Math.cos(a) * len / 2, d + Math.sin(a) * len / 2); // both ends on the snow
     P.log.push({ x, d, y: (ea + eb) / 2 + rad * 0.7, ry: a, rz: Math.atan2(eb - ea, len), sx: len, sy: rad, sz: rad }); obs.push(withTop(boxObs('log', x, d, len / 2, rad + 0.05, a, 0.55), boxTop(Math.max(0.6, 1.74 * rad)))); block(x, d, len / 2, len / 2);
   }
   for (let k = 0; k < 8; k++) { // stumps
     const x = rx(4), d = rd();
-    if (d < 120 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.6 || inLane(x, d, 1.6) || nearRamp(x, d, 1) || reserved(x, d, 1) || !free(x, d, 0.5, 0.5, 0.5)) continue;
+    if (d < 120 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.6 * more || inLane(x, d, 1.6) || nearRamp(x, d, 1) || reserved(x, d, 1) || !free(x, d, 0.5, 0.5, 0.5)) continue;
     P.stump.push({ x, d, ry: r() * 6, sx: AS }); obs.push(withTop({ kind: 'stump', x, d, rad: 0.3 * AS, h: 0.45 * AS }, roundTop(0.6 * AS))); block(x, d, 0.5 * AS, 0.5 * AS);
   }
   // small boulder clusters (hop over them); the big snow-capped rocks come from the rock loop above
-  if (r() < 0.7) {
+  if (r() < 0.7 * more) {
     const cx = rx(5), cd = rd();
     if (cd > 120 && !nearFinish(cd) && biome(cx, cd) <= PLAINS) for (let k = 0; k < 4; k++) {
       const x = cx + (r() - 0.5) * 5, d = cd + (r() - 0.5) * 5, rr = (0.45 + r() * 0.3) * AS;
@@ -422,17 +427,17 @@ function buildChunk(i) {
     P.snowman.push({ x, d, ry: r() * 0.6 - 0.3 + Math.PI, sx: AS }); obs.push(o); block(x, d, 0.7, 0.7);
   }
   // other skiers carving slowly down the slope (they keep out of the safe lanes) and snowmobiles crossing it
-  if (d0 > 150 && !nearFinish(d1) && r() < 0.3) {
+  if (d0 > 150 && !nearFinish(d1) && r() < 0.3 * more) {
     const d = rd(), cx = rx(8);
     // they wait outside the safe lanes until you come close
     if (!inLane(cx, d, 1.8)) animals.push({ kind: 'skier', x0: cx, x: cx, d0: d, d, amp: 3 + r() * 3, w: 0.8 + r() * 0.5, ph: r() * 6, sp: 7 + r() * 3, look: Math.floor(r() * 4), trig: false, t0: 0, rad: 0.55 * AS, h: 1.5 * AS });
   }
-  if (d0 > 300 && !nearFinish(d1) && r() < 0.12) {
+  if (d0 > 300 && !nearFinish(d1) && r() < 0.12 * more) {
     const d = rd(), dir = r() < 0.5 ? -1 : 1, x0 = -dir * (EDGE - 4), b = biome(0, d);
     if (b <= PLAINS) animals.push({ kind: 'sled', x0, x: x0, d, dir, sp: 11 + r() * 3, trig: false, t0: 0, rad: 1.1 * AS, h: 1.3 * AS });
   }
   // deer, they start walking when you come close
-  if (d0 > 200 && r() < 0.32) {
+  if (d0 > 200 && r() < 0.32 * more) {
     const d = rd(), dir = r() < 0.5 ? -1 : 1, x0 = -dir * (PLAY + 4 + r() * 6), b = biome(-x0 * 0.5, d);
     if (!nearFinish(d) && b !== GLACIER && b !== VILLAGE) animals.push({ kind: 'deer', x0, x: x0, d, dir, sp: 3.5 + r() * 2.5, trig: false, t0: 0, rad: 0.8 * AS, h: 1.1 * AS });
   }
@@ -469,6 +474,7 @@ function buildChunk(i) {
     if (ax < PLAY && inLane(x, d, 0.4 * s + 1.2)) continue; // safe lanes forgive some drift (~1 m beyond the lane edge)
     if (d > -18 && d < 28 && ax < 16) continue;
     if (world.finite && d > FIN - 6 && d < FIN + 60) continue; // open run-out after the finish
+    if (ax < PLAY + 1 && cliffNear(d, 1)) continue; // cliff edge and landing stay open
     if (world.finite && ax > PLAY - 2 && ax < PLAY + 4 && CHECKS.some(c => Math.abs(d - c) < 3)) continue; // checkpoint posts
     if (ax > PLAY - 1 && ax < PORTAL_X + 4 && crossRoadNear(d, 3)) continue; // road cut and tunnel portal
     if (ax > PLAY + 6 && (cliffAt(x, d) > 0.3 || pisteMask(x, d) > 0.2 || wallLifts.some(f => (Math.abs(x - f.x) < 4 && d > f.a - 8 && d < f.b + 8)
@@ -529,6 +535,10 @@ function buildChunk(i) {
     for (const k of [0, 1]) { const lx = laneX(k, ad); addStrip(stripGeo(lx, ad - RW / 2 + 0.6, lx, ad + RW / 2 - 0.6, 3.2, 0.08), matZebra); } // zebra crossings on the safe lanes
   }
   for (const c of crevs) addCrevasse(g, disposables, c, P.warnsign);
+  for (const e of secEdges(d0, d1)) {
+    addStrip(stripGeo(-PLAY, e - 0.4, PLAY, e - 0.4, 0.45, 0.06, 19), RAMP_MATS[1]);
+    for (const sx of [-1, 1]) P.warnsign.push({ x: sx * (PLAY - 1), d: e - 5 });
+  }
   // creek water and its footbridges
   for (const c of [cell(i)]) if (c.creek) {
     const k = c.creek;
@@ -544,7 +554,7 @@ function buildChunk(i) {
   for (const rp of ramps) {
     // kickers: sides and lip face in the size colour, bright stripe on the lip (box faces: +x, -x, top, bottom, back, lip)
     const col = RAMP_MATS[rp.size] || matRamp;
-    const m = new THREE.Mesh(rampGeo, rp.lip ? matLip : [col, col, matRamp, matRamp, col, col]); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
+    const m = new THREE.Mesh(rampGeo, rp.lip ? matLip : [col, col, matRamp, matRamp, col, col]); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(slopeAt(rp.d)), 0, 0, 'YXZ');
     m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = !rp.lip; m.receiveShadow = true; g.add(m);
     if (rp.lip) continue;
     m.add(new THREE.Mesh(lipStripeGeo, col));

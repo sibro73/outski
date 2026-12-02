@@ -38,7 +38,7 @@ await page.evaluate(() => {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
       // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
       const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
-      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; };
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air (rollers), not on trick jumps (that would spin)
       s.x = D.laneX(lane, 0); D.movers(false); // the lane guarantee is about static obstacles
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
@@ -184,14 +184,14 @@ await test('never two jumps next to each other', async () => {
   return `closest two jumps ${minGap.toFixed(0)} m apart`;
 });
 
-await test('the same amount of obstacles along the whole run', async () => {
+await test('rocks, logs and stumps get denser further down', async () => {
   const halves = [[0, 0], [0, 0]]; // [obstacles, forest+snow-field area samples] for 150-1150 m and 1150-2150 m
   for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
     await ev(seed => T.start('daily', seed), seed);
     const r = await ev(() => {
       const out = [[0, 0], [0, 0]], half = d => (d < 1150 ? 0 : 1), inRange = d => d >= 150 && d < 2150;
       const open = (x, d) => { const b = __dd.biome(x, d); return b === 'Forest' || b === 'Plains'; };
-      for (const o of T.scan(2200, c => c.obs.filter(o => ['tree', 'rock', 'log', 'stump'].includes(o.kind) && Math.abs(o.x) < 28)))
+      for (const o of T.scan(2200, c => c.obs.filter(o => ['rock', 'log', 'stump'].includes(o.kind) && Math.abs(o.x) < 28)))
         if (inRange(o.d) && open(o.x, o.d)) out[half(o.d)][0]++;
       for (let d = 150; d < 2150; d += 10) for (let x = -26; x <= 26; x += 4) if (open(x, d)) out[half(d)][1]++;
       return out;
@@ -199,7 +199,7 @@ await test('the same amount of obstacles along the whole run', async () => {
     for (const k of [0, 1]) { halves[k][0] += r[k][0]; halves[k][1] += r[k][1]; }
   }
   const early = halves[0][0] / halves[0][1], late = halves[1][0] / halves[1][1], ratio = late / early;
-  assert(ratio > 0.75 && ratio < 1.33, `density changes along the run: early ${early.toFixed(3)}, late ${late.toFixed(3)} per sample`);
+  assert(ratio > 1.1 && ratio < 2.2, `density should grow along the run: early ${early.toFixed(3)}, late ${late.toFixed(3)} per sample`);
   return `late / early density ${ratio.toFixed(2)}`;
 });
 
@@ -221,7 +221,7 @@ await test('NPC skiers never ride inside a safe lane', async () => {
     __dd.god(); const s = __dd.st; let worst = Infinity;
     T.place({ x: 0, d: n.d0 - 95, v: 2 });
     const npc = [...__dd.chunks.values()].flatMap(c => c.animals).find(a => a.kind === 'skier' && Math.abs(a.x0 - n.x0) < 0.01);
-    for (let k = 0; k < 60 * 12; k++) { __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); s.x = 0; s.v = 2; if (npc.trig) worst = Math.min(worst, ...[0, 1].map(l => Math.abs(npc.x - __dd.laneX(l, npc.d)) - 3.2)); }
+    for (let k = 0; k < 60 * 12; k++) { __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); s.x = 0; s.v = 2; if (npc.trig) worst = Math.min(worst, ...[0, 1].map(l => Math.abs(npc.x - __dd.laneX(l, npc.d)) - __dd.laneHalf(npc.d))); }
     __dd.ungod(); return worst;
   }), [f.seed, f.found[0]]);
   assert(worst >= 0.9, `an NPC skier came ${(-worst).toFixed(1)} m into a lane`);
@@ -548,6 +548,37 @@ await test('revive: after a crash an ad lets you keep going once, coins are book
   const coins1 = await ev(() => Number(localStorage.getItem('dd2:coins')) || 0);
   assert(coins1 - coins0 === crashCoins, `coins booked ${coins1 - coins0} times instead of ${crashCoins}`);
   return `revived on the safe lane; +${crashCoins} coins booked once`;
+});
+
+await test('terrain sections: steep is faster than flat, rollers and cliffs throw you in the air', async () => {
+  const found = {}, flights = [];
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta', 'test-echo']) {
+    await ev(seed => T.start('endless', seed), seed);
+    const r = await ev(() => {
+      const secs = {}; for (let d = 120; d < 1500; d += 5) { const s = __dd.section(d); if (!secs[s]) secs[s] = d; }
+      const out = [];
+      for (const kind of ['Rollers', 'Cliff']) {
+        if (!secs[kind]) continue;
+        __dd.god(); const s = __dd.st; T.place({ x: __dd.laneX(0, secs[kind] - 5), d: secs[kind] - 5, v: 20 });
+        let air = 0, top = 0;
+        for (let n = 0; n < 60 * 4; n++) { __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); if (s.air) { air += 1 / 60; top = Math.max(top, s.yOff); } }
+        __dd.ungod(); out.push({ kind, air: +air.toFixed(2), top: +top.toFixed(1), phase: __dd.phase });
+      }
+      return { secs, out };
+    });
+    Object.assign(found, r.secs); flights.push(...r.out);
+  }
+  for (const k of ['Steep', 'Flat', 'Rollers', 'Cliff', 'Gully']) assert(found[k], `no ${k} section on 5 maps ${JSON.stringify(found)}`);
+  for (const f of flights) { assert(f.phase === 'play', `crashed riding a ${f.kind} section`); assert(f.air > 0.3, `no air in a ${f.kind} section ${JSON.stringify(f)}`); }
+  // top speed on steep vs flat ground
+  const sp = await ev(() => {
+    const at = kind => { for (let d = 1000; d < 4000; d += 5) if (__dd.section(d) === kind && __dd.section(d + 60) === kind) return d; return null; };
+    const run = d => { __dd.god(); T.place({ x: __dd.laneX(0, d), d, v: 25 }); for (let n = 0; n < 60 * 2; n++) __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); __dd.ungod(); return __dd.st.v * 3.6; };
+    const steep = at('Steep'), flat = at('Flat');
+    return steep && flat ? { steep: Math.round(run(steep)), flat: Math.round(run(flat)) } : null;
+  });
+  assert(sp && sp.steep > sp.flat + 10, `steep should be clearly faster than flat ${JSON.stringify(sp)}`);
+  return `air: ${flights.map(f => `${f.kind} ${f.air}s/${f.top}m`).join(', ')}; steep ${sp.steep} vs flat ${sp.flat} km/h`;
 });
 
 await test('shop: try on, buy and wear an item (offline mode)', async () => {

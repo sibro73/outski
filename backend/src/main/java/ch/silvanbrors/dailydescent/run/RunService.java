@@ -127,7 +127,8 @@ public class RunService {
 
     /** Applies to every result, also a DNF: otherwise coins could be farmed with made-up distances. */
     private static void checkDistanceAndCoins(RunRequest run) {
-        long maxDistance = (long) (run.durationMs() / 1000.0 * RunRules.MAX_SPEED) + 50;
+        // steep sections (+15%) and boosts go above the top speed for a while, so allow 20% on average
+        long maxDistance = (long) (run.durationMs() / 1000.0 * RunRules.MAX_SPEED * 1.2) + 50;
         if (run.distance() > maxDistance) throw invalid("Too fast for the run duration");
         if (run.coins() > RunRules.maxCoins(run.distance())) throw invalid("Too many coins");
     }
