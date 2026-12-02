@@ -27,6 +27,14 @@ public class Player {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** Bought shop items, comma-separated ids from shop.json (free items are not stored). */
+    @Column(nullable = false, length = 2000)
+    private String owned = "";
+
+    /** What the player wears: comma-separated slot=itemId pairs. */
+    @Column(nullable = false, length = 400)
+    private String loadout = "";
+
     protected Player() {
     }
 
@@ -45,4 +53,7 @@ public class Player {
     public long getCoins() { return coins; }
     public void addCoins(long amount) { this.coins += amount; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getOwned() { return owned; }
+    public String getLoadout() { return loadout; }
+    public void setLoadout(String loadout) { this.loadout = loadout; }
 }

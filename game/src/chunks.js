@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
-import { RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
+import { flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
 import { EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
@@ -512,11 +512,18 @@ function buildChunk(i) {
   for (const [type, items] of Object.entries(P)) propMeshes[type] = addInstances(g, PROPS[type], items, !NO_SHADOW.has(type));
   const chairMeshes = addInstances(g, PROPS.chair, chairs.map(ch => ({ x: ch.x, d: ch.ad, y: ch.ay })), false);
   for (const rp of ramps) {
-    const m = new THREE.Mesh(rampGeo, rp.lip ? matLip : matRamp); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
+    // kickers: sides and lip face in the size colour, bright stripe on the lip (box faces: +x, -x, top, bottom, back, lip)
+    const col = RAMP_MATS[rp.size] || matRamp;
+    const m = new THREE.Mesh(rampGeo, rp.lip ? matLip : [col, col, matRamp, matRamp, col, col]); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
     m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = !rp.lip; m.receiveShadow = true; g.add(m);
     if (rp.lip) continue;
-    const lip = rp.d + rp.len / 2; // poles at the lip, coloured by size
-    for (const s of [-1, 1]) { const px = rp.x + s * (rp.w + 0.15), p = new THREE.Mesh(poleGeo, RAMP_MATS[rp.size]); p.scale.y = 0.8 + rp.size * 0.4; p.position.set(px, height(px, lip) + 0.8 * p.scale.y, -lip); g.add(p); }
+    m.add(new THREE.Mesh(lipStripeGeo, col));
+    const lip = rp.d + rp.len / 2; // poles with flags at the lip, coloured by size
+    for (const s of [-1, 1]) {
+      const px = rp.x + s * (rp.w + 0.25), p = new THREE.Mesh(poleGeo, col); p.scale.y = 1.4 + rp.size * 0.3;
+      p.position.set(px, height(px, lip) + 0.8 * p.scale.y, -lip); g.add(p);
+      const f = new THREE.Mesh(flagGeo, col); f.position.set(px, height(px, lip) + 1.6 * p.scale.y, -lip); g.add(f);
+    }
   }
   for (const a of animals) {
     if (a.kind === 'deer') { const dm = makeDeer(); a.mesh = dm.g; a.legs = dm.legs; a.mesh.rotation.y = a.dir > 0 ? 0 : Math.PI; }

@@ -9,6 +9,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FIN = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8')).dailyFinishM; // daily course length
 const out = path.join(root, 'tests', '.out', 'debug.html');
 execFileSync(process.execPath, ['build.mjs'], { cwd: root, env: { ...process.env, DEBUG: '1', OUT: out }, stdio: 'inherit' });
 
@@ -83,7 +84,7 @@ for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
     for (const lane of [0, 1]) {
       await ev(seed => T.start('daily', seed), seed);
       const r = await ev(lane => T.followLane(lane, 1e9), lane);
-      assert(r.alive && r.d >= 2200 && r.bumps === 0 && r.crashes === 0, `lane ${lane}: ${JSON.stringify(r)}`);
+      assert(r.alive && r.d >= FIN && r.bumps === 0 && r.crashes === 0, `lane ${lane}: ${JSON.stringify(r)}`);
       res.push(r.maxErr);
     }
     return `max distance from lane centre ${res.join(' / ')} m`;
@@ -97,29 +98,22 @@ await test('safe lanes are never blocked (endless map, 3000 m)', async () => {
   }
 });
 
-await test('a first hit only bounces you, even at full speed; houses at full speed end the run', async () => {
+await test('every hit ends the run, also at low speed', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
-  const tree = await ev(() => {
-    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 26));
-    const t = trees.find(o => o.d > 1750 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
-    T.place({ x: t.x, d: t.d - 3, v: 29 }); let hit = false; __dd.drive(30, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false, flip: 0 }; });
-    return { phase: __dd.phase, hit, warn: __dd.st.warn };
+  const r = await ev(() => {
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
+    const t = trees.find(o => o.d > 400 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
+    T.place({ x: t.x, d: t.d - 3, v: 10 }); T.ride(40); return __dd.phase;
   });
-  assert(tree.phase === 'play' && tree.hit && tree.warn > 0, `full-speed tree hit should bounce and warn ${JSON.stringify(tree)}`);
-  await ev(() => T.start('daily', 'test-alpha'));
-  const house = await ev(() => {
-    const h = T.scan(2200, c => c.huts).find(h => !h.ride && h.d > 600);
-    if (!h) return 'no house';
-    T.place({ x: h.x, d: h.d - 9, v: 29 }); T.ride(60); return __dd.phase;
-  });
-  assert(house === 'over' || house === 'no house', 'full-speed hit on a house did not end the run');
+  assert(r === 'over', 'a slow hit did not end the run');
 });
 
 await test('a fatal crash plays the slow-motion fall, then shows the result', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   const r = await ev(() => {
-    const h = T.scan(2200, c => c.huts).find(h => !h.ride && h.d > 600);
-    T.place({ x: h.x, d: h.d - 9, v: 29 }); const d0 = h.d - 9; T.ride(60);
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
+    const t = trees.find(o => o.d > 200 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
+    T.place({ x: t.x, d: t.d - 9, v: 20 }); const d0 = t.d - 9; T.ride(60);
     return { phase: __dd.phase, d0 };
   });
   assert(r.phase === 'over', 'the crash did not end the run');
@@ -129,30 +123,6 @@ await test('a fatal crash plays the slow-motion fall, then shows the result', as
   const title = await ev(() => document.getElementById('overTitle').textContent);
   assert(midFall, 'the result covered the slow-motion fall');
   assert(/Crashed/.test(title), `unexpected result title ${title}`);
-});
-
-await test('after a bounce the next hit ends the run, the warning wears off after 5 s', async () => {
-  await ev(() => T.start('daily', 'test-alpha'));
-  const r = await ev(() => {
-    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
-    const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
-    const hit = t => { T.place({ x: t.x, d: t.d - 3, v: 12, warn: __dd.st.warn }); T.ride(30); };
-    hit(lone[0]); const first = { phase: __dd.phase, warn: __dd.st.warn };
-    hit(lone[1]); const second = __dd.phase;
-    return { first, second };
-  });
-  assert(r.first.phase === 'play' && r.first.warn > 4, `first hit should only bounce and warn ${JSON.stringify(r.first)}`);
-  assert(r.second === 'over', 'second hit during the warning did not end the run');
-  await ev(() => T.start('daily', 'test-alpha'));
-  const later = await ev(() => {
-    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
-    const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
-    T.place({ x: lone[0].x, d: lone[0].d - 3, v: 12 }); T.ride(30);
-    __dd.god(); T.place({ x: 0, d: 200, v: 10, warn: __dd.st.warn }); __dd.drive(60 * 5.5, () => ({ steer: 0, tuck: false, jump: false })); __dd.ungod();
-    T.place({ x: lone[1].x, d: lone[1].d - 3, v: 12, warn: __dd.st.warn }); T.ride(30);
-    return __dd.phase;
-  });
-  assert(later === 'play', 'a hit 5 s after a bounce still ended the run');
 });
 
 await test('trees: a hop clears them, riding into them hits', async () => {
@@ -189,7 +159,7 @@ await test('flips: full front- and backflips score, half a flip crashes, holding
 });
 
 await test('one speed mode: you ride at the limit, steering costs at most 10%', async () => {
-  await ev(() => T.start('daily', 'test-bravo'));
+  await ev(() => T.start('endless', 'test-bravo')); // endless: no finish line in the way
   const r = await ev(() => {
     __dd.god(); const s = __dd.st, out = {};
     T.place({ x: 0, d: 900, v: 10 }); __dd.drive(60 * 8, st => { st.boost = 0; return { steer: 0, jump: false, flip: 0 }; }); out.straight = s.v; out.limitStraight = 15 + 14 * Math.min(1, s.d / 1600); // no gate/trick boosts in this comparison
@@ -232,15 +202,15 @@ await test('the same amount of obstacles along the whole run', async () => {
   return `late / early density ${ratio.toFixed(2)}`;
 });
 
-await test('snowmen are smashed: small slowdown, no bounce, no warning', async () => {
+await test('snowmen are smashed: small slowdown, the run goes on', async () => {
   const f = await findOn(c => c.obs.filter(o => o.kind === 'snowman'), 2200);
   assert(f, 'no snowman on any test map');
   const r = await ev(([seed, o]) => T.start('endless', seed).then(() => {
     T.place({ x: o.x, d: o.d - 3, v: 20 }); let stun = false; __dd.drive(30, st => { if (st.stun > 0) stun = true; return { steer: 0, jump: false, flip: 0 }; });
     const me = [...__dd.chunks.values()].flatMap(c => c.obs).find(p => p.kind === 'snowman' && Math.abs(p.x - o.x) < 0.01 && Math.abs(p.d - o.d) < 0.01);
-    return { phase: __dd.phase, stun, warn: __dd.st.warn, smashed: me && me.smashed, v: __dd.st.v };
+    return { phase: __dd.phase, stun, smashed: me && me.smashed, v: __dd.st.v };
   }), [f.seed, f.found[0]]);
-  assert(r.smashed && r.phase === 'play' && !r.stun && r.warn <= 0, `snowman did not behave ${JSON.stringify(r)}`);
+  assert(r.smashed && r.phase === 'play' && !r.stun, `snowman did not behave ${JSON.stringify(r)}`);
 });
 
 await test('NPC skiers never ride inside a safe lane', async () => {
@@ -293,18 +263,20 @@ await test('ice spikes on glaciers: small ones can be hopped, big ones hit', asy
   const small = f.found.find(o => o.h < 5), big = f.found.find(o => o.h >= 99);
   const run = (o, hop) => ev(([seed, o, hop]) => T.start('endless', seed).then(() => {
     T.place({ x: o.x, d: o.d - 3.2, v: 12 }); let hit = false;
-    __dd.drive(40, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: hop && st.d < o.d - 3, flip: 0 }; }); return hit;
+    __dd.drive(40, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: hop && st.d < o.d - 3, flip: 0 }; }); return hit || __dd.phase !== 'play';
   }), [f.seed, o, hop]);
   if (small) assert(!(await run(small, true)), 'hopping over a small ice spike field still hit it');
   if (big) assert(await run(big, false), 'riding into a big ice spike cluster did not hit it');
   return `${f.found.length} spike clusters on the map (${f.found.filter(o => o.h >= 99).length} big)`;
 });
 
-await test('hop has a cooldown', async () => {
+await test('you can hop again as soon as you land', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
-  const hops = await ev(() => { __dd.god(); T.place({ x: 0, d: 50, v: 10 }); let n = 0, was = false; __dd.drive(300, st => { if (st.air && !was) n++; was = st.air; return { steer: 0, tuck: false, jump: true }; }); __dd.ungod(); return n; });
-  assert(hops <= 3, `${hops} hops in 5 s`);
-  return `${hops} hops in 5 s with jump held`;
+  const r = await ev(() => { __dd.god(); T.place({ x: 0, d: 50, v: 10 }); let n = 0, was = false, gap = 99, t = 0, landT = null;
+    __dd.drive(300, st => { t++; if (st.air && !was) { n++; if (landT !== null) gap = Math.min(gap, t - landT); } if (!st.air && was) landT = t; was = st.air; return { steer: 0, jump: true, flip: 0 }; });
+    __dd.ungod(); return { n, gap }; });
+  assert(r.n >= 5 && r.gap <= 2, `hops ${JSON.stringify(r)}`);
+  return `${r.n} hops in 5 s, next hop ${r.gap} frame(s) after landing`;
 });
 
 await test('crevasses are fatal', async () => {
@@ -318,7 +290,7 @@ await test('crevasses are fatal', async () => {
   return r.none ? 'no crevasse on this map' : `${r.n} crevasses on the map`;
 });
 
-await test('houses: walls are solid, solid houses stop you, rideable roofs can be ridden over', async () => {
+await test('houses: walls are deadly, rideable roofs can be ridden over', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   // every scenario gets a fresh run, so a crash in one cannot stop the next
   const r = await ev(async () => {
@@ -331,12 +303,12 @@ await test('houses: walls are solid, solid houses stop you, rideable roofs can b
     const solid = huts.find(h => !h.ride);
     if (solid) { await fresh(); T.place({ x: solid.x, d: solid.d - 9, v: 12 }); let hit = false; __dd.drive(120, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false }; }); res.solidHit = hit || __dd.phase !== 'play'; }
     const h = huts[0], side = h.x > 0 ? -1 : 1; // approach the side wall from the middle of the slope
-    await fresh(); T.place({ x: h.x - side * 6, d: h.d - 1, v: 8, th: side * 1.2, md: side * 1.2 }); let hit = false; __dd.drive(90, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false }; });
-    res.wallHit = hit;
+    await fresh(); T.place({ x: h.x - side * 6, d: h.d - 1, v: 8, th: side * 1.2, md: side * 1.2 }); __dd.drive(90, () => ({ steer: 0, jump: false }));
+    res.wallHit = __dd.phase !== 'play';
     return res;
   });
   assert(r.houses > 0, 'no houses');
-  assert(r.wallHit, 'side wall did not stop you');
+  assert(r.wallHit, 'riding into a side wall did not end the run');
   assert(r.rode === undefined || (r.rode && r.alive), `could not ride over a rideable roof ${JSON.stringify(r)}`);
   assert(r.solidHit !== false, 'rode through the uphill wall of a solid house');
   return `${r.houses} houses, ${r.rideable} rideable`;
@@ -361,7 +333,7 @@ await test('finishing: hockey stop, result screen, ghost saved and loaded', asyn
   assert(r.finished, 'did not reach the finish');
   // after the line you brake to a stop, then the result shows
   await page.waitForFunction(() => !document.getElementById('over').hidden, null, { timeout: 30000 });
-  const stop = await ev(() => ({ v: __dd.st.v, past: __dd.st.d - 2200, title: document.getElementById('overTitle').textContent }));
+  const stop = await ev(FIN => ({ v: __dd.st.v, past: __dd.st.d - FIN, title: document.getElementById('overTitle').textContent }), FIN);
   assert(stop.v < 0.6 && stop.past < 80, `did not stop after the finish ${JSON.stringify(stop)}`);
   await ev(() => T.start('daily'));
   const g = await ev(() => __dd.ghost && __dd.ghost.ms);
@@ -372,7 +344,7 @@ await test('finishing: hockey stop, result screen, ghost saved and loaded', asyn
 await test('map is mainly forest and snow fields, villages and glaciers are rare zones', async () => {
   const shares = [];
   for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
-    await ev(seed => T.start('daily', seed), seed);
+    await ev(seed => T.start('endless', seed), seed);
     shares.push(await ev(() => { const n = {}; let t = 0; for (let d = 0; d < 2200; d += 10) for (let x = -34; x <= 34; x += 4) { const b = __dd.biome(x, d); n[b] = (n[b] || 0) + 1; t++; } for (const k in n) n[k] = Math.round(n[k] / t * 100); return n; }));
   }
   for (const n of shares) assert((n.Forest || 0) + (n.Plains || 0) >= 70, `forest + snow fields only ${JSON.stringify(n)}`);
@@ -433,6 +405,26 @@ await test('every quality level renders (automatic quality steps down on slow de
   for (const q of [3, 2, 1, 0]) { await ev(q => __dd.quality(q), q); await page.waitForTimeout(400); }
   const r = await ev(() => ({ calls: __dd.renderer.info.render.calls, q: __dd.quality(0) }));
   assert(r.calls > 0 && r.q === 0, `quality switching failed ${JSON.stringify(r)}`);
+});
+
+await test('shop: try on, buy and wear an item (offline mode)', async () => {
+  await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
+  await page.reload(); await page.waitForFunction(() => window.__dd && document.getElementById('coinTotal').textContent === '500');
+  await page.click('.mtabs [data-tab=shop]');
+  await page.click('#shopSlots button:has-text("Jacket")');
+  await page.click('#shopGrid .item:has-text("Pine Green")');
+  const tryOn = await ev(() => __dd.look.jacket);
+  assert(tryOn === '2f9e44', `try-on did not dress the preview (${tryOn})`);
+  await page.click('#shopAction');
+  await page.waitForFunction(() => document.querySelector('#shopGrid .item[aria-pressed=true] .eq'));
+  const r = await ev(() => ({ coins: localStorage.getItem('dd2:coins'), loadout: JSON.parse(localStorage.getItem('dd2:loadout')), shown: document.getElementById('coinTotal').textContent }));
+  assert(r.coins === '440' && r.loadout.jacket === 'jacket-green' && r.shown === '440', `purchase not stored ${JSON.stringify(r)}`);
+  await page.click('#shopSlots button:has-text("Trail")');
+  await page.click('#shopGrid .item:has-text("Rainbow")');
+  assert(await ev(() => document.getElementById('shopAction').disabled), 'could start buying an item that costs more than you have');
+  await page.click('.mtabs [data-tab=play]');
+  assert(await ev(() => __dd.look.jacket) === '2f9e44', 'the bought jacket is not worn after leaving the shop');
+  return 'bought Pine Green for 60, 440 coins left';
 });
 
 await test('no JavaScript errors', async () => { assert(pageErrors.length === 0, pageErrors.join('\n')); });

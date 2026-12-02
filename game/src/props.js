@@ -80,9 +80,15 @@ const matCable = new THREE.LineBasicMaterial({ color: 0x2a2e33 });
 
 const matSnowy = M(0xf3f7fb, { roughness: 0.95, flatShading: true });
 // piste gear
-const matNet = new THREE.MeshStandardMaterial({ color: 0xff6a00, emissive: 0x7a2a00, emissiveIntensity: 0.6, roughness: 0.8, transparent: true, opacity: 0.85, side: THREE.DoubleSide }); // glows a little so it reads orange in the shade
+const netTex = (() => { // one mesh cell: orange strings on the edges, see-through in the middle
+  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+  g.strokeStyle = '#ff6a00'; g.lineWidth = 6; g.strokeRect(0, 0, 32, 32);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 3); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const matNet = new THREE.MeshStandardMaterial({ map: netTex, color: 0xffffff, emissive: 0x7a2a00, emissiveIntensity: 0.6, roughness: 0.8, alphaTest: 0.4, side: THREE.DoubleSide });
+const matNetFrame = new THREE.MeshStandardMaterial({ color: 0xff6a00, emissive: 0x7a2a00, emissiveIntensity: 0.6, roughness: 0.7 }); // glows a little so it reads orange in the shade
 const matCannon = M(0xf2c21b, { metalness: 0.3, roughness: 0.5 }), matSign = M(0x1f5fd0);
-PROPS.net = [{ geo: merge([cyl(0.05, 0.05, 1.7, -3, 0.85, 0, 6), cyl(0.05, 0.05, 1.7, 3, 0.85, 0, 6)]), mat: matDarkSteel }, { geo: box(6, 1.25, 0.03, 0, 0.95, 0), mat: matNet }];
+PROPS.net = [{ geo: merge([cyl(0.05, 0.05, 1.7, -3, 0.85, 0, 6), cyl(0.05, 0.05, 1.7, 3, 0.85, 0, 6)]), mat: matDarkSteel }, { geo: box(6, 1.25, 0.02, 0, 0.95, 0), mat: matNet }, { geo: merge([box(6.05, 0.08, 0.06, 0, 1.58, 0), box(6.05, 0.08, 0.06, 0, 0.33, 0)]), mat: matNetFrame }];
 PROPS.cannon = [{ geo: merge([cyl(0.08, 0.1, 4.4, 0, 2.2, 0, 6), box(0.8, 0.3, 0.8, 0, 0.15, 0)]), mat: matSteel },
   { geo: new THREE.CylinderGeometry(0.42, 0.32, 1.4, 10).rotateX(Math.PI / 2 - 0.35).translate(0, 4.5, -0.35), mat: matCannon }];
 PROPS.sign = [{ geo: cyl(0.06, 0.06, 2.2, 0, 1.1, 0, 6), mat: matDarkSteel }, { geo: box(0.7, 0.7, 0.05, 0, 2.0, 0), mat: matSign }];

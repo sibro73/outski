@@ -7,26 +7,54 @@ import { BIOME_NAMES, EDGE, FIN, ICE, L, LANE, PLAY, ROAD, S, SNOW, STEP, biome,
 import * as THREE from 'three';
 import { createApi } from './api.js';
 import RULES from '../../rules.json';
+import SHOP from '../../shop.json';
 
 
 // ---------- skier ----------
+// The look comes from the shop (shop.json): jacket, pants, head (helmet / cap / bobble hat), skis and the snow trail.
 const skier = new THREE.Group(), body = new THREE.Group();
 skier.add(body);
-{
+const SHOP_ITEMS = new Map(SHOP.items.map(i => [i.id, i]));
+const LOOK = (() => {
   const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 });
-  const jacket = M(0xe3262f), pants = M(0x1d2a3a), dark = M(0x1a1a1a), skin = M(0xe9b99a), goggle = new THREE.MeshStandardMaterial({ color: 0xff9a1f, metalness: 0.6, roughness: 0.2 });
+  const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [] };
+  const dark = M(0x1a1a1a), skin = M(0xe9b99a), goggle = new THREE.MeshStandardMaterial({ color: 0xff9a1f, metalness: 0.6, roughness: 0.2 });
   const add = (geo, mat, x, y, z, rx = 0, rz = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
   for (const s of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.1, 0.04, 1.75), M(0xf4f4f4), s * 0.14, 0.02, -0.1);
-    add(new THREE.BoxGeometry(0.1, 0.045, 0.3), jacket, s * 0.14, 0.025, -0.9);
-    add(new THREE.BoxGeometry(0.14, 0.7, 0.17), pants, s * 0.14, 0.4, 0);
-    add(new THREE.BoxGeometry(0.09, 0.48, 0.1), jacket, s * 0.3, 1.08, -0.1, -0.7, s * 0.15);
+    add(new THREE.BoxGeometry(0.1, 0.04, 1.75), L.skis, s * 0.14, 0.02, -0.1);
+    L.stripes.push(add(new THREE.BoxGeometry(0.04, 0.01, 1.4), L.skiAccent, s * 0.14, 0.045, -0.1));
+    add(new THREE.BoxGeometry(0.1, 0.045, 0.3), L.jacket, s * 0.14, 0.025, -0.9);
+    add(new THREE.BoxGeometry(0.14, 0.7, 0.17), L.pants, s * 0.14, 0.4, 0);
+    add(new THREE.BoxGeometry(0.09, 0.48, 0.1), L.jacket, s * 0.3, 1.08, -0.1, -0.7, s * 0.15);
     add(new THREE.CylinderGeometry(0.012, 0.012, 1.15), dark, s * 0.38, 0.62, 0.1, 0.45);
   }
-  add(new THREE.CapsuleGeometry(0.22, 0.42, 4, 10), jacket, 0, 1.05, -0.04, -0.28);
+  add(new THREE.CapsuleGeometry(0.22, 0.42, 4, 10), L.jacket, 0, 1.05, -0.04, -0.28);
   add(new THREE.SphereGeometry(0.15, 14, 10), skin, 0, 1.5, -0.14);
-  add(new THREE.SphereGeometry(0.165, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), M(0x10202f), 0, 1.52, -0.13);
   add(new THREE.BoxGeometry(0.24, 0.07, 0.06), goggle, 0, 1.52, -0.29);
+  // head wear: one group per style, only the worn one is visible
+  const head = style => { const g = new THREE.Group(); body.add(g); L.heads[style] = g; return g; };
+  add(new THREE.SphereGeometry(0.165, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), L.head, 0, 1.52, -0.13, 0, 0, head('helmet'));
+  const cap = head('cap');
+  add(new THREE.SphereGeometry(0.158, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), L.head, 0, 1.54, -0.13, 0, 0, cap);
+  add(new THREE.BoxGeometry(0.22, 0.02, 0.16), L.head, 0, 1.555, -0.3, 0.12, 0, cap);
+  const beanie = head('beanie');
+  add(new THREE.SphereGeometry(0.162, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), L.head, 0, 1.55, -0.13, 0, 0, beanie);
+  add(new THREE.CylinderGeometry(0.165, 0.165, 0.05, 14), L.headAccent, 0, 1.56, -0.13, 0, 0, beanie);
+  add(new THREE.SphereGeometry(0.07, 10, 8), L.headAccent, 0, 1.74, -0.13, 0, 0, beanie);
+  return L;
+})();
+// trail effect of the worn trail item, read by the spray emitter in the frame loop
+let trailLook = { color: new THREE.Color(0xffffff), accent: null, sparkle: false, rainbow: false };
+function applyLoadout(lo) {
+  const it = slot => SHOP_ITEMS.get(lo[slot]) || SHOP_ITEMS.get(SHOP.defaults[slot]);
+  const paint = (mat, item, accent = false) => { mat.color.set(accent ? item.accent || '#ffffff' : item.color); mat.metalness = item.metal ? 0.8 : 0; mat.roughness = item.metal ? 0.3 : 0.7; };
+  paint(LOOK.jacket, it('jacket')); paint(LOOK.pants, it('pants'));
+  const h = it('helmet'); paint(LOOK.head, h); paint(LOOK.headAccent, h, true);
+  for (const [style, g] of Object.entries(LOOK.heads)) g.visible = style === (h.style || 'helmet');
+  const sk = it('skis'); paint(LOOK.skis, sk); paint(LOOK.skiAccent, sk, true);
+  for (const m of LOOK.stripes) m.visible = !!sk.accent;
+  const tr = it('trail');
+  trailLook = { color: new THREE.Color(tr.color), accent: tr.accent ? new THREE.Color(tr.accent) : null, sparkle: !!tr.sparkle, rainbow: !!tr.rainbow };
 }
 scene.add(skier);
 
@@ -34,10 +62,22 @@ scene.add(skier);
 const SPN = 240, spPos = new Float32Array(SPN * 3).fill(-1e4), sp = [];
 for (let k = 0; k < SPN; k++) sp.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
 let spIdx = 0;
-const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
-const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, map: puffTex, transparent: true, depthWrite: false }));
+const spCol = new Float32Array(SPN * 3).fill(1); // per-particle colour: white snow, or the colour of the worn trail
+const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3)); spGeo.setAttribute('color', new THREE.BufferAttribute(spCol, 3));
+const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.28, map: puffTex, transparent: true, depthWrite: false }));
 spray.frustumCulled = false; scene.add(spray);
-function emit(x, y, z, vx, vy, vz) { const p = sp[spIdx]; spIdx = (spIdx + 1) % SPN; Object.assign(p, { life: 0.5 + Math.random() * 0.35, x, y, z, vx, vy, vz }); }
+function emit(x, y, z, vx, vy, vz, col = null) {
+  const k = spIdx, p = sp[k]; spIdx = (spIdx + 1) % SPN; Object.assign(p, { life: 0.5 + Math.random() * 0.35, x, y, z, vx, vy, vz });
+  if (col) spCol.set([col.r, col.g, col.b], k * 3); else spCol.fill(1, k * 3, k * 3 + 3);
+  spGeo.attributes.color.needsUpdate = true;
+}
+// colour of the next ski-spray particle from the worn trail item
+const _tc = new THREE.Color();
+function trailColor() {
+  if (trailLook.rainbow) return _tc.setHSL((clock * 0.6 + Math.random() * 0.15) % 1, 0.9, 0.62);
+  if (trailLook.accent) return _tc.copy(trailLook.color).lerp(trailLook.accent, Math.random());
+  return _tc.copy(trailLook.color);
+}
 
 
 const TN = 260, trail = [];
@@ -143,21 +183,17 @@ const runsByMode = { daily: 0, endless: 0 };
 let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false, MOVERS = true; // MOVERS: debug switch for tests about static obstacles
-const HARD = new Set(['hut', 'church', 'pylon']);
 const VMAX = RULES.maxSpeed;
-const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
 // speed limit grows with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from 1600 m
 const VMIN = 15;
 const vmaxAt = d => VMIN + (VMAX - VMIN) * clamp(d / 1600, 0, 1);
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
-const WARN_TIME = 5;       // seconds after a bounce during which the next hit ends the run (orange vignette)
 const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
 const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
 const BOOST_V = 4;        // m/s above the limit while a boost lasts
 const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jump)
 const ROLL_DRIFT = 1.2;    // m/s sideways while rolling: the roll carries you a little towards its side
 const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
-const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
@@ -171,7 +207,7 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
-    gvy: 0, hopCd: 0, warn: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
+    gvy: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
 function surfaceAt(near, x, d, maxY) {
@@ -220,8 +256,6 @@ function step(dt, inp) {
   const prevD = st.d;
   st.t += dt;
   if (st.inv > 0) st.inv -= dt;
-  if (st.warn > 0 && !st.finished) st.warn -= dt;
-  if (st.hopCd > 0 && !st.air) st.hopCd -= dt; // counts down once you are back on the snow
   if (st.boost > 0) st.boost -= dt;
   if (st.multT > 0) { st.multT -= dt; if (st.multT <= 0) st.mult = 1; }
   if (st.stun > 0 || st.finished) { st.stun -= dt; inp = { steer: 0, jump: false, flip: 0 }; }
@@ -285,7 +319,7 @@ function step(dt, inp) {
       else {
         st.gvy = clamp((target - st.yOff) / dt, 0, 0.6 * st.v);
         st.yOff = target;
-        if (inp.jump && st.stun <= 0 && !st.finished && st.hopCd <= 0) { launch(HOP_V, false); st.hopCd = HOP_COOLDOWN; }
+        if (inp.jump && st.stun <= 0 && !st.finished) launch(HOP_V, false); // you can hop again as soon as you touch the snow
       }
     }
   } else {
@@ -328,9 +362,7 @@ function step(dt, inp) {
       // things with snow on top only hit you when you are below their surface (more than a step on the snow, a little in the air)
       const limit = o.top ? o.top(st.x, st.d) - (st.air ? AIR_ASSIST : STEP_UP) : o.h;
       if (!GOD && st.inv <= 0 && st.yOff < limit && touching) {
-        // first hit bounces (orange warning), a second one during the warning crashes; buildings and pylons at speed always crash
-        if (st.warn > 0 || (HARD.has(o.kind) && st.v >= CRASH_V)) { wipeout(st.warn > 0 ? 'crash2' : 'crash'); return; }
-        bounce(o); break;
+        wipeout('crash'); return; // every hit ends the run
       }
       if (!o.shape && !o.cc && prevD < o.d && st.d >= o.d && !st.air && st.stun <= 0 && st.inv <= 0 && dx > o.rad + 0.35 && dx < o.rad + 1.3) {
         o.cc = true; st.closeCalls++; award('Close Call', 50, 1.0, 0.6);
@@ -369,25 +401,7 @@ function moveNpc(an, t) {
   x = clamp(x, -PLAY + 1, PLAY - 1);
   an.heading = Math.atan2(x - an.x, Math.max(0.01, d - an.d)); an.x = x; an.d = d;
 }
-// slow hit: bounce off the obstacle, lose half the speed, wobble briefly
-function bounce(o) {
-  let nx = st.x - o.x, nd = st.d - o.d; const l = Math.hypot(nx, nd) || 1; nx /= l; nd /= l;
-  if (o.kind === 'hut' || o.top) { // houses (kept on purpose: rule of cool), logs, rocks, stumps, church, snowcat: pushed sideways clear of it
-    const ex = o.shape === 'box' ? Math.abs(o.ca) * o.hw + Math.abs(o.sa) * o.hd : o.rad;
-    nx = Math.sign(st.x - o.x) || 1; nd = 0;
-    if (Math.abs(o.x + nx * (ex + 0.6)) > PLAY) nx = -nx; // not into the edge of the slope, it would push you back in
-    st.x = o.x + nx * (ex + 0.6);
-  }
-  else { st.x = o.x + nx * (o.rad + 0.45); st.d = o.d + nd * (o.rad + 0.45); }
-  let ux = Math.sin(st.md), ud = Math.cos(st.md); const dot = ux * nx + ud * nd;
-  if (dot < 0) { ux -= 1.6 * dot * nx; ud -= 1.6 * dot * nd; }
-  if (Math.abs(ux) < 0.55) { ux = (Math.sign(nx) || (Math.sign(st.x) || 1)) * 0.55; ud = Math.max(ud, 0.8); } // head-on: glance off to the side
-  st.md = st.th = clamp(Math.atan2(ux, Math.max(0.08, ud)), -TH_MAX, TH_MAX);
-  st.v = Math.max(2, st.v * 0.5); st.stun = 0.45; st.inv = 0.3; st.sv = 0; st.mult = 1; st.multT = 0;
-  st.warn = WARN_TIME;
-  shake = Math.max(shake, 0.3); sfx('bump'); popup('Bounced off', 'Next hit = crash', true);
-}
-// fatal: hit something too fast or fell into a crevasse
+// fatal: hit something or fell into a crevasse
 function wipeout(reason) {
   startFall(reason, st.v);
   st.crashN = (st.crashN || 0) + 1; st.v = 0; st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0; st.roll = 0;
@@ -473,17 +487,21 @@ function banner(text) { const b = $('banner'); b.textContent = text; b.classList
 function pulse(id) { const el = $(id); el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
 
 // ---------- backend ----------
-let api = null, profile = { name: LS.get('dd2:name') || '', coins: 0 };
+let api = null, profile = { name: LS.get('dd2:name') || '', coins: 0, owned: [], loadout: { ...SHOP.defaults } };
 const lbCache = { daily: null, endless: null };
 let lbTab = 'daily';
 let runReq = Promise.resolve(null), runStartErr = null; // runReq resolves to the server's runId for the current run (null when offline)
 const apiReady = createApi();
 apiReady.then(async a => {
   api = a;
-  try { const p = await api.profile(); profile = { name: p.name || profile.name, coins: p.coins }; } catch (e) {}
+  await loadProfile();
   if (!profile.name && LS.get('dd2:name')) profile.name = LS.get('dd2:name');
   renderMenu(); refreshBoards();
 });
+async function loadProfile() {
+  try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; } catch (e) {}
+  if (phase === 'menu' && menuTab === 'shop') renderShop(); else applyLoadout(profile.loadout);
+}
 async function refreshBoards() {
   if (!api) return;
   for (const m of ['daily', 'endless']) {
@@ -613,7 +631,7 @@ async function endRun(reason) {
   if (reason !== 'finish' && !fall) { body.rotation.z = 1.4; body.position.y = -0.4; } // crashes and crevasses are animated by updateFall
   const finished = reason === 'finish';
   const newGhost = finished && mode === 'daily' && saveGhost();
-  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', crash2: 'Crashed – second hit right after a bounce', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
+  $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed into an obstacle', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
   $('overTitle').className = finished ? 'good' : '';
   $('overCoins').textContent = st.coins;
   $('again').textContent = 'Again (Enter)';
@@ -652,21 +670,90 @@ async function endRun(reason) {
   }
 }
 
+// ---------- start screen: tabs (play, shop, ranking, profile) next to a 3D preview of your skier ----------
+let menuTab = 'play', shopSlot = 'jacket', shopSel = null, shopBusy = false, pendingBuy = null;
+const SLOT_NAMES = { jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail' };
+const owns = item => item.price === 0 || profile.owned.includes(item.id);
+function showTab(t) {
+  menuTab = t;
+  for (const b of document.querySelectorAll('.mtabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+  for (const pg of document.querySelectorAll('.mpage')) pg.hidden = pg.dataset.page !== t;
+  if (t === 'shop') renderShop(); else { shopSel = null; applyLoadout(profile.loadout); } // leaving the shop takes off what you tried on
+  if (t === 'board') renderBoard();
+}
+for (const b of document.querySelectorAll('.mtabs button')) b.onclick = () => showTab(b.dataset.tab);
+// a small preview of an item: colour swatch, metal shine, rainbow, or an icon for hats
+function swatch(item) {
+  const el = document.createElement('div'); el.className = 'sw';
+  el.style.background = item.rainbow ? 'linear-gradient(90deg,#ff3fa4,#f2c21b,#3bb273,#1f5fd0,#8e44ad)'
+    : item.metal ? `linear-gradient(135deg,#fff6c8,${item.color} 45%,#8a6a10)`
+    : item.accent ? `linear-gradient(90deg,${item.color} 60%,${item.accent} 60%)` : item.color;
+  if (item.style === 'beanie') el.textContent = '🧶'; else if (item.style === 'cap') el.textContent = '🧢';
+  else if (item.slot === 'trail') el.textContent = item.sparkle ? '✨' : '❄';
+  return el;
+}
+function renderShop() {
+  const slots = $('shopSlots'); slots.textContent = '';
+  for (const slot of SHOP.slots) {
+    const b = document.createElement('button'); b.textContent = SLOT_NAMES[slot] || slot; b.setAttribute('aria-pressed', String(slot === shopSlot));
+    b.onclick = () => { shopSlot = slot; shopSel = null; renderShop(); }; slots.appendChild(b);
+  }
+  const grid = $('shopGrid'); grid.textContent = '';
+  for (const item of SHOP.items.filter(i => i.slot === shopSlot)) {
+    const b = document.createElement('button'); b.className = 'item'; b.setAttribute('aria-pressed', String(item.id === shopSel));
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = item.name;
+    const st = document.createElement('span');
+    if (profile.loadout[item.slot] === item.id) { st.className = 'eq'; st.textContent = 'Equipped'; }
+    else if (owns(item)) { st.className = 'own'; st.textContent = item.price === 0 ? 'Free' : 'Owned'; }
+    else { st.className = 'pr'; st.innerHTML = '<i class="coin"></i>'; st.append(fmt(item.price)); }
+    b.append(swatch(item), nm, st);
+    b.onclick = () => { shopSel = item.id; renderShop(); };
+    grid.appendChild(b);
+  }
+  // try on: the preview wears the selected item, everything else as equipped
+  applyLoadout(shopSel ? { ...profile.loadout, [shopSlot]: shopSel } : profile.loadout);
+  const sel = SHOP_ITEMS.get(shopSel), act = $('shopAction');
+  if (!sel) { $('shopName').textContent = 'Pick an item'; $('shopMsg').textContent = 'Tap an item to try it on.'; act.disabled = true; act.textContent = 'Equip'; return; }
+  $('shopName').textContent = sel.name;
+  const equipped = profile.loadout[sel.slot] === sel.id;
+  if (equipped) { $('shopMsg').textContent = 'You are wearing this.'; act.textContent = 'Equipped'; act.disabled = true; }
+  else if (owns(sel)) { $('shopMsg').textContent = sel.price === 0 ? 'Free for everybody.' : 'You own this.'; act.textContent = 'Equip'; act.disabled = shopBusy; }
+  else if (profile.coins >= sel.price) { $('shopMsg').textContent = `You have ${fmt(profile.coins)} coins.`; act.textContent = `Buy · ${fmt(sel.price)}`; act.disabled = shopBusy; }
+  else { $('shopMsg').textContent = `${fmt(sel.price - profile.coins)} more coins needed – collect them on the slope.`; act.textContent = `Buy · ${fmt(sel.price)}`; act.disabled = true; }
+}
+async function shopAction() {
+  const sel = SHOP_ITEMS.get(shopSel); if (!sel || shopBusy) return;
+  if (!profile.name) { pendingBuy = sel.id; pendingMode = null; $('menu').hidden = true; $('namePanel').hidden = false; $('nameInput').value = ''; $('nameInput').focus(); return; } // purchases belong to a player
+  shopBusy = true; renderShop();
+  try {
+    const a = await apiReady;
+    if (a.kind === 'rest' && !LS.get('dd2:token')) await a.setName(profile.name); // not registered with the server yet
+    let p = profile;
+    if (!owns(sel)) p = await a.buy(sel.id);
+    p = await a.equip({ [sel.slot]: sel.id }); // bought items are worn straight away
+    profile = { ...p, name: p.name || profile.name };
+    $('shopMsg').textContent = '';
+  } catch (e) { shopBusy = false; renderShop(); $('shopMsg').textContent = e.message || 'That did not work, please try again.'; return; }
+  shopBusy = false; renderMenu(); renderShop();
+}
+$('shopAction').onclick = shopAction;
 function renderMenu() {
   $('dayLabel').textContent = `Mountain #${DAYNUM} · ${pal ? pal.name : ''}`;
   $('coinTotal').textContent = fmt(profile.coins);
-  $('who').textContent = profile.name ? `Skiing as ${profile.name}` : '';
+  $('who').textContent = profile.name ? `Skiing as ${profile.name}` : 'Not signed in yet';
+  $('statCoins').textContent = fmt(profile.coins); $('statItems').textContent = String(profile.owned.length);
   $('changeName').hidden = !profile.name;
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
-  $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : '90 seconds to the finish. One mountain for everyone.';
+  $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : 'About 40 seconds to the finish. One mountain for everyone.';
   $('endlessBest').textContent = mineE ? `Best this week: ${fmt(mineE.value)}` : 'New map every run';
+  $('statDaily').textContent = mine ? fmtTime(mine.value) : '–'; $('statEndless').textContent = mineE ? fmt(mineE.value) : '–';
   $('backendNote').textContent = !api ? 'Connecting …' : api.outdated ? 'New version available – reload the page' : api.kind === 'rest' ? 'Leaderboard live' : 'Offline: only your own results';
   renderBoard();
 }
 function toMenu() {
   phase = 'menu'; $('over').hidden = true; $('hud').hidden = true; $('menu').hidden = false; $('namePanel').hidden = true;
   delete document.body.dataset.mode;
-  setupWorld(TODAY, true); trail.length = 0; rebuildTrail(); renderMenu(); refreshBoards();
+  setupWorld(TODAY, true); trail.length = 0; rebuildTrail(); showTab(menuTab); renderMenu(); refreshBoards(); loadProfile(); // coins may have changed
 }
 
 $('dailyBtn').onclick = () => requestStart('daily');
@@ -686,9 +773,9 @@ $('nameForm').onsubmit = async e => {
     if (e.status === 400) { $('nameErr').textContent = e.message; $('nameErr').hidden = false; return; }
   }
   profile.name = n; LS.set('dd2:name', n);
-  if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); }
+  if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); if (pendingBuy) { shopSel = pendingBuy; pendingBuy = null; shopAction(); } }
 };
-$('nameCancel').onclick = () => { $('namePanel').hidden = true; $('menu').hidden = false; };
+$('nameCancel').onclick = () => { pendingBuy = null; $('namePanel').hidden = true; $('menu').hidden = false; };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
@@ -759,6 +846,7 @@ function frame(nowT) {
   const pivot = st.air ? 0.9 : 0; // in the air the skier turns around the body centre, not the feet
   skier.position.set(st.x, gy + st.yOff + pivot, -st.d);
   if (phase === 'play') body.position.y = -pivot;
+  if (phase === 'menu') { skier.position.y += 0.12; skier.rotation.set(0, Math.sin(clock * 0.45) * 1.1, 0); body.rotation.set(0, 0, 0); body.position.y = 0; body.scale.y = 1; }
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
   updateGhost();
   if (fall && phase === 'over' && !fall.done) updateFall(dt);
@@ -784,8 +872,10 @@ function frame(nowT) {
         const rx = Math.cos(st.th), rz = Math.sin(st.th);
         for (let k = 0; k < cnt; k++) {
           const side = -st.sv * (3 + Math.random() * 3);
-          emit(st.x + (Math.random() - 0.5) * 0.4, gy + 0.1 + st.yOff, -st.d + 0.6, rx * side + (Math.random() - 0.5), 1.5 + Math.random() * 2.5, -rz * side + st.v * 0.35);
+          emit(st.x + (Math.random() - 0.5) * 0.4, gy + 0.1 + st.yOff, -st.d + 0.6, rx * side + (Math.random() - 0.5), 1.5 + Math.random() * 2.5, -rz * side + st.v * 0.35, trailColor());
         }
+        // gold sparkle trail: a few sparks fly up behind you
+        if (trailLook.sparkle && Math.random() < st.v * dt * 0.6) emit(st.x + (Math.random() - 0.5) * 0.6, gy + 0.3 + st.yOff, -st.d + 0.8, (Math.random() - 0.5) * 1.5, 3 + Math.random() * 2, st.v * 0.2, trailColor());
       }
     }
   }
@@ -822,10 +912,14 @@ function frame(nowT) {
     const fov = 60 + clamp(st.v / 35, 0, 1) * 16 + (st.boost > 0 ? 6 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, 1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); }
   } else if (phase === 'menu') {
-    const sh = introShots();
-    camera.position.copy(sh.pos[0]).add(tmpV.set(Math.sin(clock * 0.15) * 6, Math.sin(clock * 0.21) * 2, 0));
-    camera.lookAt(sh.look[0]);
-    if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+    // preview: the camera stands downhill of your skier; the menu panel covers the right side (bottom on phones),
+    // so the camera looks a bit beside / below the skier to keep them in the free part of the screen
+    const wide = innerWidth > 700, h0 = height(st.x, st.d);
+    // (looking uphill, world -x is on the right of the screen: shifting the view to -x moves the skier to the left)
+    camPos.lerp(tmpV.set(st.x - (wide ? 1.2 : 0), h0 + (wide ? 1.0 : 1.3), -(st.d + (wide ? 4.0 : 6.5))), 1 - Math.exp(-dt * 4));
+    camLook.lerp(tmpV.set(st.x - (wide ? 1.25 : 0), h0 + (wide ? 0.95 : -0.9), -st.d), 1 - Math.exp(-dt * 4));
+    camera.position.copy(camPos); camera.lookAt(camLook);
+    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
   const sk = shake + prox * prox * 0.3;
   if (sk > 0.001) camera.position.add(tmpV.set((Math.random() - 0.5) * sk, (Math.random() - 0.5) * sk, (Math.random() - 0.5) * sk * 0.5));
@@ -843,8 +937,6 @@ function frame(nowT) {
   // HUD
   const dustO = phase === 'over' && overReason === 'lawine' ? clamp(overT * 1.2, 0, 1) : Math.pow(prox, 1.5) * 0.85;
   $('dust').style.opacity = dustO.toFixed(3);
-  const warnO = phase === 'play' && st.warn > 0 ? Math.min(1, st.warn / WARN_TIME * 1.6) * (0.85 + 0.15 * Math.sin(clock * 6)) : 0; // fades as the warning runs out
-  $('warn').style.opacity = warnO.toFixed(3);
   $('speedlines').style.opacity = phase === 'play' && st.boost > 0 ? String(Math.min(1, st.boost) * 0.9) : '0';
   if (phase === 'play' || phase === 'intro') {
     if (mode === 'daily') {
@@ -868,7 +960,8 @@ function frame(nowT) {
 }
 
 setupWorld(TODAY, true);
+applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };

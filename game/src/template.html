@@ -53,6 +53,36 @@ h1{font:italic 800 clamp(30px,8vw,38px)/1 'Barlow Condensed',sans-serif;margin:0
 .foot{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;margin-top:12px;font-size:13px;color:#4a5b6b}
 .link{background:none;border:0;padding:4px 0;color:#2b5d9c;text-decoration:underline;cursor:pointer;font-size:13px;min-height:28px}
 .controls{font-size:12.5px;color:#5a6a7a;margin:6px 0 0}
+/* start screen: panel on the right (bottom sheet on phones), the 3D skier preview stays visible next to it */
+.menu{position:fixed;top:16px;right:16px;bottom:16px;width:min(440px,calc(100vw - 32px));display:flex;flex-direction:column;gap:12px;overflow:auto;background:var(--frost);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:20px;padding:18px;box-shadow:0 20px 60px rgba(16,32,47,.25),inset 0 1px 0 #fff}
+.mtabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:rgba(16,32,47,.06);border-radius:12px;padding:4px}
+.mtabs button{border:0;background:none;border-radius:9px;min-height:40px;font-weight:600;font-size:15px;cursor:pointer;color:#4a5b6b}
+.mtabs button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(16,32,47,.15)}
+.mpage{display:flex;flex-direction:column;gap:10px;min-height:0}
+.mpage .lb{margin:0}
+.slots{display:flex;flex-wrap:wrap;gap:6px}
+.slots button{border:0;border-radius:999px;min-height:34px;padding:0 14px;background:rgba(16,32,47,.07);font-weight:600;font-size:14px;cursor:pointer}
+.slots button[aria-pressed=true]{background:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.item{display:grid;gap:5px;border:2px solid transparent;background:#fff;border-radius:12px;padding:8px;text-align:left;cursor:pointer;box-shadow:0 1px 0 rgba(16,32,47,.06)}
+.item[aria-pressed=true]{border-color:var(--red)}
+.sw{height:36px;border-radius:8px;border:1px solid rgba(16,32,47,.12);display:flex;align-items:center;justify-content:center;font-size:20px}
+.item .nm{font-weight:600;font-size:13px;line-height:1.2}
+.item .pr{font:800 16px 'Barlow Condensed',sans-serif;display:flex;align-items:center}
+.item .own{font-size:12px;font-weight:600;color:#1f8a4c}
+.item .eq{font-size:12px;font-weight:700;color:var(--red)}
+.shopbar{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 -6px 16px rgba(16,32,47,.08)}
+.shopbar b{display:block}
+.shopbar span{display:block;font-size:13px;color:#4a5b6b}
+.shopbar .btn{min-width:120px}
+.btn:disabled{opacity:.45;cursor:default}
+.who{font-size:17px}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;background:#fff;border-radius:12px;padding:12px 14px}
+.stats dt{color:#4a5b6b}
+.stats dd{margin:0;font-weight:600;text-align:right}
+.note{font-size:13px;color:#4a5b6b;margin:0}
+@media(max-width:700px){.menu{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:62vh;padding:14px;gap:10px}.mtabs button{min-height:36px;font-size:14px}}
+body:not([data-mode]) #mute{top:12px;left:12px;right:auto;bottom:auto} /* start screen: out of the way of the menu panel */
 /* name */
 h2{font:800 30px/1.1 'Barlow Condensed',sans-serif;margin:0 0 4px}
 #nameInput{width:100%;min-height:50px;font:600 18px Barlow,sans-serif;border:2px solid rgba(16,32,47,.18);border-radius:12px;padding:0 14px;margin:14px 0 6px;background:#fff;color:var(--ink)}
@@ -86,7 +116,6 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 #skipHint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--frost);padding:6px 12px;border-radius:8px;white-space:nowrap}
 #dust{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 45%,rgba(248,250,253,0) 25%,rgba(248,250,253,.75) 65%,#f8fafd 95%)}
 #speedlines{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;background:repeating-conic-gradient(from 0deg at 50% 52%,rgba(255,255,255,0) 0deg 4deg,rgba(255,255,255,.7) 4deg 4.5deg);-webkit-mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%);mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%)}
-#warn{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 50%,rgba(255,140,0,0) 45%,rgba(255,120,0,.35) 75%,rgba(255,90,0,.7) 100%)}
 #flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:rgba(227,38,47,.28)}
 #flash.on{animation:flash .45s}
 @keyframes flash{0%{opacity:1}100%{opacity:0}}
@@ -116,7 +145,6 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 <div id="stage"></div>
 <div id="speedlines"></div>
 <div id="dust"></div>
-<div id="warn"></div>
 <div id="flash"></div>
 <div id="banner"></div>
 <div id="pops"></div>
@@ -135,25 +163,49 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 <button id="mute" aria-pressed="false">Sound on</button>
 <div id="skipHint" hidden>Press a key or tap to skip the intro</div>
 
-<section id="menu" class="panel" aria-label="Start">
+<section id="menu" class="menu" aria-label="Start">
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M2 42 L20 12 L28 24 L33 17 L46 42 Z" fill="#10202f"/><path d="M20 12 L25 20 L22 19 L18 22 L16 18 Z" fill="#fff"/><path d="M2 42 L46 42 L46 46 L2 46 Z" fill="#e3262f"/></svg>
       <h1>Daily Descent</h1>
     </div>
-    <span class="chip" title="Coins for skins"><i class="coin"></i><span id="coinTotal">0</span></span>
+    <span class="chip" title="Coins for the shop"><i class="coin"></i><span id="coinTotal">0</span></span>
   </header>
-  <div class="lb">
-    <div class="tabs" role="tablist">
-      <button id="tabDaily" role="tab" aria-selected="true">Today</button>
-      <button id="tabEndless" role="tab" aria-selected="false">Endless · Week</button>
-    </div>
-    <ol id="lbList"><li class="empty">Loading leaderboard …</li></ol>
+  <nav class="mtabs" role="tablist" aria-label="Menu">
+    <button role="tab" data-tab="play" aria-selected="true">Play</button>
+    <button role="tab" data-tab="shop" aria-selected="false">Shop</button>
+    <button role="tab" data-tab="board" aria-selected="false">Ranking</button>
+    <button role="tab" data-tab="profile" aria-selected="false">Profile</button>
+  </nav>
+  <div class="mpage" data-page="play">
+    <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Mountain #1</span><b>Daily Run</b><span id="dailyBest">About 40 seconds to the finish. One mountain for everyone.</span></button>
+    <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">New map every run</span></button>
+    <p class="controls" id="controls">← → steer (direction holds) · Space = hop · after a jump: ← → spin, ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
   </div>
-  <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Mountain #1</span><b>Daily Run</b><span id="dailyBest">90 seconds to the finish. One mountain for everyone.</span></button>
-  <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">New map every run</span></button>
-  <div class="foot"><span><span id="who"></span> <button class="link" id="changeName" hidden>Change name</button></span><span id="backendNote"></span></div>
-  <p class="controls" id="controls">← → steer (direction holds) · Space = hop · after a jump: ← → spin, ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
+  <div class="mpage" data-page="shop" hidden>
+    <div class="slots" id="shopSlots" role="group" aria-label="Category"></div>
+    <div class="grid" id="shopGrid"></div>
+    <div class="shopbar"><div><b id="shopName">Pick an item</b><span id="shopMsg">Tap an item to try it on.</span></div><button class="btn primary" id="shopAction" disabled>Equip</button></div>
+  </div>
+  <div class="mpage" data-page="board" hidden>
+    <div class="lb">
+      <div class="tabs" role="tablist">
+        <button id="tabDaily" role="tab" aria-selected="true">Today</button>
+        <button id="tabEndless" role="tab" aria-selected="false">Endless · Week</button>
+      </div>
+      <ol id="lbList"><li class="empty">Loading leaderboard …</li></ol>
+    </div>
+  </div>
+  <div class="mpage" data-page="profile" hidden>
+    <div class="who"><b id="who">Not signed in yet</b> <button class="link" id="changeName" hidden>Change name</button></div>
+    <dl class="stats">
+      <dt>Coins</dt><dd id="statCoins">0</dd>
+      <dt>Items bought</dt><dd id="statItems">0</dd>
+      <dt>Best today</dt><dd id="statDaily">–</dd>
+      <dt>Best this week</dt><dd id="statEndless">–</dd>
+    </dl>
+    <p class="note" id="backendNote"></p>
+  </div>
 </section>
 
 <section id="namePanel" class="panel" hidden aria-label="Name">

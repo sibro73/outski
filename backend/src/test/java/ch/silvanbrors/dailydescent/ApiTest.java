@@ -3,6 +3,7 @@ package ch.silvanbrors.dailydescent;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -122,6 +123,35 @@ class ApiTest {
     }
 
     @Test
+    void shopBuyAndEquip() throws Exception {
+        String token = createPlayer("Shopper");
+        mvc.perform(get("/api/players/me").header("X-Player-Token", token))
+                .andExpect(jsonPath("$.owned.length()").value(0))
+                .andExpect(jsonPath("$.loadout.jacket").value("jacket-red"));
+        // no coins yet
+        buy(token, "jacket-green").andExpect(status().isConflict());
+        // earn 200 coins with a daily run
+        String runId = startRun(token, "daily", clock.today().toString());
+        secondsLater(95);
+        submit(token, "daily", runId, 91_234, 2200, 200, 92_000).andExpect(status().isOk());
+        buy(token, "jacket-green").andExpect(status().isOk())
+                .andExpect(jsonPath("$.coins").value(140))
+                .andExpect(jsonPath("$.owned[0]").value("jacket-green"));
+        buy(token, "jacket-green").andExpect(status().isConflict());       // already owned
+        buy(token, "jacket-red").andExpect(status().isConflict());         // free items cannot be bought
+        buy(token, "trail-rainbow").andExpect(status().isConflict());      // 1500 coins, not enough
+        buy(token, "no-such-item").andExpect(status().isBadRequest());
+        equip(token, "{\"jacket\":\"jacket-green\",\"skis\":\"skis-white\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.loadout.jacket").value("jacket-green"))
+                .andExpect(jsonPath("$.loadout.helmet").value("helmet-navy"));
+        equip(token, "{\"helmet\":\"helmet-gold\"}").andExpect(status().isForbidden());   // not owned
+        equip(token, "{\"helmet\":\"jacket-blue\"}").andExpect(status().isBadRequest());  // wrong slot
+        mvc.perform(get("/api/players/me").header("X-Player-Token", token))
+                .andExpect(jsonPath("$.coins").value(140))
+                .andExpect(jsonPath("$.loadout.jacket").value("jacket-green"));
+    }
+
+    @Test
     void missingTokenIsUnauthorized() throws Exception {
         mvc.perform(get("/api/players/me")).andExpect(status().isUnauthorized());
     }
@@ -150,6 +180,15 @@ class ApiTest {
         return mvc.perform(post("/api/runs/" + mode).header("X-Player-Token", token).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"runId\":\"" + runId + "\",\"value\":" + value + ",\"distance\":" + distance
                         + ",\"coins\":" + coins + ",\"durationMs\":" + durationMs + "}"));
+    }
+
+    private ResultActions buy(String token, String itemId) throws Exception {
+        return mvc.perform(post("/api/players/me/items").header("X-Player-Token", token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"itemId\":\"" + itemId + "\"}"));
+    }
+
+    private ResultActions equip(String token, String loadout) throws Exception {
+        return mvc.perform(put("/api/players/me/loadout").header("X-Player-Token", token).contentType(MediaType.APPLICATION_JSON).content(loadout));
     }
 
     private void secondsLater(long seconds) {

@@ -4,6 +4,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import ch.silvanbrors.dailydescent.shop.ShopService;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,9 +25,11 @@ public class PlayerController {
     public static final String TOKEN_HEADER = "X-Player-Token";
 
     private final PlayerService service;
+    private final ShopService shop;
 
-    public PlayerController(PlayerService service) {
+    public PlayerController(PlayerService service, ShopService shop) {
         this.service = service;
+        this.shop = shop;
     }
 
     @PostMapping
@@ -36,13 +41,13 @@ public class PlayerController {
 
     @GetMapping("/me")
     public PlayerResponse me(@RequestHeader(value = TOKEN_HEADER, required = false) String token) {
-        return PlayerResponse.of(service.authenticate(token));
+        return response(service.authenticate(token));
     }
 
     @PutMapping("/me")
     public PlayerResponse rename(@RequestHeader(value = TOKEN_HEADER, required = false) String token,
                                  @Valid @RequestBody NameRequest request) {
-        return PlayerResponse.of(service.rename(token, request.name()));
+        return response(service.rename(token, request.name()));
     }
 
     public record NameRequest(
@@ -52,9 +57,11 @@ public class PlayerController {
     public record CreatedResponse(UUID playerId, String token) {
     }
 
-    public record PlayerResponse(UUID playerId, String name, long coins) {
-        static PlayerResponse of(Player p) {
-            return new PlayerResponse(p.getId(), p.getName(), p.getCoins());
-        }
+    /** Profile incl. bought shop items and what the player wears (one item id per slot). */
+    public record PlayerResponse(UUID playerId, String name, long coins, List<String> owned, Map<String, String> loadout) {
+    }
+
+    public PlayerResponse response(Player p) {
+        return new PlayerResponse(p.getId(), p.getName(), p.getCoins(), shop.owned(p), shop.loadout(p));
     }
 }

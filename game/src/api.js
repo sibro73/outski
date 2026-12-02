@@ -4,12 +4,14 @@
 //   local – localStorage only (fallback when no backend answers, own results only)
 //
 // Common interface:
-//   kind, outdated, profile() -> {name, coins}, setName(name),
+//   kind, outdated, profile() -> {name, coins, owned: [itemId], loadout: {slot: itemId}}, setName(name),
+//   buy(itemId) -> profile, equip({slot: itemId}) -> profile   (shop items from shop.json)
 //   startRun(mode, key, name) -> runId | null,
 //   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly}),
 //   list(mode, key) -> [{name, value, me}]   (sorted best first)
 // Errors from the server carry .status and the server's message.
 import RULES from '../../rules.json';
+import SHOP from '../../shop.json';
 
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -17,11 +19,25 @@ const LS = {
 };
 const better = (mode, a, b) => (mode === 'daily' ? a < b : a > b);
 
+const shopItem = id => SHOP.items.find(i => i.id === id);
+const readJson = (k, fallback) => { try { return JSON.parse(LS.get(k)) || fallback; } catch (e) { return fallback; } };
+
 function localApi() {
+  // offline: coins and shop items only live in this browser
+  const profile = () => ({ name: LS.get('dd2:name') || '', coins: Number(LS.get('dd2:coins') || 0),
+    owned: readJson('dd2:owned', []), loadout: { ...SHOP.defaults, ...readJson('dd2:loadout', {}) } });
   return {
     kind: 'local',
     outdated: false,
-    async profile() { return { name: LS.get('dd2:name') || '', coins: Number(LS.get('dd2:coins') || 0) }; },
+    async profile() { return profile(); },
+    async buy(id) {
+      const p = profile(), item = shopItem(id);
+      if (!item || item.price === 0 || p.owned.includes(id)) throw Object.assign(new Error('You already own this'), { status: 409 });
+      if (p.coins < item.price) throw Object.assign(new Error('Not enough coins'), { status: 409 });
+      LS.set('dd2:coins', String(p.coins - item.price)); LS.set('dd2:owned', JSON.stringify([...p.owned, id]));
+      return profile();
+    },
+    async equip(lo) { LS.set('dd2:loadout', JSON.stringify({ ...profile().loadout, ...lo })); return profile(); },
     async setName(n) { LS.set('dd2:name', n); },
     async startRun() { return null; },
     async finishRun(r) {
@@ -54,14 +70,16 @@ function restApi(base, outdated) {
     const j = await call('POST', '/api/players', { name });
     LS.set('dd2:token', j.token); LS.set('dd2:pid', j.playerId);
   }
+  const toProfile = j => ({ name: j.name, coins: j.coins, owned: j.owned || [], loadout: { ...SHOP.defaults, ...(j.loadout || {}) } });
   const api = {
     kind: 'rest',
     outdated,
     async profile() {
-      if (!LS.get('dd2:token')) return { name: LS.get('dd2:name') || '', coins: 0 };
-      const j = await call('GET', '/api/players/me');
-      return { name: j.name, coins: j.coins };
+      if (!LS.get('dd2:token')) return { name: LS.get('dd2:name') || '', coins: 0, owned: [], loadout: { ...SHOP.defaults } };
+      return toProfile(await call('GET', '/api/players/me'));
     },
+    async buy(id) { return toProfile(await call('POST', '/api/players/me/items', { itemId: id })); },
+    async equip(lo) { return toProfile(await call('PUT', '/api/players/me/loadout', lo)); },
     async setName(n) {
       if (!LS.get('dd2:token')) await ensurePlayer(n); else await call('PUT', '/api/players/me', { name: n });
       LS.set('dd2:name', n);

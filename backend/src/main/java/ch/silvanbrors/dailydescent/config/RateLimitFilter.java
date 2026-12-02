@@ -29,6 +29,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Limit SIGNUP = new Limit("signup", 10, TimeUnit.HOURS.toMillis(1));
     private static final Limit RENAME = new Limit("rename", 20, TimeUnit.HOURS.toMillis(1));
     private static final Limit RUNS = new Limit("runs", 300, TimeUnit.MINUTES.toMillis(10));
+    private static final Limit SHOP = new Limit("shop", 120, TimeUnit.MINUTES.toMillis(10));
     private static final Limit READ = new Limit("read", 120, TimeUnit.MINUTES.toMillis(1));
     private static final long LONGEST_WINDOW_MS = TimeUnit.HOURS.toMillis(1);
 
@@ -62,6 +63,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static Limit limitFor(String method, String uri) {
         if (method.equals("POST") && uri.equals("/api/players")) return SIGNUP;
         if (method.equals("PUT") && uri.equals("/api/players/me")) return RENAME;
+        if ((method.equals("POST") && uri.equals("/api/players/me/items")) || (method.equals("PUT") && uri.equals("/api/players/me/loadout"))) return SHOP;
         if (method.equals("POST") && uri.startsWith("/api/runs/")) return RUNS;
         if (method.equals("GET")) return READ;
         return null;

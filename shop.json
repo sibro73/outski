@@ -1,0 +1,42 @@
+{
+  "_comment": "Shop catalog, shared by the game (game/src) and the server (ShopCatalog.java). Prices in coins; price 0 = everybody owns it. Never reuse or rename an id that has been sold: players own items by id.",
+  "slots": ["jacket", "pants", "helmet", "skis", "trail"],
+  "defaults": { "jacket": "jacket-red", "pants": "pants-navy", "helmet": "helmet-navy", "skis": "skis-white", "trail": "trail-snow" },
+  "items": [
+    { "id": "jacket-red", "slot": "jacket", "name": "Race Red", "price": 0, "color": "#e3262f" },
+    { "id": "jacket-blue", "slot": "jacket", "name": "Glacier Blue", "price": 0, "color": "#1f5fd0" },
+    { "id": "jacket-green", "slot": "jacket", "name": "Pine Green", "price": 60, "color": "#2f9e44" },
+    { "id": "jacket-yellow", "slot": "jacket", "name": "Sun Yellow", "price": 80, "color": "#f2c21b" },
+    { "id": "jacket-white", "slot": "jacket", "name": "Powder White", "price": 100, "color": "#eef1f5" },
+    { "id": "jacket-black", "slot": "jacket", "name": "Midnight", "price": 100, "color": "#23272d" },
+    { "id": "jacket-orange", "slot": "jacket", "name": "Safety Orange", "price": 120, "color": "#ff7a1a" },
+    { "id": "jacket-pink", "slot": "jacket", "name": "Neon Pink", "price": 150, "color": "#ff3fa4" },
+
+    { "id": "pants-navy", "slot": "pants", "name": "Navy", "price": 0, "color": "#1d2a3a" },
+    { "id": "pants-black", "slot": "pants", "name": "Black", "price": 0, "color": "#16181b" },
+    { "id": "pants-grey", "slot": "pants", "name": "Slate Grey", "price": 50, "color": "#6b7480" },
+    { "id": "pants-white", "slot": "pants", "name": "White", "price": 60, "color": "#e9edf2" },
+    { "id": "pants-red", "slot": "pants", "name": "Red", "price": 80, "color": "#b8202a" },
+    { "id": "pants-purple", "slot": "pants", "name": "Purple", "price": 120, "color": "#6c3fb0" },
+
+    { "id": "helmet-navy", "slot": "helmet", "name": "Navy Helmet", "price": 0, "style": "helmet", "color": "#10202f" },
+    { "id": "helmet-white", "slot": "helmet", "name": "White Helmet", "price": 50, "style": "helmet", "color": "#f2f4f7" },
+    { "id": "helmet-red", "slot": "helmet", "name": "Red Helmet", "price": 80, "style": "helmet", "color": "#e3262f" },
+    { "id": "cap-yellow", "slot": "helmet", "name": "Yellow Cap", "price": 200, "style": "cap", "color": "#f2c21b" },
+    { "id": "beanie-red", "slot": "helmet", "name": "Red Bobble Hat", "price": 250, "style": "beanie", "color": "#d8262f", "accent": "#ffffff" },
+    { "id": "beanie-blue", "slot": "helmet", "name": "Blue Bobble Hat", "price": 250, "style": "beanie", "color": "#1f5fd0", "accent": "#ffffff" },
+    { "id": "helmet-gold", "slot": "helmet", "name": "Gold Helmet", "price": 500, "style": "helmet", "color": "#e8b923", "metal": true },
+
+    { "id": "skis-white", "slot": "skis", "name": "Classic White", "price": 0, "color": "#f4f4f4" },
+    { "id": "skis-red", "slot": "skis", "name": "Race Red", "price": 200, "color": "#e3262f", "accent": "#ffffff" },
+    { "id": "skis-black-orange", "slot": "skis", "name": "Black / Orange", "price": 300, "color": "#1a1a1a", "accent": "#ff7a1a" },
+    { "id": "skis-blue-white", "slot": "skis", "name": "Ice Stripes", "price": 300, "color": "#1f5fd0", "accent": "#e8f4ff" },
+    { "id": "skis-gold", "slot": "skis", "name": "Gold", "price": 500, "color": "#e8b923", "accent": "#1a1a1a", "metal": true },
+
+    { "id": "trail-snow", "slot": "trail", "name": "Snow", "price": 0, "color": "#ffffff" },
+    { "id": "trail-ice", "slot": "trail", "name": "Ice Blue", "price": 800, "color": "#8fd3ff" },
+    { "id": "trail-fire", "slot": "trail", "name": "Fire", "price": 1000, "color": "#ff7a1a", "accent": "#ffd23f" },
+    { "id": "trail-gold", "slot": "trail", "name": "Gold Sparkle", "price": 1200, "color": "#ffd23f", "sparkle": true },
+    { "id": "trail-rainbow", "slot": "trail", "name": "Rainbow", "price": 1500, "color": "#ff3fa4", "rainbow": true }
+  ]
+}

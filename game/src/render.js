@@ -122,7 +122,10 @@ scene.add(peaks);
 const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
 const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6);
 // pole colour per kicker size (small / medium / big); the kicker data itself is in world.js RAMPS
-const RAMP_MATS = [STD(0x3bb273), STD(0xff7a1a), STD(0xe3262f)];
+// jump colours by size (small green, medium orange, big red); they glow a little so jumps stand out on the snow
+const RAMP_MATS = [0x3bb273, 0xff7a1a, 0xe3262f].map(c => STD(c, { emissive: c, emissiveIntensity: 0.35 }));
+const flagGeo = new THREE.BoxGeometry(0.03, 0.42, 0.62).translate(0, -0.21, -0.31); // hangs from the pole top, pointing uphill
+const lipStripeGeo = new THREE.BoxGeometry(3.24, 0.05, 0.4).rotateX(-Math.atan(1 / 4.5)).translate(0, 0.99, -2.05); // on top of the ramp at the lip
 const finishPostGeo = new THREE.CylinderGeometry(0.25, 0.25, 6.5, 10), finishBannerGeo = new THREE.BoxGeometry(19.5, 1.5, 0.2);
 const matBanner = new THREE.MeshStandardMaterial({ map: bannerTex }), finishBannerMats = [matRed, matRed, matRed, matRed, matBanner, matBanner];
 checkerTex.wrapS = THREE.RepeatWrapping;
@@ -148,4 +151,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };

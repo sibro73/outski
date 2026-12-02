@@ -1,0 +1,64 @@
+package ch.silvanbrors.dailydescent.shop;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.stereotype.Component;
+
+/** The shop catalog from shop.json in the repository root, which the game reads too. */
+@Component
+public class ShopCatalog {
+
+    public record Item(String id, String slot, long price) {
+        public boolean free() {
+            return price == 0;
+        }
+    }
+
+    private final Map<String, Item> items = new LinkedHashMap<>();
+    private final List<String> slots = new ArrayList<>();
+    private final Map<String, String> defaults = new LinkedHashMap<>();
+
+    public ShopCatalog() {
+        JsonNode root = load();
+        root.get("slots").forEach(s -> slots.add(s.asText()));
+        root.get("defaults").fields().forEachRemaining(e -> defaults.put(e.getKey(), e.getValue().asText()));
+        for (JsonNode n : root.get("items")) {
+            Item item = new Item(n.get("id").asText(), n.get("slot").asText(), n.get("price").asLong());
+            if (!slots.contains(item.slot())) throw new IllegalStateException("shop.json: unknown slot " + item.slot());
+            if (items.put(item.id(), item) != null) throw new IllegalStateException("shop.json: duplicate id " + item.id());
+        }
+        defaults.forEach((slot, id) -> {
+            Item item = items.get(id);
+            if (item == null || !item.free() || !item.slot().equals(slot)) throw new IllegalStateException("shop.json: default " + id + " must be a free " + slot);
+        });
+    }
+
+    public Optional<Item> item(String id) {
+        return Optional.ofNullable(items.get(id));
+    }
+
+    public List<String> slots() {
+        return slots;
+    }
+
+    public Map<String, String> defaults() {
+        return defaults;
+    }
+
+    private static JsonNode load() {
+        try (InputStream in = ShopCatalog.class.getResourceAsStream("/shop.json")) {
+            if (in == null) throw new IllegalStateException("shop.json missing from the classpath");
+            return new ObjectMapper().readTree(in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

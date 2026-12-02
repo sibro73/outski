@@ -29,8 +29,8 @@
   <build>
     <resources>
       <resource><directory>src/main/resources</directory></resource>
-      <!-- game constants shared with the client -->
-      <resource><directory>..</directory><includes><include>rules.json</include></includes></resource>
+      <!-- game constants and shop catalog shared with the client -->
+      <resource><directory>..</directory><includes><include>rules.json</include><include>shop.json</include></includes></resource>
     </resources>
     <plugins>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
