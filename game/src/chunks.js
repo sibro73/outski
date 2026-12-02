@@ -211,7 +211,7 @@ function buildChunk(i) {
   // Obstacle density is the same along the whole run (only the first ~120 m stay open); jump sizes come from rampsOf.
   const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L;
   const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], wallRocks = [], roads = [], gates = [], chairs = [], inns = [];
-  const P = { log: [], stump: [], fence: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], warnsign: [], portal: [], pistepole: [], barrier: [], station: [], plinth: [], net: [], cannon: [], sign: [], snowman: [] };
+  const P = { log: [], stump: [], fence: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], icespike: [], warnsign: [], portal: [], pistepole: [], barrier: [], station: [], plinth: [], net: [], cannon: [], sign: [], snowman: [] };
   const g = new THREE.Group(), disposables = [];
   const rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
   // rectangles already taken, used for spacing
@@ -239,6 +239,23 @@ function buildChunk(i) {
     const x = rx(4), d = rd(), rad = 1 + r() * 1.2, hgt = 2.5 + r() * 3.5, ry = r() * 6;
     if (biome(x, d) !== GLACIER || r() > 0.55 || inLane(x, d, rad + 0.6) || !free(x, d, rad, rad, 1) || nearRampTall(x, d, rad)) continue;
     P.serac.push({ x, d, y: height(x, d) - 0.4, ry, sx: rad, sy: hgt / 1.6, sz: rad * 0.8 }); obs.push({ kind: 'serac', x, d, rad: rad * 0.85, h: 99 }); block(x, d, rad, rad);
+  }
+  // ice spikes: big shard clusters (solid) and knee-high spike fields (hop over them) on glaciers ...
+  const addSpike = (x, d, big) => {
+    const rad = big ? 1 + r() * 0.6 : 0.6 + r() * 0.3, hgt = big ? 1.4 + r() * 1.1 : 0.35 + r() * 0.15;
+    if (inLane(x, d, rad + 0.6) || inAnyCrev(x, d, rad + 1.5) || nearRampTall(x, d, rad) || onRoad(x, d, rad) || !free(x, d, rad, rad, 0.6) || !inChunk(d, rad)) return;
+    P.icespike.push({ x, d, y: height(x, d) - 0.1, ry: r() * 6.28, sx: rad, sy: hgt, sz: rad });
+    obs.push({ kind: 'icespike', x, d, rad: rad * 0.8, h: big ? 99 : hgt * 1.6 }); block(x, d, rad, rad);
+  };
+  for (let k = 0; k < 9; k++) {
+    const x = rx(3), d = rd(), big = r() < 0.45;
+    if (d > 150 && !nearFinish(d) && biome(x, d) === GLACIER && r() < 0.75) addSpike(x, d, big);
+  }
+  // ... and small ones around the rims of frozen lakes
+  const lake = cell(i).lake;
+  if (lake) for (let k = 0; k < 7; k++) {
+    const a = r() * Math.PI * 2, f = 1.15 + r() * 0.25, x = lake.x + Math.cos(a) * lake.rx * f, d = lake.d + Math.sin(a) * lake.rd * f;
+    if (Math.abs(x) < PLAY - 2 && lakeMask(lake, x, d) === 0) addSpike(x, d, r() < 0.25);
   }
   // coins: at most one line per chunk, kept fully inside it, so two lines never lie on top of each other
   if (r() < 0.55) {

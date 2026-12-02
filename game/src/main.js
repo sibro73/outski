@@ -401,7 +401,7 @@ function wipeout(reason) {
 // After a fatal hit the skier is thrown up and forward, tumbles in slow motion and lands in the snow (or drops into
 // the crevasse). The run is already over at that point; this is only the show. The result appears when it is done.
 let fall = null;
-const SLOWMO = 0.28; // time scale while flying
+const SLOWMO = 0.5; // time scale while flying (the whole fall takes about 2.5-3 s)
 const nearestTurn = (cur, target) => target + Math.PI * 2 * Math.round((cur - target) / (Math.PI * 2));
 function startFall(reason, v0) {
   // thrown up and sideways towards the middle of the slope, only a little forward (not into what you just hit)
@@ -412,7 +412,7 @@ function startFall(reason, v0) {
 }
 function updateFall(dt) {
   const f = fall;
-  f.ts = f.landed ? Math.min(1, SLOWMO + f.after * 1.5) : SLOWMO; // slow while flying, back to normal after the landing
+  f.ts = f.landed ? Math.min(1, SLOWMO + f.after * 3) : SLOWMO; // slow while flying, back to normal after the landing
   const h = dt * f.ts;
   f.vy -= 13.7 * h; f.x = clamp(f.x + f.vx * h, -PLAY, PLAY); f.d += f.vd * h; f.y += f.vy * h;
   if (!f.landed) { f.rx += f.wx * h; f.rz += f.wz * h; }
@@ -431,10 +431,10 @@ function updateFall(dt) {
     f.vx *= Math.exp(-h * 2.5); f.vd *= Math.exp(-h * 2.5);
     f.rx = lerp(f.rx, nearestTurn(f.rx, -Math.PI / 2), k); f.rz = lerp(f.rz, nearestTurn(f.rz, 0), k);
     if (Math.hypot(f.vx, f.vd) > 1 && Math.random() < 0.5) emit(f.x, height(f.x, f.d) + 0.2, -f.d, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2);
-    if (f.after > 1.1) f.done = true;
+    if (f.after > 0.55) f.done = true;
   }
   st.x = f.x; st.d = f.d; // avalanche, chunks and camera follow the body
-  const lie = f.landed ? Math.min(1, f.after * 2) : 0, pivot = lerp(0.9, 0.3, lie); // turn around the body centre, lie low at the end
+  const lie = f.landed ? Math.min(1, f.after * 4) : 0, pivot = lerp(0.9, 0.3, lie); // turn around the body centre, lie low at the end
   skier.position.set(f.x, height(f.x, f.d) + f.y + pivot, -f.d);
   skier.rotation.set(f.rx, f.yaw, f.rz, 'YXZ');
   body.rotation.set(0, 0, 0); body.position.y = -pivot; body.scale.y = 1;

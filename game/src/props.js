@@ -86,6 +86,10 @@ PROPS.net = [{ geo: merge([cyl(0.05, 0.05, 1.7, -3, 0.85, 0, 6), cyl(0.05, 0.05,
 PROPS.cannon = [{ geo: merge([cyl(0.08, 0.1, 4.4, 0, 2.2, 0, 6), box(0.8, 0.3, 0.8, 0, 0.15, 0)]), mat: matSteel },
   { geo: new THREE.CylinderGeometry(0.42, 0.32, 1.4, 10).rotateX(Math.PI / 2 - 0.35).translate(0, 4.5, -0.35), mat: matCannon }];
 PROPS.sign = [{ geo: cyl(0.06, 0.06, 2.2, 0, 1.1, 0, 6), mat: matDarkSteel }, { geo: box(0.7, 0.7, 0.05, 0, 2.0, 0), mat: matSign }];
+// ice spikes on glaciers and around frozen lakes: a cluster of sharp, tilted ice shards, unit size (scaled per instance)
+const matSpike = new THREE.MeshStandardMaterial({ color: 0xa8dcf5, emissive: 0x1d5a80, emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.92 });
+PROPS.icespike = [{ geo: merge([[0, 0, 1.0, 0.26, 0], [0.42, 0.18, 0.62, 0.18, 0.35], [-0.38, 0.25, 0.7, 0.2, -0.3], [0.12, -0.45, 0.55, 0.16, 0.25], [-0.2, -0.35, 0.45, 0.14, -0.4], [0.5, -0.25, 0.38, 0.12, 0.5]]
+  .map(([x, z, h, r, tilt]) => new THREE.ConeGeometry(r, h * 2, 5).translate(0, h, 0).rotateZ(-tilt * Math.sign(x || 1) * 0.6).rotateX(tilt * 0.4).translate(x, 0, z))), mat: matSpike }];
 // snowman (smashable)
 const matCarrot = M(0xff7a1a), matCoal = M(0x151515);
 PROPS.snowman = [{ geo: merge([new THREE.SphereGeometry(0.62, 12, 9).translate(0, 0.55, 0), new THREE.SphereGeometry(0.45, 12, 9).translate(0, 1.38, 0), new THREE.SphereGeometry(0.32, 12, 9).translate(0, 1.98, 0)]), mat: matSnowy },

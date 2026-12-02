@@ -134,7 +134,7 @@ await test('a fatal crash plays the slow-motion fall, then shows the result', as
 await test('after a bounce the next hit ends the run, the warning wears off after 5 s', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   const r = await ev(() => {
-    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
     const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
     const hit = t => { T.place({ x: t.x, d: t.d - 3, v: 12, warn: __dd.st.warn }); T.ride(30); };
     hit(lone[0]); const first = { phase: __dd.phase, warn: __dd.st.warn };
@@ -145,7 +145,7 @@ await test('after a bounce the next hit ends the run, the warning wears off afte
   assert(r.second === 'over', 'second hit during the warning did not end the run');
   await ev(() => T.start('daily', 'test-alpha'));
   const later = await ev(() => {
-    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
     const lone = trees.filter(o => o.d > 300 && o.d < 800 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
     T.place({ x: lone[0].x, d: lone[0].d - 3, v: 12 }); T.ride(30);
     __dd.god(); T.place({ x: 0, d: 200, v: 10, warn: __dd.st.warn }); __dd.drive(60 * 5.5, () => ({ steer: 0, tuck: false, jump: false })); __dd.ungod();
@@ -158,7 +158,7 @@ await test('after a bounce the next hit ends the run, the warning wears off afte
 await test('trees: a hop clears them, riding into them hits', async () => {
   await ev(() => T.start('daily', 'test-bravo'));
   const r = await ev(() => {
-    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30));
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
     const t = trees.find(o => o.d > 400 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 4));
     const run = hop => { T.place({ x: t.x, d: t.d - 3.2, v: 12 }); let hit = false; __dd.drive(40, st => ({ steer: 0, tuck: false, jump: hop && st.d < t.d - 3 })); hit = __dd.st.v < 11 || __dd.st.stun > 0; return hit; };
     return { hopHit: run(true), rideHit: run(false) };
@@ -285,6 +285,19 @@ await test('spinning on a jump barely changes your direction', async () => {
   assert(r.spin > 3, `no spin happened ${JSON.stringify(r)}`);
   assert(r.turn < 0.2, `direction changed by ${(r.turn * 57.3).toFixed(0)} degrees while spinning`);
   return `${(r.spin / Math.PI * 180).toFixed(0)}° spin, direction changed by ${(r.turn * 57.3).toFixed(0)}°`;
+});
+
+await test('ice spikes on glaciers: small ones can be hopped, big ones hit', async () => {
+  const f = await findOn(c => c.obs.filter(o => o.kind === 'icespike' && Math.abs(o.x) < 25), 3000);
+  assert(f, 'no ice spikes on any test map');
+  const small = f.found.find(o => o.h < 5), big = f.found.find(o => o.h >= 99);
+  const run = (o, hop) => ev(([seed, o, hop]) => T.start('endless', seed).then(() => {
+    T.place({ x: o.x, d: o.d - 3.2, v: 12 }); let hit = false;
+    __dd.drive(40, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: hop && st.d < o.d - 3, flip: 0 }; }); return hit;
+  }), [f.seed, o, hop]);
+  if (small) assert(!(await run(small, true)), 'hopping over a small ice spike field still hit it');
+  if (big) assert(await run(big, false), 'riding into a big ice spike cluster did not hit it');
+  return `${f.found.length} spike clusters on the map (${f.found.filter(o => o.h >= 99).length} big)`;
 });
 
 await test('hop has a cooldown', async () => {
