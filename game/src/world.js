@@ -235,15 +235,15 @@ function rampsOf(i) {
   const clearOfCrevs = o => !crevs.some(c => rampZone(o, c.x, c.d, c.len / 2 + 2));
   // at most one jump per chunk, kept 12 m from the chunk edges, so two jumps are always at least 24 m apart
   const jumpD = () => d0 + 12 + r() * (L - 24);
-  for (let k = 0; k < 3 && !list.length; k++) { // kickers, most on open snow fields; the safe lanes never force a jump
+  for (let k = 0; k < 6 && !list.length; k++) { // kickers, most on open snow fields; the safe lanes never force a jump
     const x = rx(10), d = jumpD(), b = biome(x, d), u = r();
     const size = u < 0.5 - 0.2 * Math.min(1, diff) ? 0 : u < 0.85 - 0.15 * Math.min(1, diff) ? 1 : 2; // big kickers get more common further down
     const R = RAMPS[size], ramp = [-R.len / 2, 0, R.len / 2].some(o => inLane(x, d + o, R.w + 1)) || onRoad(x, d, R.len / 2 + 4);
-    if (d < 60 || nearFinish(d) || r() > [0.6, 0.95, 0.65, 0.2][b] || ramp || reservedAt(x, d, R.len / 2 + 2)) continue;
+    if (d < 60 || nearFinish(d) || r() > [0.85, 1, 0.85, 0.4][b] || ramp || reservedAt(x, d, R.len / 2 + 2)) continue;
     const rp = { x, d, size, ...RAMPS[size] };
     if (clearOfCrevs(rp)) list.push(rp);
   }
-  if (r() < 0.5 && !list.length) { // natural wind lips on snow fields
+  if (r() < 0.85 && !list.length) { // natural wind lips on snow fields
     const x = rx(8), d = jumpD(), rp = { x, d, size: 3, ...RAMPS[3] };
     if (d > 80 && !nearFinish(d) && biome(x, d) === PLAINS && ![-6, 0, 6].some(o => inLane(x, d + o, RAMPS[3].w + 1)) && !reservedAt(x, d, 8) && clearOfCrevs(rp)) list.push(rp);
   }

@@ -54,13 +54,14 @@ const houseParts = ({ balcony, barn }) => {
     box(2 * hw - 0.4, 0.09, 0.08, 0, 0.45, front - 1.02), box(2 * hw - 0.4, 0.09, 0.08, 0, -0.1, front - 1.02),          // balcony rails
     ...[...Array(11)].map((_, k) => box(0.07, 0.55, 0.06, -hw + 0.3 + k * (2 * hw - 0.6) / 10, 0.17, front - 1.02)));     // balusters
   const STDP = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
-  const walls = barn ? [0x5a3d26, 0x4a3220, 0x6b4a2e, 0x3f2a1c] : [0xa8743f, 0xd8b98a, 0x9c6b45, 0x7a4b2a];
+  // strong, warm colours so houses stand out from the snow: barn red, ochre, dark and warm wood
+  const walls = barn ? [0x8a2e22, 0x5a3d26, 0x7a2a20, 0x4a3220] : [0xa63a2b, 0xc7792f, 0x8a4a26, 0x6e4128];
   const door = barn ? box(2.2, 2.1, 0.08, 0.6, -1.2 + 1.05 - 0.1, front - 0.04) : box(1, 1.7, 0.08, 1.4, -1.2 + 0.85 - 0.1, front - 0.04);
   return [
     { geo: box(2 * hw, wallTop - base, 2 * hd, 0, (wallTop + base) / 2, 0), mat: STDP(0xffffff), colors: walls.map(c => new THREE.Color(c)) }, // wood / ochre plaster / log cabin
     { geo: mergeGeometries([...roof(0.32, 0, 0.2), ...trim, gable]), mat: STDP(0x5a3520, { flatShading: true, side: THREE.DoubleSide }) }, // dark wood gables, roof, trim
-    { geo: mergeGeometries(roof(0.2, 0.35, 0)), mat: STDP(0xf6f9fc, { roughness: 0.95 }) },     // snow on the roof, inset so the dark roof edge shows
-    { geo: mergeGeometries(windows), mat: barn ? STDP(0x1c140f) : STDP(0xffd98a, { emissive: 0x8a5a10, emissiveIntensity: 0.55 }) },
+    { geo: mergeGeometries(roof(0.2, 0.8, 0)), mat: STDP(0xf6f9fc, { roughness: 0.95 }) },     // snow on the roof, inset so a dark roof rim outlines the house
+    { geo: mergeGeometries(windows), mat: barn ? STDP(0x1c140f) : STDP(0xffd98a, { emissive: 0xc07a10, emissiveIntensity: 1.0 }) },
     shutters.length && { geo: mergeGeometries(shutters), mat: STDP(0xffffff), colors: [0x2f6b3a, 0x9c2a2a, 0x2c4f7a, 0x2f6b3a].map(c => new THREE.Color(c)) },
     { geo: mergeGeometries(barn ? [door] : [door, box(0.55, 1.2, 0.55, 2.1, ridge - 0.15, 1.2)]), mat: STDP(0x3a2a22) }, // door, chimney
   ].filter(Boolean);

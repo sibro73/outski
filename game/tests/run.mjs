@@ -501,6 +501,24 @@ await test('riding backwards: Space + Down turns you round, the camera follows, 
   assert(!r.fwd.sw && Math.abs(r.fwd.swY) < 0.01, `Space should turn you forward again ${JSON.stringify(r)}`);
 });
 
+await test('landing on a big rock catapults you up, and you can do a trick there', async () => {
+  await ev(() => T.start('endless', 'test-bravo'));
+  const r = await ev(() => {
+    const rocks = T.scan(1500, c => c.obs.filter(o => o.kind === 'rock' && o.top && o.d > 150));
+    const rk = rocks[0]; if (!rk) return null;
+    __dd.god(); T.place({ x: rk.x, d: rk.d - 1, v: 4 }); Object.assign(__dd.st, { air: true, yOff: rk.top(rk.x, rk.d) + 1, vy: 0, airT: 0.5, rampAir: false });
+    let launched = null;
+    for (let n = 0; n < 120 && !launched; n++) { __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); const s = __dd.st; if (s.air && s.rampAir && s.vy > 5) launched = { vy: +s.vy.toFixed(1) }; }
+    let top = 0; for (let n = 0; n < 120 && __dd.st.air; n++) { __dd.drive(1, () => ({ steer: 1, jump: false, flip: 0 })); top = Math.max(top, __dd.st.yOff); } // spin on the way
+    __dd.ungod();
+    return { n: rocks.length, launched, top: +top.toFixed(1), phase: __dd.phase };
+  });
+  assert(r, 'no big rock on this map');
+  assert(r.launched, `landing on the rock did not catapult ${JSON.stringify(r)}`);
+  assert(r.top > 2.5, `catapult too low ${JSON.stringify(r)}`);
+  return `${r.n} big rocks on 1.5 km, catapult to ${r.top} m`;
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
   await page.reload(); await page.waitForFunction(() => window.__dd && document.getElementById('coinTotal').textContent === '500');

@@ -183,7 +183,11 @@ function terrainGeo(i, step) {
     const hx = (H[at + 1] - H[at - 1]) / (2 * gx), hd = (H[at + W] - H[at - W]) / (2 * gz), len = Math.hypot(hx, 1, hd);
     nrm.setXYZ(v, -hx / len, 1 / len, hd / len);
     const t = 0.955 + 0.045 * Math.sin(x * 0.3 + d * 0.17) * Math.sin(d * 0.05 - x * 0.11);
-    let cr = 0.975, cg = 0.985, cb = 1;
+    // snow is not plain white: a cool light blue-grey with large bluish shadow patches and faint wind streaks along the
+    // fall line, so trees, houses, ramps and the skier stand out
+    const patch = smooth(0.5 + 0.5 * Math.sin(x * 0.07 + world.p[2] * 3) * Math.sin(d * 0.045 + x * 0.02 + world.p[3] * 3)) * 0.65;
+    const streak = 0.5 + 0.5 * Math.sin(x * 0.42 + 2.5 * Math.sin(d * 0.035 + world.p[4] * 3));
+    let cr = lerp(0.93, 0.8, patch) - 0.035 * streak, cg = lerp(0.955, 0.87, patch) - 0.025 * streak, cb = lerp(0.99, 0.97, patch) - 0.005 * streak;
     if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
     const rock = cliffFrom(x, hx, hd);
     if (rock > 0) {
@@ -363,25 +367,25 @@ function buildChunk(i) {
     if (h.d > 140 && biome(h.x, h.d) <= PLAINS && houseOk(h)) addHouse(h);
   }
   // rocks, and logs and stumps in forests (a hop clears logs and stumps)
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 14; k++) { // big snow-capped rocks: land on one from a jump and it catapults you up
     const x = rx(4), d = rd(), b = biome(x, d);
-    const rr = (1 + r() * 1) * AS; // radius 1.25-2.5 m
-    if (d < 120 || nearFinish(d) || r() > [0.14, 0.28, 0.35, 0][b] * 0.66 || inLane(x, d, rr + 1.2) || onRoad(x, d, rr + 1) || inAnyCrev(x, d, rr + 2) || nearRamp(x, d, rr + 1) || reserved(x, d, 1) || !free(x, d, rr, rr)) continue;
+    const rr = (1 + r() * 1) * AS; // radius 1.5-3 m
+    if (d < 120 || nearFinish(d) || r() > [0.3, 0.5, 0.55, 0.08][b] || inLane(x, d, rr + 1.2) || onRoad(x, d, rr + 1) || inAnyCrev(x, d, rr + 2) || nearRamp(x, d, rr + 1) || reserved(x, d, 1) || !free(x, d, rr, rr)) continue;
     rocks.push(withTop({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 }, roundTop(Math.max(0.6, 0.69 * rr)))); block(x, d, rr, rr);
   }
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 5; k++) {
     const x = rx(4), d = rd(), len = (3.5 + r() * 3) * AS, rad = (0.26 + r() * 0.12) * AS, a = (r() - 0.5) * 0.9;
     if (d < 150 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.69 || boxInLane(x, d, len / 2, rad, a, 1.2) || nearRamp(x, d, len / 2) || reserved(x, d, 2) || !free(x, d, len / 2, len / 2, 0.5)) continue;
     const ea = height(x - Math.cos(a) * len / 2, d - Math.sin(a) * len / 2), eb = height(x + Math.cos(a) * len / 2, d + Math.sin(a) * len / 2); // both ends on the snow
     P.log.push({ x, d, y: (ea + eb) / 2 + rad * 0.7, ry: a, rz: Math.atan2(eb - ea, len), sx: len, sy: rad, sz: rad }); obs.push(withTop(boxObs('log', x, d, len / 2, rad + 0.05, a, 0.55), boxTop(Math.max(0.6, 1.74 * rad)))); block(x, d, len / 2, len / 2);
   }
-  for (let k = 0; k < 5; k++) { // stumps
+  for (let k = 0; k < 8; k++) { // stumps
     const x = rx(4), d = rd();
     if (d < 120 || nearFinish(d) || biome(x, d) !== FOREST || r() > 0.6 || inLane(x, d, 1.6) || nearRamp(x, d, 1) || reserved(x, d, 1) || !free(x, d, 0.5, 0.5, 0.5)) continue;
     P.stump.push({ x, d, ry: r() * 6, sx: AS }); obs.push(withTop({ kind: 'stump', x, d, rad: 0.3 * AS, h: 0.45 * AS }, roundTop(0.6 * AS))); block(x, d, 0.5 * AS, 0.5 * AS);
   }
   // small boulder clusters (hop over them); the big snow-capped rocks come from the rock loop above
-  if (r() < 0.4) {
+  if (r() < 0.7) {
     const cx = rx(5), cd = rd();
     if (cd > 120 && !nearFinish(cd) && biome(cx, cd) <= PLAINS) for (let k = 0; k < 4; k++) {
       const x = cx + (r() - 0.5) * 5, d = cd + (r() - 0.5) * 5, rr = (0.45 + r() * 0.3) * AS;
@@ -577,9 +581,9 @@ function updateChunkAnims(time, runT) {
       for (const cr of c.cars) {
         const x = carX(cr, runT);
         const hs = c.carMeshes[cr.type];
-        if (Math.abs(x) > PORTAL_X + 1) { for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], _hidden); continue; } // inside the tunnel
+        if (Math.abs(x) > PORTAL_X + 1 + cr.hw) { for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], _hidden); continue; } // fully inside the tunnel (the dark mouth hides the part already in)
         it.x = x; it.d = cr.d; it.y = height(x, cr.d) + 0.06; it.ry = cr.dir > 0 ? 0 : Math.PI; it.sx = 1;
-        it.rz = Math.atan((height(x + 2, cr.d) - height(x - 2, cr.d)) / 4) * cr.dir; // follows the road's tilt
+        it.rz = Math.abs(x) < PLAY - 2 ? Math.atan((height(x + 2, cr.d) - height(x - 2, cr.d)) / 4) * cr.dir : 0; // follows the road's tilt, level in the road cut
         for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], itemMatrix(it));
         it.rz = 0;
       }

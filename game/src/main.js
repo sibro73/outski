@@ -156,7 +156,9 @@ addEventListener('keydown', e => {
   tutKey(e.code);
   if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) jumpQ = true;
   if (e.code === 'KeyM') toggleMute();
-  if (e.code === 'Enter' && phase === 'over' && !$('over').hidden) $('again').click();
+  // result screen: any key plays again (not M = sound, Tab / Escape / modifiers), once it has been up for a moment
+  const onButton = document.activeElement && document.activeElement.tagName === 'BUTTON' && ['Enter', 'Space', 'NumpadEnter'].includes(e.code); // the button handles that itself
+  if (phase === 'over' && !$('over').hidden && !onButton && overT - overShownT > 0.25 && !['KeyM', 'Tab', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) { e.preventDefault(); $('again').click(); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -179,8 +181,10 @@ function readInput() {
 }
 
 // ---------- game state ----------
+let boostVis = 0, introYaw0 = 0, introFov0 = 50; // boost look 0..1; skier yaw and fov when the intro started
 let phase = 'menu', mode = 'daily', st, introT = 0, introDur = 4.6, introFull = true, introCurve, lookCurve, cracked = false;
 const runsByMode = { daily: 0, endless: 0 };
+let overShownT = 0; // overT when the result appeared (keys right before that do not restart)
 let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false, MOVERS = true; // MOVERS: debug switch for tests about static obstacles
@@ -201,6 +205,7 @@ const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can tr
 const RAMP_LIFT = Math.sqrt(1.3); // ramp jumps fly 30% higher than the base values in world.js RAMPS
 const SWITCH_RATE = Math.PI / 0.35; // rad/s of the half turn into / out of riding backwards
 const TURN_RATE = 1.2;       // rad/s the heading turns while steering (was 1.7, 30% calmer)
+const ROCK_V = 9;           // landing on a big rock from a jump catapults you up this fast (~3 m, time for a trick)
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
@@ -221,6 +226,8 @@ function surfaceAt(near, x, d, maxY) {
   for (const c of near) for (const o of c.obs) if (o.top && Math.abs(o.d - d) < o.rad + 1 && Math.abs(o.x - x) < o.rad + 1) { const t = o.top(x, d); if (t > y && t <= maxY) y = t; }
   return y;
 }
+// a big snow-capped rock right under (x, d)
+const rockAt = (near, x, d) => near.some(c => c.obs.some(o => o.kind === 'rock' && o.top && Math.hypot(o.x - x, o.d - d) < o.rad + 0.35));
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 function award(label, pts, kick, boostT) {
@@ -339,7 +346,11 @@ function step(dt, inp) {
     const above = st.yOff;
     st.yOff += st.vy * dt; st.vy -= 13.7 * dt; st.airT += dt;
     const ground = surfaceAt(near, st.x, st.d, Math.max(above, st.yOff) + (st.vy <= 0 ? AIR_ASSIST : 0));
-    if (st.yOff <= ground) { st.yOff = ground; land(); }
+    if (st.yOff <= ground) {
+      st.yOff = ground; const rock = ground > 0.3 && rockAt(near, st.x, st.d);
+      land();
+      if (rock && phase === 'play' && st.stun <= 0 && !st.finished) { launch(ROCK_V, true); popup('Catapult!', 'Trick time'); sfx('boost'); } // tricks allowed
+    }
   }
 
   // obstacles, close calls, coins (nothing can hit you after the finish line)
@@ -497,7 +508,6 @@ function tpTarget() {
   };
 }
 const V = (x, d, up) => new THREE.Vector3(x, height(x, d) + up, -d);
-const introShots = () => ({ pos: [V(30, 15, 32), V(22, 5, 16), V(-7, -12, 7)], look: [V(0, -110, 8), V(0, -50, 4), V(0, 0, 1)] });
 
 // ---------- popups / banner ----------
 function popup(title, sub, bad = false) {
@@ -654,6 +664,9 @@ function startRun(m, seed) { // seed only used by tests
   tutorialStart();
   fall = null;
   mode = m;
+  // the intro starts from the current view: keep the camera where it is relative to the skier, no cut
+  const sk0 = new THREE.Vector3(st.x, height(st.x, st.d), -st.d), relP = camPos.clone().sub(sk0), relL = camLook.clone().sub(sk0);
+  introYaw0 = skier.rotation.y; introFov0 = camera.fov;
   setupWorld(seed || (mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
   bestSplits = splitTargets(); renderSplits(); $('splitFlash').className = '';
@@ -663,9 +676,10 @@ function startRun(m, seed) { // seed only used by tests
   trail.length = 0; rebuildTrail(); $('pops').textContent = '';
   introFull = runsByMode[mode] === 0; runsByMode[mode]++;
   introDur = introFull ? 4.6 : 1.6; introT = 0; cracked = !introFull; skipIntro = false;
-  const sh = introShots(), tp = tpTarget();
-  const P = introFull ? [...sh.pos, tp.pos] : [sh.pos[2], tp.pos], Lk = introFull ? [...sh.look, tp.look] : [sh.look[2], tp.look];
-  if (!introFull) { P.splice(1, 0, P[0].clone().lerp(P[1], 0.5).add(new THREE.Vector3(0, 2, 0))); Lk.splice(1, 0, Lk[0].clone().lerp(Lk[1], 0.5)); }
+  const tp = tpTarget(), sk = new THREE.Vector3(st.x, height(st.x, st.d), -st.d), P0 = sk.clone().add(relP), L0 = sk.clone().add(relL);
+  // first run: look past the skier up at the avalanche breaking loose, then swing round behind them; later runs: a short swing
+  const P = introFull ? [P0, V(st.x + 3, st.d + 9, 4), V(st.x + 7, st.d + 1, 6), V(st.x - 1, st.d - 7, 4.5), tp.pos] : [P0, V(st.x + 5, st.d + 1, 3.5), tp.pos];
+  const Lk = introFull ? [L0, V(0, -70, 10), V(st.x, st.d - 20, 3), V(st.x, st.d + 5, 1), tp.look] : [L0, V(st.x, st.d, 1), tp.look];
   introCurve = new THREE.CatmullRomCurve3(P, false, 'centripetal'); lookCurve = new THREE.CatmullRomCurve3(Lk, false, 'centripetal');
   if (!introFull) { st.aD = -60; st.growth = 1; }
   $('menu').hidden = true; $('over').hidden = true; $('namePanel').hidden = true; $('hud').hidden = false;
@@ -676,8 +690,9 @@ function startRun(m, seed) { // seed only used by tests
 function updateIntro(dt) {
   introT += dt;
   if (skipIntro) { introT = introDur; skipIntro = false; }
-  const u = introFull ? ease(clamp((introT - 0.7) / 3.7, 0, 1)) : ease(clamp(introT / introDur, 0, 1));
+  const u = introFull ? ease(clamp((introT - 0.3) / 4.1, 0, 1)) : ease(clamp(introT / introDur, 0, 1));
   camera.position.copy(introCurve.getPoint(u)); camLook.copy(lookCurve.getPoint(u)); camera.lookAt(camLook);
+  camera.fov = lerp(introFov0, 62, u); camera.updateProjectionMatrix();
   if (introFull) {
     if (introT >= 0.9 && !cracked) { cracked = true; sfx('crack'); shake = 0.9; }
     st.growth = clamp((introT - 0.9) / 0.8, 0, 1);
@@ -702,7 +717,7 @@ async function endRun(reason) {
   $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed into an obstacle', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
   $('overTitle').className = finished ? 'good' : '';
   $('overCoins').textContent = st.coins;
-  $('again').textContent = 'Again (Enter)';
+  $('again').textContent = 'Again (any key)';
   $('overRank').textContent = '';
   let shareMain;
   if (mode === 'daily') {
@@ -947,8 +962,8 @@ function frame(nowT) {
     overT += dt;
     if (overReason !== 'finish') st.aD += st.aV * dt * (fall ? fall.ts : 1);
     const ready = overReason === 'finish' ? (st.v < 0.5 && overT > 0.6) || overT > 3 // finish: once you have stopped
-      : fall ? fall.done && overT > 0.3 : overT > 1.2; // crash: once the slow-motion fall is over
-    if (ready && $('over').hidden) $('over').hidden = false;
+      : overT > 1.5; // crash: after 1.5 s, the fall keeps playing behind the result
+    if (ready && $('over').hidden) { $('over').hidden = false; overShownT = overT; }
   }
   // the intro looks back uphill, play only needs a little behind; ahead only as far as the fog lets you see
   if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + Math.min(320, pal.ff + 40), st.d);
@@ -966,7 +981,9 @@ function frame(nowT) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
     lean = lerp(lean, tgtLean * Math.cos(st.swY), 1 - Math.exp(-dt * 10)); // backwards the body is turned, so it leans the other way
     tuckAmt = lerp(tuckAmt, st.air ? 1 : 0, 1 - Math.exp(-dt * 10)); // crouch in the air
+    const introK = phase === 'intro' ? ease(clamp(introT / 1.2, 0, 1)) : 1;
     skier.rotation.set((st.air ? -Math.atan(S) * 0.5 : -Math.atan(st.drop)) * Math.cos(st.swY) - (st.air ? st.flip : 0), -(st.th + st.spin) + st.swY, st.air ? -(st.roll || 0) : 0, 'YXZ');
+    if (introK < 1) skier.rotation.y = lerp(introYaw0, skier.rotation.y, introK); // from the menu preview pose
     const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
     if (wob) shake = Math.max(shake, 0.1 * st.wob);
@@ -1021,7 +1038,9 @@ function frame(nowT) {
       camLook.lerp(tmpV.set(fall.x, by, -fall.d), 1 - Math.exp(-dt * 6));
     } else if (fall) camLook.lerp(tmpV.set(fall.x, height(fall.x, fall.d) + fall.y, -fall.d), 1 - Math.exp(-dt * 4)); // look down into the crevasse
     camera.position.copy(camPos); camera.lookAt(camLook);
-    const fov = 60 + clamp(st.v / 35, 0, 1) * 16 + (st.boost > 0 ? 6 : 0);
+    // boost look: eases in quickly and fades out slowly (wider view, speed lines)
+    boostVis = lerp(boostVis, phase === 'play' && st.boost > 0 ? Math.min(1, st.boost / 0.5) : 0, 1 - Math.exp(-dt * (st.boost > 0 ? 5 : 1.6)));
+    const fov = 60 + clamp(st.v / 35, 0, 1) * 16 + boostVis * 7;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, 1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); }
   } else if (phase === 'menu') {
     // preview: the camera stands downhill of your skier; the menu panel covers the right side (bottom on phones),
@@ -1049,7 +1068,7 @@ function frame(nowT) {
   // HUD
   const dustO = phase === 'over' && overReason === 'lawine' ? clamp(overT * 1.2, 0, 1) : Math.pow(prox, 1.5) * 0.85;
   $('dust').style.opacity = dustO.toFixed(3);
-  $('speedlines').style.opacity = phase === 'play' && st.boost > 0 ? String(Math.min(1, st.boost) * 0.9) : '0';
+  $('speedlines').style.opacity = phase === 'play' ? (boostVis * 0.8).toFixed(3) : '0';
   if (phase === 'play' || phase === 'intro') {
     if (mode === 'daily') {
       $('mainNum').textContent = fmtTime(st.t * 1000);

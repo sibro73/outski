@@ -80,6 +80,7 @@ const PROPS = {
     { geo: cyl(2.3, 2.3, 0.25, 0, 3.6, 0, 16).rotateX(Math.PI / 2), mat: matDarkSteel }],
   // tunnel portal of a cross road in the valley wall: two stone pillars, a lintel, a dark mouth set back towards +x, snow on top
   portal: [{ geo: merge([box(2, 8.5, 2.2, 0, 4.25, -(RW / 2 + 1.1)), box(2, 8.5, 2.2, 0, 4.25, RW / 2 + 1.1), box(2, 3, RW + 4.4, 0, 7, 0)]), mat: matStone },
+    { geo: box(0.05, 5.6, RW + 0.1, 0.6, 2.75, 0), mat: new THREE.MeshBasicMaterial({ color: 0x07090c }) }, // the dark tunnel mouth
     { geo: box(0.2, 5.5, RW, 0.8, 2.75, 0), mat: M(0x0b0d10) },
     { geo: box(2.3, 0.35, RW + 4.8, 0, 8.6, 0), mat: matSnowCap }],
   // stone base under buildings on the steep valley sides (unit cube, top at y = 0, scaled per instance)
