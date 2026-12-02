@@ -82,8 +82,9 @@ const inLane = (x, d, m = 0) => Math.abs(x - laneX(0, d)) < LANE + m || Math.abs
 const difficulty = d => clamp(0.3 + 0.8 * d / 2000, 0, 1.5);
 
 // ---------- biomes ----------
-// The map is mostly forest and open snow fields (patches side by side). Every 650-1150 m there is a rare zone
-// across the whole width: a village or a glacier, ~140-230 m long, alternating. Same seed = same map for everyone.
+// Between forest and open snow fields (patches side by side) there is a zone across the whole width every 250-450 m:
+// a village (about two thirds, always the first one, so every daily has one) or a glacier (never two in a row),
+// ~140-230 m long. Same seed = same map for everyone.
 const FOREST = 0, PLAINS = 1, GLACIER = 2, VILLAGE = 3;
 const BIOME_NAMES = ['Forest', 'Plains', 'Glacier', 'Village'];
 const BW = 28, BD = 220, RW = 7; // patch width/length, road width
@@ -91,8 +92,8 @@ function zoneList(upTo) {
   const w = world, z = w.zones, r = w.zoneRng; // zones are generated in order only, so the map never depends on query order
   while (!z.length || z[z.length - 1].b < upTo) {
     const prev = z[z.length - 1];
-    const a = prev ? prev.b + 650 + r() * 500 : 300 + r() * 400;
-    const type = prev ? (prev.type === VILLAGE ? GLACIER : VILLAGE) : (r() < 0.5 ? VILLAGE : GLACIER);
+    const a = prev ? prev.b + 250 + r() * 200 : 150 + r() * 150;
+    const type = !prev || prev.type === GLACIER || r() < 0.65 ? VILLAGE : GLACIER;
     const b = a + 140 + r() * 90, zone = { a, b, type, rx: (r() - 0.5) * 20, cross: [] };
     for (let c = a + 30; c < b - 20; c += 60 + r() * 20) zone.cross.push(c);
     z.push(w.finite && b > FIN - 90 ? { a: 1e9, b: 1e9 + 1, type, rx: 0, cross: [] } : zone); // no zone at the finish
@@ -207,12 +208,14 @@ function surface(x, d) {
 // land = typical landing area, kept free of low obstacles (trees, rocks, logs, houses);
 // clear = the flight at top speed plus 10 m, kept free of tall things you cannot fly over (pylons, lamps, seracs, church)
 const RAMPS = [
-  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, land: 22, clear: 67 },
-  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, land: 32, clear: 93 },
-  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, land: 55, clear: 125 },
-  { w: 3.0, len: 6.0, h: 0.7, vy0: 3, vyk: 0.14, land: 28, clear: 74, lip: true }, // natural wind lip (snow, no poles)
+  { w: 1.4, len: 3.5, h: 0.6, vy0: 3, vyk: 0.12, land: 25, clear: 77 },
+  { w: 1.6, len: 4.5, h: 1.0, vy0: 4, vyk: 0.18, land: 37, clear: 106 },
+  { w: 2.2, len: 7.0, h: 1.8, vy0: 5.5, vyk: 0.25, land: 63, clear: 143 },
+  { w: 3.0, len: 6.0, h: 0.7, vy0: 3, vyk: 0.14, land: 32, clear: 85, lip: true }, // natural wind lip (snow, no poles)
 ];
 // ramp plus its landing corridor (len metres beyond the lip), a little wider further down since you can take off at an angle
+// intermediate times in the daily: three checkpoints split the run into four equal sections, the fourth ends at the finish
+const CHECKS = [1, 2, 3].map(k => Math.round(FIN * k / 4));
 const rampZone = (o, x, d, m, len = o.clear) => d > o.d - o.len - m && d < o.d + len && Math.abs(o.x - x) < m + o.w + 0.5 + Math.min(6, Math.max(0, d - o.d) * 0.25);
 // lakes and creeks stay clear
 function reservedAt(x, d, m = 0) {
@@ -282,4 +285,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

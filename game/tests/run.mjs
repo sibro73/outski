@@ -70,6 +70,7 @@ const findOn = (pick, maxD = 2200) => ev(async ([pickSrc, maxD]) => {
 
 let failed = 0;
 async function test(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return; // ONLY=part-of-name runs just the matching tests
   const t0 = Date.now();
   try { const info = await fn(); console.log(`  ok   ${name}${info ? '  ' + info : ''}  (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
   catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.message}`); }
@@ -341,14 +342,16 @@ await test('finishing: hockey stop, result screen, ghost saved and loaded', asyn
   return `finish ${(r.ms / 1000).toFixed(1)} s, stopped ${stop.past.toFixed(0)} m after the line`;
 });
 
-await test('map is mainly forest and snow fields, villages and glaciers are rare zones', async () => {
+await test('every daily has a village, forest and snow fields still make up most of the map', async () => {
   const shares = [];
-  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
-    await ev(seed => T.start('endless', seed), seed);
-    shares.push(await ev(() => { const n = {}; let t = 0; for (let d = 0; d < 2200; d += 10) for (let x = -34; x <= 34; x += 4) { const b = __dd.biome(x, d); n[b] = (n[b] || 0) + 1; t++; } for (const k in n) n[k] = Math.round(n[k] / t * 100); return n; }));
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta']) {
+    await ev(seed => T.start('daily', seed), seed);
+    shares.push(await ev(FIN => { const n = {}; let t = 0; for (let d = 0; d < FIN; d += 10) for (let x = -26; x <= 26; x += 4) { const b = __dd.biome(x, d); n[b] = (n[b] || 0) + 1; t++; } for (const k in n) n[k] = Math.round(n[k] / t * 100); return n; }, FIN));
   }
-  for (const n of shares) assert((n.Forest || 0) + (n.Plains || 0) >= 70, `forest + snow fields only ${JSON.stringify(n)}`);
-  assert(shares.some(n => n.Village) && shares.some(n => n.Glacier), `no village or no glacier on any map ${JSON.stringify(shares)}`);
+  for (const n of shares) {
+    assert(n.Village > 0, `a daily without a village ${JSON.stringify(n)}`);
+    assert((n.Forest || 0) + (n.Plains || 0) >= 50, `forest + snow fields only ${JSON.stringify(n)}`);
+  }
   return shares.map(n => Object.entries(n).map(([k, v]) => `${k} ${v}%`).join(' ')).join(' | ');
 });
 
@@ -405,6 +408,47 @@ await test('every quality level renders (automatic quality steps down on slow de
   for (const q of [3, 2, 1, 0]) { await ev(q => __dd.quality(q), q); await page.waitForTimeout(400); }
   const r = await ev(() => ({ calls: __dd.renderer.info.render.calls, q: __dd.quality(0) }));
   assert(r.calls > 0 && r.q === 0, `quality switching failed ${JSON.stringify(r)}`);
+});
+
+await test('tutorial in the first run: slow motion and key hints, only once', async () => {
+  await ev(() => { __dd.tutorial(true); });
+  await ev(() => T.start('daily', 'test-alpha'));
+  await page.waitForFunction(() => __dd.tut.cur === 'start' && !document.getElementById('tut').hidden, null, { timeout: 15000 });
+  const slow = await ev(() => __dd.tut.timeScale);
+  await page.keyboard.press('ArrowRight');
+  assert(await ev(() => __dd.tut.cur === null && document.getElementById('tut').hidden), 'the start hint did not close with →');
+  const normal = await ev(() => __dd.tut.timeScale);
+  assert(slow <= 0.2 && normal === 1, `no slow motion while the hint was shown (${slow} vs ${normal})`);
+  // a tree straight ahead
+  await ev(() => {
+    __dd.god(); const trees = T.scan(650, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
+    const huts = T.scan(700, c => c.huts.concat(c.crevs));
+    const t = trees.find(o => o.d > 150 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5) && huts.every(h => Math.abs(h.d - o.d) > 50)); // no roof hint first
+    T.place({ x: t.x, d: t.d - 22, v: 12 }); __dd.ensure();
+  });
+  await page.waitForFunction(() => __dd.tut.cur === 'tree', null, { timeout: 15000 }).catch(async e => { throw new Error('tree hint: ' + JSON.stringify(await ev(() => ({ tut: __dd.tut, d: __dd.st.d, x: __dd.st.x, phase: __dd.phase })))); });
+  await page.keyboard.press('Space');
+  assert(await ev(() => __dd.tut.cur === null), 'the tree hint did not close with Space');
+  await ev(() => { __dd.ungod(); const s = __dd.st; s.aD = s.d; }); // end the run
+  await page.waitForFunction(() => __dd.phase === 'over', null, { timeout: 15000 });
+  const done = await ev(() => localStorage.getItem('dd2:tutorial'));
+  await ev(() => T.start('daily', 'test-alpha'));
+  const again = await ev(() => __dd.tut.on);
+  await ev(() => { __dd.tutorial(false); });
+  assert(done === 'done' && !again, `tutorial not finished after the first run (${done}, ${again})`);
+  return `time scale ${slow} while a hint is shown`;
+});
+
+await test('split times: three coloured checkpoints and the finish, compared with your best run', async () => {
+  const ride = () => ev(async () => { await T.start('daily', 'test-splits'); __dd.god(); for (let k = 0; k < 8000 && __dd.phase === 'play'; k++) __dd.step(1); __dd.ungod(); return __dd.splits; });
+  await ev(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('dd2:ghost:')) localStorage.removeItem(k); }); // no best run yet
+  const a = await ride();
+  assert(a.mine.length === 4 && a.mine.every((t, k) => t > 0 && (k === 0 || t > a.mine[k - 1])), `expected 4 rising split times, got ${a.mine}`);
+  assert(a.best === null, 'first run should have nothing to compare with');
+  const b = await ride(); // same line again: the best run is now the comparison
+  assert(b.best && b.best.length === 4 && Math.abs(b.best[3] - a.mine[3]) < 0.01, `best run splits missing ${JSON.stringify(b.best)}`);
+  assert(b.rows.every(r => /[±+−]\d\.\d\d$/.test(r)), `every row should show a delta: ${b.rows}`);
+  return `${a.mine.map(t => t.toFixed(2)).join(' / ')} s, rows ${b.rows.join(' | ')}`;
 });
 
 await test('shop: try on, buy and wear an item (offline mode)', async () => {

@@ -88,6 +88,12 @@ const TREES = [
       ...[1.6, 2.3, 3.0, 3.7, 4.4].map((y, k) => new THREE.BoxGeometry(1.8 - k * 0.25, 0.07, 0.07).rotateZ(0.35).rotateY(k * 1.3).translate(0, y, 0))]), mat: matBareWood },
     { geo: mergeGeometries([1.6, 3.0, 4.4].map((y, k) => new THREE.BoxGeometry(1.2 - k * 0.25, 0.05, 0.1).rotateZ(0.35).rotateY(k * 2.6).translate(0, y + 0.06, 0))), mat: matCap }],
 ];
+// lift the branches of the firs by TREE_LIFT so the lower trunk is free and you can see the tree's foot and the gaps
+const TREE_LIFT = 1.0;
+for (const parts of TREES.slice(0, 4)) for (const p of parts) {
+  if (p.mat === matTrunk) { const g = p.geo.clone(); g.computeBoundingBox(); const h = g.boundingBox.max.y; p.geo = g.scale(1, (h + TREE_LIFT) / h, 1); }
+  else p.geo = p.geo.clone().translate(0, TREE_LIFT, 0);
+}
 // pistes on the valley sides: groomed corduroy lines along the run
 const corduroyTex = canvasTex(4, 64, (g, w, h) => { for (let y = 0; y < h; y++) { const v = 236 + (y % 4 < 2 ? 12 : 0); g.fillStyle = `rgb(${v},${v + 2},${v + 6})`; g.fillRect(0, y, w, 1); } });
 corduroyTex.wrapS = corduroyTex.wrapT = THREE.RepeatWrapping; corduroyTex.repeat.set(1, 6);
@@ -128,6 +134,17 @@ const flagGeo = new THREE.BoxGeometry(0.03, 0.42, 0.62).translate(0, -0.21, -0.3
 const lipStripeGeo = new THREE.BoxGeometry(3.24, 0.05, 0.4).rotateX(-Math.atan(1 / 4.5)).translate(0, 0.99, -2.05); // on top of the ramp at the lip
 const finishPostGeo = new THREE.CylinderGeometry(0.25, 0.25, 6.5, 10), finishBannerGeo = new THREE.BoxGeometry(19.5, 1.5, 0.2);
 const matBanner = new THREE.MeshStandardMaterial({ map: bannerTex }), finishBannerMats = [matRed, matRed, matRed, matRed, matBanner, matBanner];
+// checkpoints: one colour each (the same colours mark them in the split times on the right of the HUD)
+const CHECK_COLORS = ['#1f7ae0', '#1f9d55', '#8e44ad'];
+const checkPostGeo = new THREE.CylinderGeometry(0.3, 0.3, 1, 10).translate(0, 0.5, 0), checkBannerGeo = new THREE.BoxGeometry(58, 1.6, 0.2); // spans the slope (2 * PLAY + 2)
+const checkMatCache = [];
+function checkMats(k) { // [post, banner faces, ground stripe]
+  if (checkMatCache[k]) return checkMatCache[k];
+  const col = CHECK_COLORS[k], post = STD(col), stripe = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+  const tex = canvasTex(2048, 64, (g, w, h) => { g.fillStyle = col; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 800 44px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Array(4).fill(`CHECKPOINT ${k + 1}`).join('      ·      '), w / 2, h / 2 + 2); });
+  const face = new THREE.MeshStandardMaterial({ map: tex });
+  return (checkMatCache[k] = { post, banner: [post, post, post, post, face, face], stripe });
+}
 checkerTex.wrapS = THREE.RepeatWrapping;
 const matFinish = new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
 const rampGeo = (() => {
@@ -151,4 +168,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { CHECK_COLORS, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };

@@ -1,9 +1,9 @@
 import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
 import { chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
 import { roofOff } from './houses.js';
-import { PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
+import { CHECK_COLORS, PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
 import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
-import { BIOME_NAMES, EDGE, FIN, ICE, L, LANE, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
+import { BIOME_NAMES, CHECKS, EDGE, FIN, ICE, L, LANE, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
 import RULES from '../../rules.json';
@@ -153,6 +153,7 @@ addEventListener('keydown', e => {
   if (phase === 'intro') skipIntro = true;
   if (e.repeat) return;
   keys[e.code] = true;
+  tutKey(e.code);
   if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) jumpQ = true;
   if (e.code === 'KeyM') toggleMute();
   if (e.code === 'Enter' && phase === 'over' && !$('over').hidden) $('again').click();
@@ -161,7 +162,7 @@ addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 // tUp = a swipe-up finger still held down (backflip in the air)
 function updTouch() { tL = tR = tUp = false; for (const o of touches.values()) { if (o.j) { tUp = true; continue; } if (o.x < innerWidth / 2) tL = true; else tR = true; } }
-canvas.addEventListener('touchstart', e => { e.preventDefault(); for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y0: t.clientY, j: false }); if (phase === 'intro') skipIntro = true; updTouch(); }, { passive: false });
+canvas.addEventListener('touchstart', e => { e.preventDefault(); for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y0: t.clientY, j: false }); if (phase === 'intro') skipIntro = true; if (tut.cur) tutDone(); updTouch(); }, { passive: false });
 canvas.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) { const o = touches.get(t.identifier); if (!o) continue; o.x = t.clientX; if (!o.j && o.y0 - t.clientY > 45) { o.j = true; jumpQ = true; } } updTouch(); }, { passive: false });
 const endTouch = e => { for (const t of e.changedTouches) touches.delete(t.identifier); updTouch(); };
 canvas.addEventListener('touchend', endTouch); canvas.addEventListener('touchcancel', endTouch);
@@ -195,6 +196,7 @@ const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jum
 const ROLL_DRIFT = 1.2;    // m/s sideways while rolling: the roll carries you a little towards its side
 const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
+const RAMP_LIFT = Math.sqrt(1.3); // ramp jumps fly 30% higher than the base values in world.js RAMPS
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
@@ -206,7 +208,7 @@ const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 
 function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
-    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
+    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, splits: [], landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
     gvy: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
@@ -309,7 +311,7 @@ function step(dt, inp) {
       const s0 = r.d - r.len / 2, s1 = r.d + r.len / 2;
       if (st.d >= s0 && st.d < s1) rampY = r.h * (st.d - s0) / r.len;
       // the faster you hit the kicker, the more it throws you up (up to 1.6x the linear launch at top speed)
-      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(r.vy0 + st.v * r.vyk * (1 + 0.6 * clamp((st.v - 15) / (VMAX - 15), 0, 1)), true); }
+      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(RAMP_LIFT * (r.vy0 + st.v * r.vyk * (1 + 0.6 * clamp((st.v - 15) / (VMAX - 15), 0, 1))), true); }
     }
     if (!st.air) {
       const roof = surfaceAt(near, st.x, st.d, st.yOff + STEP_UP), target = Math.max(rampY, roof);
@@ -388,16 +390,27 @@ function step(dt, inp) {
   st.aD += st.aV * dt;
   if (st.d - st.aD > cfg.max) st.aD = st.d - cfg.max;
   if (st.aD >= st.d - 0.5) { endRun('lawine'); return; }
+  if (mode === 'daily' && st.splits.length < CHECKS.length && st.d >= CHECKS[st.splits.length]) {
+    const over = (st.d - CHECKS[st.splits.length]) / Math.max(0.1, st.v * cz);
+    st.splits.push(st.t - over); showSplit(st.splits.length - 1);
+  }
   if (mode === 'daily' && st.d >= FIN) {
     const over = (st.d - FIN) / Math.max(0.1, st.v * cz);
     st.finishMs = Math.round((st.t - over) * 1000); st.finished = true;
+    st.splits.push(st.finishMs / 1000); showSplit(CHECKS.length);
     sfx('finish'); endRun('finish');
   }
 }
 // NPC skier: slow carving down the slope, pushed out of the safe lanes so they never block them
 function moveNpc(an, t) {
   const d = an.d0 + an.sp * t; let x = an.x0 + an.amp * Math.sin(an.w * t + an.ph);
-  for (const k of [0, 1]) { const lx = laneX(k, d), m = LANE + 1.2; if (Math.abs(x - lx) < m) x = lx + (Math.sign(x - lx) || 1) * m; }
+  // both lanes (plus a margin) as blocked bands, merged when they touch; a skier inside moves to the nearest free edge
+  const m = LANE + 1.2, bands = [0, 1].map(k => [laneX(k, d) - m, laneX(k, d) + m]).sort((p, q) => p[0] - q[0]), merged = [];
+  for (const bd of bands) { const l = merged[merged.length - 1]; if (l && bd[0] <= l[1]) l[1] = Math.max(l[1], bd[1]); else merged.push([...bd]); }
+  for (const [lo, hi] of merged) if (x > lo && x < hi) {
+    const ok = [lo, hi].filter(v => Math.abs(v) <= PLAY - 1);
+    if (ok.length) x = ok.reduce((p, q) => (Math.abs(q - x) < Math.abs(p - x) ? q : p));
+  }
   x = clamp(x, -PLAY + 1, PLAY - 1);
   an.heading = Math.atan2(x - an.x, Math.max(0.01, d - an.d)); an.x = x; an.d = d;
 }
@@ -463,10 +476,10 @@ function crash(ox, od, label = 'Crash') {
   for (let k = 0; k < 40; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6);
 }
 function tpTarget() {
-  const hd = st.md * 0.75, back = 4.0, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
+  const hd = st.md * 0.75, back = 3.3, cd = st.d - Math.cos(hd) * back, cx = st.x - Math.sin(hd) * back;
   const sy = height(st.x, st.d) + st.yOff;
   return {
-    pos: new THREE.Vector3(cx, height(cx, cd) + 2.0 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // close behind the skier; high jumps: stay above, see the landing
+    pos: new THREE.Vector3(cx, height(cx, cd) + 1.8 + st.yOff * (st.yOff > 3 ? 0.85 : 0.4), -cd), // close behind the skier; high jumps: stay above, see the landing
     look: new THREE.Vector3(st.x + Math.sin(hd) * 8, sy + 1.0, -(st.d + Math.cos(hd) * 8)),
   };
 }
@@ -559,13 +572,52 @@ function updateGhost() {
 }
 // seconds you are behind (+) or ahead (-) of the ghost at your current distance; d is monotonic since |heading| < 90°
 function ghostDelta() {
+  const g = ghostTimeAt(st.d);
+  return g === null ? null : st.t - g;
+}
+// when your best run (the ghost) passed distance d, in seconds; null without a ghost or beyond its recording
+function ghostTimeAt(d) {
   const r = ghostData && ghostData.r; if (!r) return null;
   const n = r.length / 4;
-  if (st.d <= 0 || st.d > r[(n - 1) * 4 + 1]) return null;
+  if (d <= 0 || d > r[(n - 1) * 4 + 1]) return null;
   let lo = 0, hi = n - 1;
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r[m * 4 + 1] < st.d) lo = m; else hi = m; }
-  const d0 = r[lo * 4 + 1], d1 = r[hi * 4 + 1], u = d1 > d0 ? (st.d - d0) / (d1 - d0) : 0;
-  return st.t - (lo + u) / GHOST_HZ;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r[m * 4 + 1] < d) lo = m; else hi = m; }
+  const d0 = r[lo * 4 + 1], d1 = r[hi * 4 + 1], u = d1 > d0 ? (d - d0) / (d1 - d0) : 0;
+  return (lo + u) / GHOST_HZ;
+}
+// ---------- split times: three checkpoints and the finish, compared with your best run like in a ski race ----------
+let bestSplits = null; // your best run's times at the checkpoints and the finish (null: no best run yet)
+function splitTargets() {
+  if (!ghostData) return null;
+  const t = CHECKS.map(ghostTimeAt);
+  return t.includes(null) ? null : [...t, ghostData.ms / 1000];
+}
+const splitDelta = v => Math.abs(v) < 0.005 ? '±0.00' : `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`;
+const splitClass = v => Math.abs(v) < 0.005 ? '' : v < 0 ? 'ahead' : 'behind';
+function renderSplits() {
+  const box = $('splits'); box.textContent = '';
+  for (let k = 0; k <= CHECKS.length; k++) {
+    const row = document.createElement('div'); row.className = 'srow'; row.id = 'split' + k;
+    const dot = document.createElement('i'); dot.className = 'sdot' + (k === CHECKS.length ? ' fin' : ''); if (k < CHECKS.length) dot.style.background = CHECK_COLORS[k];
+    const nm = document.createElement('span'); nm.className = 'snm'; nm.textContent = k === CHECKS.length ? 'Finish' : `CP ${k + 1}`;
+    const tm = document.createElement('span'); tm.className = 'stm'; tm.textContent = bestSplits ? fmtTime(bestSplits[k] * 1000) : '–'; // until you get there: the time to beat
+    const dl = document.createElement('span'); dl.className = 'sdl';
+    row.append(dot, nm, tm, dl); box.appendChild(row);
+  }
+}
+function showSplit(k) {
+  const row = $('split' + k); if (!row) return;
+  const t = st.splits[k];
+  row.classList.add('done'); row.querySelector('.stm').textContent = fmtTime(t * 1000);
+  const dl = row.querySelector('.sdl'), fl = $('splitFlash');
+  if (bestSplits) {
+    const v = t - bestSplits[k];
+    dl.textContent = splitDelta(v); dl.className = 'sdl ' + splitClass(v);
+    fl.textContent = `${k === CHECKS.length ? 'Finish' : 'CP ' + (k + 1)}  ${splitDelta(v)}`; fl.className = splitClass(v);
+  } else { fl.textContent = `${k === CHECKS.length ? 'Finish' : 'CP ' + (k + 1)}  ${fmtTime(t * 1000)}`; fl.className = ''; }
+  fl.style.setProperty('--cp', k < CHECKS.length ? CHECK_COLORS[k] : '#10202f');
+  void fl.offsetWidth; fl.classList.add('show');
+  pulse('split' + k);
 }
 
 // ---------- flow ----------
@@ -586,10 +638,12 @@ function requestStart(m) {
 }
 let pendingMode = 'daily';
 function startRun(m, seed) { // seed only used by tests
+  tutorialStart();
   fall = null;
   mode = m;
   setupWorld(seed || (mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
+  bestSplits = splitTargets(); renderSplits(); $('splitFlash').className = '';
   const runName = profile.name;
   runStartErr = null;
   runReq = apiReady.then(a => a.startRun(mode, mode === 'daily' ? TODAY : WEEK, runName)).catch(e => { runStartErr = e; return null; });
@@ -619,13 +673,14 @@ function updateIntro(dt) {
   if (introT >= introDur) {
     st.aD = -60; st.growth = 1; st.v = 8; phase = 'play'; jumpQ = false; acc = 0;
     const tp = tpTarget(); camPos.copy(tp.pos); camLook.copy(tp.look);
-    $('skipHint').hidden = true; banner('GO!');
+    $('skipHint').hidden = true; banner('GO!'); tutShow('start');
   }
 }
 
 async function endRun(reason) {
   if (phase !== 'play') return;
   phase = 'over'; overT = 0; overReason = reason;
+  tutFinish(); // the tutorial only runs in the first run
   const dist = Math.floor(Math.min(st.maxD, mode === 'daily' ? FIN : Infinity));
   const score = Math.floor(st.maxD) + st.bonus;
   if (reason !== 'finish' && !fall) { body.rotation.z = 1.4; body.position.y = -0.4; } // crashes and crevasses are animated by updateFall
@@ -737,6 +792,7 @@ async function shopAction() {
   shopBusy = false; renderMenu(); renderShop();
 }
 $('shopAction').onclick = shopAction;
+$('tutReplay').onclick = () => { LS.set('dd2:tutorial', ''); $('tutReplay').textContent = 'Tutorial in your next run ✓'; };
 function renderMenu() {
   $('dayLabel').textContent = `Mountain #${DAYNUM} · ${pal ? pal.name : ''}`;
   $('coinTotal').textContent = fmt(profile.coins);
@@ -744,7 +800,7 @@ function renderMenu() {
   $('statCoins').textContent = fmt(profile.coins); $('statItems').textContent = String(profile.owned.length);
   $('changeName').hidden = !profile.name;
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
-  $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : 'About 40 seconds to the finish. One mountain for everyone.';
+  $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : 'About 50 seconds to the finish. One mountain for everyone.';
   $('endlessBest').textContent = mineE ? `Best this week: ${fmt(mineE.value)}` : 'New map every run';
   $('statDaily').textContent = mine ? fmtTime(mine.value) : '–'; $('statEndless').textContent = mineE ? fmt(mineE.value) : '–';
   $('backendNote').textContent = !api ? 'Connecting …' : api.outdated ? 'New version available – reload the page' : api.kind === 'rest' ? 'Leaderboard live' : 'Offline: only your own results';
@@ -781,6 +837,48 @@ $('copy').onclick = async () => {
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
 };
 if ('ontouchstart' in window) $('controls').textContent = 'Hold left/right = steer · swipe up = hop · after a jump: steer = spin, hold both sides = frontflip, keep holding the swipe = backflip, swipe + one side = air roll';
+
+// ---------- tutorial: the first run ever ----------
+// At the important places the game goes into slow motion and shows what you can do there; it waits until one of the
+// keys shown is pressed (or the screen is touched). Once per device (Profile > Replay tutorial). Off in the debug view
+// unless a test switches it on.
+const TOUCH = 'ontouchstart' in window, TUT_SLOWMO = 0.15;
+const TK = { L: ['ArrowLeft', 'KeyA'], R: ['ArrowRight', 'KeyD'], U: ['ArrowUp', 'KeyW'], D: ['ArrowDown', 'KeyS', 'ShiftLeft', 'ShiftRight'], J: ['Space', 'ArrowUp', 'KeyW'] };
+const TUT_STEPS = {
+  start: { title: 'Steer', text: TOUCH ? 'Hold the left or right side to steer. The direction stays where you leave it.' : '← → steer. The direction stays where you leave it.', keys: [...TK.L, ...TK.R] },
+  tree: { title: 'Trees ahead', text: TOUCH ? 'Swipe up to hop over trees, logs and rocks – or steer around them. Every hit is fatal!' : 'Space = hop over trees, logs and rocks – or steer around them. Every hit is fatal!', keys: [...TK.J, ...TK.L, ...TK.R] },
+  jump: { title: 'Trick time!', text: TOUCH ? 'Steer = spin · hold both sides = frontflip · keep the swipe = backflip. Land straight!' : '← → spin · ↓ frontflip · ↑ backflip · ↑ + ← → air roll. Land straight!', keys: [...TK.L, ...TK.R, ...TK.U, ...TK.D] },
+  roof: { title: 'Rideable roof', text: 'Snowy roofs that start at snow level can be ridden – the ridge throws you into the air. Walls are deadly.', keys: [...TK.L, ...TK.R, ...TK.J] },
+  crevasse: { title: 'Crevasse!', text: TOUCH ? 'Falling in is fatal: steer around it or swipe up to hop across.' : 'Falling in is fatal: steer around it with ← → or hop across with Space.', keys: [...TK.L, ...TK.R, ...TK.J] },
+};
+const tut = { on: false, cur: null, seen: new Set(), force: false };
+function tutorialStart() {
+  tut.on = (tut.force || !(__DEBUG__ && location.hash === '#debug')) && !LS.get('dd2:tutorial');
+  tut.cur = null; tut.seen = new Set(); $('tut').hidden = true;
+}
+function tutShow(id) {
+  if (!tut.on || tut.cur || tut.seen.has(id)) return;
+  tut.seen.add(id); tut.cur = id;
+  $('tutTitle').textContent = TUT_STEPS[id].title; $('tutText').textContent = TUT_STEPS[id].text;
+  $('tutHint').textContent = TOUCH ? 'Touch the screen to continue' : 'Press one of these keys to continue';
+  $('tut').hidden = false;
+}
+function tutDone() {
+  tut.cur = null; $('tut').hidden = true;
+  if (tut.seen.size === Object.keys(TUT_STEPS).length) tutFinish();
+}
+function tutFinish() { if (tut.on) LS.set('dd2:tutorial', 'done'); tut.on = false; tut.cur = null; $('tut').hidden = true; }
+const tutKey = code => { if (tut.cur && TUT_STEPS[tut.cur].keys.includes(code)) tutDone(); };
+// look ahead for the places worth explaining
+function tutWatch() {
+  if (!tut.on || tut.cur || phase !== 'play') return;
+  if (st.air) { if (st.rampAir && st.airT > 0.05) tutShow('jump'); return; }
+  for (const c of nearChunks()) {
+    for (const v of c.crevs) if (v.d - st.d > 8 && v.d - st.d < 30 && Math.abs(v.x - st.x) < v.len / 2 + 4) return tutShow('crevasse');
+    for (const h of c.huts) if (h.ride && h.d - st.d > 10 && h.d - st.d < 28 && Math.abs(h.x - st.x) < 8) return tutShow('roof');
+    for (const o of c.obs) if (o.kind === 'tree' && o.d - st.d > 6 && o.d - st.d < 16 && Math.abs(o.x - st.x) < 2.5) return tutShow('tree');
+  }
+}
 
 // ---------- automatic quality ----------
 // If a run plays below 45 fps for 3 seconds in a row, step down one level: lower resolution, smaller shadow map,
@@ -826,7 +924,8 @@ function frame(nowT) {
   watchFps(dt); updateStats(dt);
 
   if (phase === 'play' || (phase === 'over' && overReason === 'finish')) {
-    acc += dt; let n = 0;
+    tutWatch();
+    acc += dt * (tut.cur ? TUT_SLOWMO : 1); let n = 0; // tutorial: slow motion until a key is pressed
     while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, jump: false, flip: 0 }; step(STEP, lastIn); acc -= STEP; n++; }
     if (n >= 6) acc = 0;
   } else if (phase === 'intro') updateIntro(dt);
@@ -952,16 +1051,30 @@ function frame(nowT) {
       $('progLabel').textContent = `${fmt(st.maxD)} m`;
     }
     $('coins').textContent = st.coins;
-    $('speed').textContent = Math.round(st.v * 3.6) + ' km/h';
+    // speedometer: the arc and the needle count up to TACHO_MAX, red above 90 km/h
+    const kmh = st.v * 3.6, f = clamp(kmh / TACHO_MAX, 0, 1);
+    $('speed').textContent = Math.round(kmh);
+    $('tachoFill').style.strokeDasharray = `${(f * 100).toFixed(1)} 100`;
+    $('tachoNeedle').style.transform = `rotate(${(-135 + f * 270).toFixed(1)}deg)`;
+    $('tacho').classList.toggle('fast', kmh > 90);
   }
   setGain(AU.rumble, phase === 'menu' ? 0 : 0.05 + prox * 0.7);
   setGain(AU.wind, phase === 'play' ? clamp(st.v / 35, 0, 1) * 0.12 : 0.02);
   renderer.render(scene, camera);
 }
 
+// speedometer scale: ticks every 20 km/h on a 270° arc
+const TACHO_MAX = 120;
+for (let k = 0; k <= TACHO_MAX; k += 20) {
+  const a = (135 + (k / TACHO_MAX) * 270) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  t.setAttribute('class', 'tick');
+  for (const [n, v] of [['x1', 60 + c * 38], ['y1', 60 + s * 38], ['x2', 60 + c * 43], ['y2', 60 + s * 43]]) t.setAttribute(n, v.toFixed(1));
+  $('tachoTicks').appendChild(t);
+}
 setupWorld(TODAY, true);
 applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; }, get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };

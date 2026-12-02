@@ -112,7 +112,37 @@ body[data-mode=endless] .prog{display:none}
 #modeTag{background:var(--red);color:#fff;border-radius:6px;padding:1px 9px}
 body[data-mode=daily] #modeTag::after{content:'Daily Run'}
 body[data-mode=endless] #modeTag::after{content:'Endless'}
+#splits{position:fixed;right:max(12px,2vw);top:112px;display:grid;gap:4px;min-width:200px;background:var(--frost);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:12px;padding:8px 10px;box-shadow:0 6px 20px rgba(16,32,47,.15);font:600 17px/1.15 'Barlow Condensed',sans-serif}
+body[data-mode=endless] #splits,body[data-mode=endless] #splitFlash{display:none}
+.srow{display:grid;grid-template-columns:14px 50px 1fr 52px;align-items:center;gap:6px;font-variant-numeric:tabular-nums;color:#7c8a97}
+.srow.done{color:var(--ink)}
+.sdot{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
+.sdot.fin{background:repeating-conic-gradient(#10202f 0 25%,#fff 0 50%) 0 0/6px 6px;box-shadow:0 0 0 1px #10202f}
+.stm{text-align:right}
+.sdl{text-align:right;font-weight:800}.sdl.ahead{color:#1f8a4c}.sdl.behind{color:var(--red)}
+#splitFlash{position:fixed;left:50%;top:64px;transform:translateX(-50%);font:italic 800 34px/1 'Barlow Condensed',sans-serif;padding:6px 16px;border-radius:12px;background:var(--frost);border-left:8px solid var(--cp,#10202f);opacity:0;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+#splitFlash.ahead{color:#1f8a4c}#splitFlash.behind{color:var(--red)}
+#splitFlash.show{animation:splitFlash 2.2s ease-out forwards}
+@keyframes splitFlash{0%{opacity:0;transform:translate(-50%,-10px) scale(1.15)}10%{opacity:1;transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0}}
+@media(max-width:700px){#splits{top:auto;bottom:64px;right:8px;min-width:0;font-size:14px;padding:6px 8px}.srow{grid-template-columns:10px 38px 1fr 44px;gap:4px}.sdot{width:9px;height:9px}}
+#tacho{position:fixed;left:max(12px,2vw);bottom:max(12px,2vh);width:clamp(118px,17vmin,168px);aspect-ratio:1;pointer-events:none}
+#tacho svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#tacho .tbg{fill:var(--frost);filter:drop-shadow(0 6px 14px rgba(16,32,47,.22))}
+#tacho .ttrack,#tacho .tfill{fill:none;stroke-width:8;stroke-linecap:round}
+#tacho .ttrack{stroke:rgba(16,32,47,.13)}
+#tacho .tfill{stroke:var(--ink);stroke-dasharray:0 100;transition:stroke .2s}
+#tacho.fast .tfill,#tacho.fast .tneedle{stroke:var(--red)}
+#tacho .tick{stroke:rgba(16,32,47,.45);stroke-width:1.6}
+#tacho .tneedle{stroke:var(--ink);stroke-width:3;stroke-linecap:round;transform-origin:60px 60px}
+#tacho .tread{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:22%}
+#speed{font:800 clamp(34px,6.4vmin,52px)/.9 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
+#tacho small{font:700 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;color:#4a5b6b;text-transform:uppercase}
 #mute{position:fixed;right:12px;bottom:12px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:var(--frost);font:600 15px Barlow,sans-serif;cursor:pointer;z-index:5}
+#tut{position:fixed;top:96px;left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));background:var(--frost);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:16px;padding:12px 16px;box-shadow:0 10px 30px rgba(16,32,47,.25),0 0 0 3px rgba(227,38,47,.55);text-align:center;z-index:6;pointer-events:none;animation:tutIn .25s ease-out}
+#tut b{display:block;font:italic 800 28px/1.1 'Barlow Condensed',sans-serif;color:var(--red)}
+#tut span{display:block;font-size:16px;font-weight:600;margin:4px 0}
+#tut small{display:block;font-size:12.5px;color:#4a5b6b}
+@keyframes tutIn{from{opacity:0;transform:translate(-50%,-8px)}}
 #skipHint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--frost);padding:6px 12px;border-radius:8px;white-space:nowrap}
 #dust{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 45%,rgba(248,250,253,0) 25%,rgba(248,250,253,.75) 65%,#f8fafd 95%)}
 #speedlines{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;background:repeating-conic-gradient(from 0deg at 50% 52%,rgba(255,255,255,0) 0deg 4deg,rgba(255,255,255,.7) 4deg 4.5deg);-webkit-mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%);mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%)}
@@ -158,9 +188,22 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
     </div>
     <div class="pill num"><i class="coin"></i><span id="coins">0</span></div>
   </div>
-  <div class="sub"><span id="modeTag"></span><span id="ghostDelta" class="pill" hidden></span><span id="speed" class="pill">0 km/h</span></div>
+  <div id="tacho" aria-label="Speed">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="58" class="tbg"/>
+      <path d="M24.6 95.4 A50 50 0 1 1 95.4 95.4" pathLength="100" class="ttrack"/>
+      <g id="tachoTicks"></g>
+      <path id="tachoFill" d="M24.6 95.4 A50 50 0 1 1 95.4 95.4" pathLength="100" class="tfill"/>
+      <line id="tachoNeedle" x1="60" y1="30" x2="60" y2="13" class="tneedle"/>
+    </svg>
+    <div class="tread"><span id="speed">0</span><small>km/h</small></div>
+  </div>
+  <div id="splits" aria-label="Split times"></div>
+  <div id="splitFlash"></div>
+  <div class="sub"><span id="modeTag"></span><span id="ghostDelta" class="pill" hidden></span></div>
 </div>
 <button id="mute" aria-pressed="false">Sound on</button>
+<div id="tut" hidden role="status"><b id="tutTitle"></b><span id="tutText"></span><small id="tutHint"></small></div>
 <div id="skipHint" hidden>Press a key or tap to skip the intro</div>
 
 <section id="menu" class="menu" aria-label="Start">
@@ -178,7 +221,7 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
     <button role="tab" data-tab="profile" aria-selected="false">Profile</button>
   </nav>
   <div class="mpage" data-page="play">
-    <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Mountain #1</span><b>Daily Run</b><span id="dailyBest">About 40 seconds to the finish. One mountain for everyone.</span></button>
+    <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Mountain #1</span><b>Daily Run</b><span id="dailyBest">About 50 seconds to the finish. One mountain for everyone.</span></button>
     <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">New map every run</span></button>
     <p class="controls" id="controls">← → steer (direction holds) · Space = hop · after a jump: ← → spin, ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
   </div>
@@ -205,6 +248,7 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
       <dt>Best this week</dt><dd id="statEndless">–</dd>
     </dl>
     <p class="note" id="backendNote"></p>
+    <button class="link" id="tutReplay">Replay tutorial</button>
   </div>
 </section>
 
