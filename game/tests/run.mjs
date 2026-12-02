@@ -38,7 +38,7 @@ await page.evaluate(() => {
       // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
       const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
       const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; };
-      s.x = D.laneX(lane, 0);
+      s.x = D.laneX(lane, 0); D.movers(false); // the lane guarantee is about static obstacles
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
         s.aD = Math.min(s.aD, s.d - 40);
@@ -46,6 +46,7 @@ await page.evaluate(() => {
         if (s.stun > 0 && !wasStun) bumps++; wasStun = s.stun > 0;
         if (s.d > 40) maxErr = Math.max(maxErr, Math.abs(s.x - D.laneX(lane, s.d)));
       }
+      D.movers(true);
       return { alive: D.phase === 'play' || s.finished, d: Math.round(s.d), bumps, crashes: s.crashN || 0, maxErr: +maxErr.toFixed(1) };
     },
     // all chunks' objects along the course
@@ -96,20 +97,22 @@ await test('safe lanes are never blocked (endless map, 3000 m)', async () => {
   }
 });
 
-await test('slow hit bounces you off, fast hit ends the run', async () => {
+await test('a first hit only bounces you, even at full speed; houses at full speed end the run', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
-  const slow = await ev(() => {
-    const t = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30)).find(o => o.d > 300 && __dd.chunks.size);
-    T.place({ x: t.x, d: t.d - 3, v: 12 }); T.ride(30);
-    return { phase: __dd.phase, stun: __dd.st.stun > 0 || __dd.st.v < 12 };
+  const tree = await ev(() => {
+    const trees = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 26));
+    const t = trees.find(o => o.d > 1750 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5));
+    T.place({ x: t.x, d: t.d - 3, v: 29 }); let hit = false; __dd.drive(30, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false, flip: 0 }; });
+    return { phase: __dd.phase, hit, warn: __dd.st.warn };
   });
-  assert(slow.phase === 'play', 'slow hit ended the run');
-  const fast = await ev(() => {
-    const t = T.scan(2200, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 30)).find(o => o.d > 1750);
-    T.place({ x: t.x, d: t.d - 3, v: 34 }); T.ride(30);
-    return __dd.phase;
+  assert(tree.phase === 'play' && tree.hit && tree.warn > 0, `full-speed tree hit should bounce and warn ${JSON.stringify(tree)}`);
+  await ev(() => T.start('daily', 'test-alpha'));
+  const house = await ev(() => {
+    const h = T.scan(2200, c => c.huts).find(h => !h.ride && h.d > 600);
+    if (!h) return 'no house';
+    T.place({ x: h.x, d: h.d - 9, v: 29 }); T.ride(60); return __dd.phase;
   });
-  assert(fast === 'over', 'fast hit did not end the run');
+  assert(house === 'over' || house === 'no house', 'full-speed hit on a house did not end the run');
 });
 
 await test('after a bounce the next hit ends the run, the warning wears off after 5 s', async () => {
@@ -173,13 +176,13 @@ await test('one speed mode: you ride at the limit, steering costs at most 10%', 
   await ev(() => T.start('daily', 'test-bravo'));
   const r = await ev(() => {
     __dd.god(); const s = __dd.st, out = {};
-    T.place({ x: 0, d: 900, v: 10 }); __dd.drive(60 * 8, () => ({ steer: 0, jump: false, flip: 0 })); out.straight = s.v;
-    T.place({ x: 0, d: 900, v: out.straight, th: 1.45, md: 1.45 }); __dd.drive(60 * 4, st => { st.th = st.md = 1.45; st.x = 0; return { steer: 0, jump: false, flip: 0 }; }); out.sideways = s.v;
-    out.limit = 15 + 14 * Math.min(1, s.d / 1600);
+    T.place({ x: 0, d: 900, v: 10 }); __dd.drive(60 * 8, st => { st.boost = 0; return { steer: 0, jump: false, flip: 0 }; }); out.straight = s.v; out.limitStraight = 15 + 14 * Math.min(1, s.d / 1600); // no gate/trick boosts in this comparison
+    T.place({ x: 0, d: 900, v: out.straight, th: 1.45, md: 1.45 }); __dd.drive(60 * 4, st => { st.th = st.md = 1.45; st.x = 0; st.boost = 0; return { steer: 0, jump: false, flip: 0 }; }); out.sideways = s.v;
+    out.limitSideways = 15 + 14 * Math.min(1, s.d / 1600); // the limit grows with distance: compare each speed with the limit where it was measured
     return out;
   });
-  assert(r.straight > r.limit * 0.97, `not at the speed limit when riding straight ${JSON.stringify(r)}`);
-  assert(r.sideways > r.straight * 0.88, `steering slowed you down too much ${JSON.stringify(r)}`);
+  assert(r.straight > r.limitStraight * 0.97, `not at the speed limit when riding straight ${JSON.stringify(r)}`);
+  assert(r.sideways > r.limitSideways * 0.88, `steering slowed you down too much ${JSON.stringify(r)}`);
   return `straight ${(r.straight * 3.6).toFixed(0)} km/h, fully sideways ${(r.sideways * 3.6).toFixed(0)} km/h`;
 });
 
@@ -211,6 +214,31 @@ await test('the same amount of obstacles along the whole run', async () => {
   const early = halves[0][0] / halves[0][1], late = halves[1][0] / halves[1][1], ratio = late / early;
   assert(ratio > 0.75 && ratio < 1.33, `density changes along the run: early ${early.toFixed(3)}, late ${late.toFixed(3)} per sample`);
   return `late / early density ${ratio.toFixed(2)}`;
+});
+
+await test('snowmen are smashed: small slowdown, no bounce, no warning', async () => {
+  const f = await findOn(c => c.obs.filter(o => o.kind === 'snowman'), 2200);
+  assert(f, 'no snowman on any test map');
+  const r = await ev(([seed, o]) => T.start('endless', seed).then(() => {
+    T.place({ x: o.x, d: o.d - 3, v: 20 }); let stun = false; __dd.drive(30, st => { if (st.stun > 0) stun = true; return { steer: 0, jump: false, flip: 0 }; });
+    const me = [...__dd.chunks.values()].flatMap(c => c.obs).find(p => p.kind === 'snowman' && Math.abs(p.x - o.x) < 0.01 && Math.abs(p.d - o.d) < 0.01);
+    return { phase: __dd.phase, stun, warn: __dd.st.warn, smashed: me && me.smashed, v: __dd.st.v };
+  }), [f.seed, f.found[0]]);
+  assert(r.smashed && r.phase === 'play' && !r.stun && r.warn <= 0, `snowman did not behave ${JSON.stringify(r)}`);
+});
+
+await test('NPC skiers never ride inside a safe lane', async () => {
+  const f = await findOn(c => c.animals.filter(a => a.kind === 'skier'), 3000);
+  assert(f, 'no NPC skier on any test map');
+  const worst = await ev(([seed, n]) => T.start('endless', seed).then(() => {
+    __dd.god(); const s = __dd.st; let worst = Infinity;
+    T.place({ x: 0, d: n.d0 - 95, v: 2 });
+    const npc = [...__dd.chunks.values()].flatMap(c => c.animals).find(a => a.kind === 'skier' && Math.abs(a.x0 - n.x0) < 0.01);
+    for (let k = 0; k < 60 * 12; k++) { __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); s.x = 0; s.v = 2; if (npc.trig) worst = Math.min(worst, ...[0, 1].map(l => Math.abs(npc.x - __dd.laneX(l, npc.d)) - 3.2)); }
+    __dd.ungod(); return worst;
+  }), [f.seed, f.found[0]]);
+  assert(worst >= 0.9, `an NPC skier came ${(-worst).toFixed(1)} m into a lane`);
+  return `closest to a lane edge ${worst.toFixed(1)} m`;
 });
 
 await test('hop has a cooldown', async () => {

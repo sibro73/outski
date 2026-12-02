@@ -1,9 +1,9 @@
 import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
-import { chunks, ensureChunks, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
+import { chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
 import { roofOff } from './houses.js';
 import { PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
 import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
-import { BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
+import { BIOME_NAMES, EDGE, FIN, ICE, L, LANE, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
 import RULES from '../../rules.json';
@@ -136,7 +136,8 @@ let phase = 'menu', mode = 'daily', st, introT = 0, introDur = 4.6, introFull = 
 const runsByMode = { daily: 0, endless: 0 };
 let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-let GOD = false;
+let GOD = false, MOVERS = true; // MOVERS: debug switch for tests about static obstacles
+const HARD = new Set(['hut', 'church', 'pylon']);
 const VMAX = RULES.maxSpeed;
 const CRASH_V = 0.6 * VMAX; // hitting something at or above this speed ends the run, below it you bounce off
 // speed limit grows with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from 1600 m
@@ -149,6 +150,7 @@ const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
 const BOOST_V = 4;        // m/s above the limit while a boost lasts
 const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jump)
 const ROLL_DRIFT = 4;      // m/s sideways while rolling: the roll carries you towards its side
+const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
 const HOP_COOLDOWN = 1.2;  // seconds on the snow between hops, so you can't hop through a whole forest
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
@@ -178,7 +180,7 @@ function award(label, pts, kick, boostT) {
     const p = Math.round(pts * st.mult); st.bonus += p;
     popup(label, `+${fmt(p)}${st.mult > 1 ? ` · ×${st.mult}` : ''}`);
     st.mult = Math.min(5, st.mult + 1); st.multT = 4;
-  } else popup(label, 'Speed boost');
+  } else popup(label, kick > 0 ? 'Speed boost' : '');
   sfx('boost');
 }
 // ramp: a trick jump (kicker, wind lip, roof): left/right spins, up/down flips, it scores
@@ -243,10 +245,10 @@ function step(dt, inp) {
   st.drop = drop;
   // One speed mode: you always accelerate towards the current speed limit (it grows with distance, see vmaxAt).
   // Riding sideways costs at most TURN_LOSS; boosts push you above the limit for a moment.
-  const vm = vmaxAt(st.d), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) + (st.boost > 0 ? BOOST_V : 0);
-  let a = clamp((target - st.v) * 0.6, -4, 3.5);
+  const onRoadNow = !st.air && surf === ROAD; // cleared road: at most ROAD_SPEED of the limit, hop over it
+  const vm = vmaxAt(st.d), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) * (onRoadNow ? ROAD_SPEED : 1) + (st.boost > 0 && !onRoadNow ? BOOST_V : 0);
+  let a = clamp((target - st.v) * (onRoadNow ? 3 : 0.6), onRoadNow ? -14 : -4, 3.5);
   if (!st.air) {
-    if (surf === ROAD) a -= 16; // cleared road brakes hard: hop over it
     // mogul fields shake you and slow you down unless you ride straight through
     st.wob = mogulAt(st.x, st.d) * (Math.abs(st.th) < 0.3 ? 0.25 : 1);
     if (st.wob > 0.2) a -= 6 * st.wob;
@@ -288,8 +290,14 @@ function step(dt, inp) {
 
   // obstacles, close calls, coins (nothing can hit you after the finish line)
   if (!st.finished) for (const c of near) {
-    for (const an of c.animals) {
-      if (!an.trig && st.d > an.d - 55 && Math.abs(st.x - an.x0) < 70) { an.trig = true; an.t0 = st.t; }
+    if (MOVERS) for (const an of c.animals) {
+      if (an.kind === 'skier') {
+        if (!an.trig && st.d > an.d0 - 90) { an.trig = true; an.t0 = st.t; }
+        if (an.trig) moveNpc(an, st.t - an.t0);
+        continue;
+      }
+      const reach = an.kind === 'sled' ? 60 : 55;
+      if (!an.trig && st.d > an.d - reach && Math.abs(st.x - an.x0) < 90) { an.trig = true; an.t0 = st.t; }
       if (an.trig) { const x = an.x0 + an.dir * an.sp * (st.t - an.t0); if (Math.abs(x) < EDGE) an.x = x; }
     }
     if (!GOD && !st.air && st.yOff < 0.2) for (const cv of c.crevs) if (inCrevasse(cv, st.x, st.d)) {
@@ -299,13 +307,22 @@ function step(dt, inp) {
     }
     for (const o of c.obs) {
       if (Math.abs(o.d - st.d) > o.rad + 3.5) continue;
+      if (o.kind === 'snowman') { // soft: ride through, small slowdown, no bounce and no warning
+        if (!o.smashed && st.yOff < o.h && Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35) {
+          o.smashed = true; hideInstance(c.propMeshes.snowman, o.idx); st.v *= 0.85; shake = Math.max(shake, 0.2);
+          const y = height(o.x, o.d); for (let k = 0; k < 40; k++) emit(o.x, y + 0.5 + Math.random() * 1.5, -o.d, (Math.random() - 0.5) * 6, 1 + Math.random() * 4, (Math.random() - 0.5) * 6);
+          award('Smash!', 80, 0, 0);
+        }
+        continue;
+      }
       const dx = Math.abs(o.x - st.x);
       if (dx > o.rad + 2) continue;
       const touching = o.shape === 'box' ? inBox(o, st.x, st.d, 0.35) : Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35;
       // things with snow on top only hit you when you are below their surface (more than a step on the snow, a little in the air)
       const limit = o.top ? o.top(st.x, st.d) - (st.air ? AIR_ASSIST : STEP_UP) : o.h;
       if (!GOD && st.inv <= 0 && st.yOff < limit && touching) {
-        if (st.v >= CRASH_V || st.warn > 0) { wipeout(st.v >= CRASH_V ? 'crash' : 'crash2'); return; }
+        // first hit bounces (orange warning), a second one during the warning crashes; buildings and pylons at speed always crash
+        if (st.warn > 0 || (HARD.has(o.kind) && st.v >= CRASH_V)) { wipeout(st.warn > 0 ? 'crash2' : 'crash'); return; }
         bounce(o); break;
       }
       if (!o.shape && !o.cc && prevD < o.d && st.d >= o.d && !st.air && st.stun <= 0 && st.inv <= 0 && dx > o.rad + 0.35 && dx < o.rad + 1.3) {
@@ -337,6 +354,13 @@ function step(dt, inp) {
     st.finishMs = Math.round((st.t - over) * 1000); st.finished = true;
     sfx('finish'); endRun('finish');
   }
+}
+// NPC skier: slow carving down the slope, pushed out of the safe lanes so they never block them
+function moveNpc(an, t) {
+  const d = an.d0 + an.sp * t; let x = an.x0 + an.amp * Math.sin(an.w * t + an.ph);
+  for (const k of [0, 1]) { const lx = laneX(k, d), m = LANE + 1.2; if (Math.abs(x - lx) < m) x = lx + (Math.sign(x - lx) || 1) * m; }
+  x = clamp(x, -PLAY + 1, PLAY - 1);
+  an.heading = Math.atan2(x - an.x, Math.max(0.01, d - an.d)); an.x = x; an.d = d;
 }
 // slow hit: bounce off the obstacle, lose half the speed, wobble briefly
 function bounce(o) {
@@ -685,6 +709,7 @@ function frame(nowT) {
     for (const cn of c.coins) if (!cn.taken) cn.mesh.rotation.y += dt * 3;
     for (const an of c.animals) {
       an.mesh.position.set(an.x, height(an.x, an.d), -an.d);
+      if (an.kind === 'skier' && an.trig) an.mesh.rotation.set(-Math.atan(S), -(an.heading || 0), Math.sin(an.w * (st.t - an.t0) + an.ph) * 0.25, 'YXZ');
       const moving = an.trig && Math.abs(an.x) < EDGE - 1;
       an.legs.forEach((lg, j) => { lg.rotation.z = moving ? Math.sin(clock * 12 + j * Math.PI * (j % 3 ? 1 : 0.5)) * 0.6 : 0; });
     }
@@ -751,4 +776,4 @@ setupWorld(TODAY, true);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, movers(on) { MOVERS = on; }, laneX: (k, d) => laneX(k, d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
