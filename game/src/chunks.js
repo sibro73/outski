@@ -3,7 +3,7 @@ import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { matKerb, matZebra, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
-import { cliffNear, evenAt, secEdges, slopeAt, laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
+import { baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
 const chunks = new Map();
 // flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
@@ -257,6 +257,13 @@ function buildChunk(i) {
     if (biome(x, d) !== GLACIER || r() > 0.55 || inLane(x, d, rad + 0.6) || !free(x, d, rad, rad, 1) || nearRampTall(x, d, rad)) continue;
     P.serac.push({ x, d, y: height(x, d) - 0.4, ry, sx: rad, sy: hgt / 1.6, sz: rad * 0.8 }); obs.push({ kind: 'serac', x, d, rad: rad * 0.85, h: 99 }); block(x, d, rad, rad);
   }
+  const pieces = piecesIn(d0, d1);
+  // highlight "Ice canyon": seracs wall in a safe lane on both sides, every ~6 m
+  for (const p of pieces) if (p.type === 'Ice canyon') for (let d = Math.max(d0 + 1, p.a); d < Math.min(d1 - 1, p.a + p.len); d += 5.5 + r() * 1.5) for (const side of [-1, 1]) {
+    const rad = (0.8 + r() * 0.4) * AS, hgt = (3 + r() * 3) * AS, x = laneX(p.k, d) + side * (laneHalf(d) + 1.4 + rad);
+    if (Math.abs(x) > PLAY - 1 || inLane(x, d, rad + 0.6) || inAnyCrev(x, d, rad + 1) || !free(x, d, rad, rad, 0.2)) continue;
+    P.serac.push({ x, d, y: height(x, d) - 0.4, ry: r() * 6, sx: rad, sy: hgt / 1.6, sz: rad * 0.8 }); obs.push({ kind: 'serac', x, d, rad: rad * 0.85, h: 99 }); block(x, d, rad, rad);
+  }
   // ice spikes: big shard clusters (solid) and knee-high spike fields (hop over them) on glaciers ...
   const addSpike = (x, d, big) => {
     const rad = (big ? 1 + r() * 0.6 : 0.6 + r() * 0.3) * AS, hgt = big ? (1.4 + r() * 1.1) * AS : 0.25 + r() * 0.1; // small fields stay knee-high, a hop clears them
@@ -275,7 +282,7 @@ function buildChunk(i) {
     if (Math.abs(x) < PLAY - 2 && lakeMask(lake, x, d) === 0) addSpike(x, d, r() < 0.25);
   }
   // coins: at most one line per chunk, kept fully inside it, so two lines never lie on top of each other
-  if (r() < 0.55) {
+  if (r() < 0.55 && !pieces.some(p => p.type === 'Hollow way')) {
     const n = 5 + Math.floor(r() * 4), len = (n - 1) * 3.2, x = rx(6), cd = d0 + 3 + r() * (L - 6 - len), ph = r() * 6.28;
     for (let q = 0; q < n; q++) { const d = cd + q * 3.2, cx = x + Math.sin(q * 0.7 + ph) * 1.6; if (d >= 25 && !inAnyCrev(cx, d, 1.5)) coins.push({ x: cx, d }); }
   }
@@ -284,6 +291,27 @@ function buildChunk(i) {
     const x0 = rx(14);
     if (biome(x0, d0 + 30) === PLAINS && !zoneAt(d0) && !zoneAt(d1))
       for (let k = 0; k < 5; k++) { const gx = x0 + (k % 2 ? 4 : -4), gd = d0 + 8 + k * 10; gates.push({ x: gx, d: gd, w: 2.2, passed: false }); for (const s of [-1, 1]) P.gate.push({ x: gx + s * 2.2, d: gd, color: k % 2 }); }
+  }
+  // highlight "Slalom": six gates swinging around a safe lane; "Hollow way": coins up on the snow banks
+  for (const p of pieces) {
+    if (p.type === 'Slalom') for (let k = 0; k < 6; k++) {
+      const gd = p.a + 8 + k * 12; if (gd < d0 || gd >= d1) continue;
+      const gx = clamp(laneX(p.k, gd) + (k % 2 ? 3.2 : -3.2), -PLAY + 3, PLAY - 3);
+      gates.push({ x: gx, d: gd, w: 2.2, passed: false }); for (const s of [-1, 1]) P.gate.push({ x: gx + s * 2.2, d: gd, color: k % 2 });
+    }
+    if (p.type === 'Hollow way') for (let d = p.a + 12; d < p.a + p.len - 10; d += 3.2) {
+      if (d < d0 || d >= d1) continue;
+      const side = Math.floor((d - p.a) / 20) % 2 ? 1 : -1, x = laneX(p.k, d) + side * (laneHalf(d) + 3.2); // ride up the bank to get them
+      if (Math.abs(x) < PLAY - 1) coins.push({ x, d, kind: 'bank' });
+    }
+  }
+  // coin arcs high over the kickers, along the flight at the speed you can have there: only a fast, straight take-off gets them
+  for (const rp of ramps) if (!rp.lip) {
+    const v = baseSpeedAt(rp.d) * slopeSpeed(rp.d) * 0.97, vy = rampLaunchV(rp, v), lip = rp.d + rp.len / 2;
+    for (let t = 0.3; t < vy / 6.85 - 0.25; t += 0.22) {
+      const rel = rp.h + vy * t - 6.85 * t * t, d = lip + v * t;
+      if (rel > 2) coins.push({ x: rp.x, d, y: height(rp.x, d) + rel + 0.9, kind: 'arc' });
+    }
   }
   // cable span between two pylons on both sides, with moving chairs
   const addCable = (fx, pd, bd, ph) => {
@@ -319,6 +347,11 @@ function buildChunk(i) {
       && !nearRamp(x, d, HD) && !inAnyCrev(x, d, HD + 2) && !reserved(x, d, HD);
   };
   const addHouse = h => { huts.push(h); block(h.x, h.d, HOUSE.rw * h.s * h.sx, HOUSE.rd * h.s); };
+  // highlight "Roof chain": three rideable chalets in a row down the slope, hop from roof to roof
+  for (const p of pieces) if (p.type === 'Roof chain') for (const hd of p.houses) {
+    const h = newHouse(p.x + (r() - 0.5) * 1.5, hd, true, false, false);
+    if (houseOk(h)) addHouse(h);
+  }
   for (const z of new Set([zoneAt(d0), zoneAt(d0 + L / 2), zoneAt(d1 - 1)])) {
     if (!z || z.type !== VILLAGE) continue;
     const ma = Math.max(d0, z.a + 8), mb = Math.min(d1, z.b - 8);
@@ -362,7 +395,8 @@ function buildChunk(i) {
     // fences in short runs below the cross roads
     for (const c of cross) for (let x = -PLAY + 2; x < PLAY - 2; x += 4) {
       const fd = c + RW / 2 + 1.4;
-      if (r() < 0.45 || inLane(x, fd, 2.6) || nearRamp(x, fd, 2.1) || !free(x, fd, 2.1, 0.3, 0.3)) continue;
+      const blocksRoof = huts.some(h => h.ride && Math.abs(x - h.x) < HOUSE.rw * h.s * h.sx + 2.6 && fd < h.d && h.d - fd < HOUSE.rd * h.s + 8); // keep the run-up to a rideable roof open
+      if (r() < 0.45 || blocksRoof || inLane(x, fd, 2.6) || nearRamp(x, fd, 2.1) || !free(x, fd, 2.1, 0.3, 0.3)) continue;
       P.fence.push({ x, d: fd, rz: Math.atan((height(x + 2, fd) - height(x - 2, fd)) / 4) }); obs.push(boxObs('fence', x, fd, 2.05, 0.12, 0, 0.6)); block(x, fd, 2.1, 0.3);
     }
   }
@@ -571,7 +605,7 @@ function buildChunk(i) {
     else { a.mesh = makeSnowmobile(); a.legs = []; a.mesh.rotation.y = a.dir > 0 ? 0 : Math.PI; }
     a.mesh.scale.setScalar(AS); a.mesh.position.set(a.x, height(a.x, a.d), -a.d); g.add(a.mesh); obs.push(a);
   }
-  coins.forEach((c, k) => { c.idx = k; c.y = height(c.x, c.d) + 1.0; });
+  coins.forEach((c, k) => { c.idx = k; if (c.y === undefined) c.y = height(c.x, c.d) + 1.0; });
   const coinMeshes = addInstances(g, [{ geo: coinGeo, mat: matCoin }], coins.map(c => ({ x: c.x, d: c.d, y: c.y, ry: c.d, sx: COIN_SCALE })), false);
   obs.push(...cars);
   const carMeshes = CAR_TYPES.map((T, type) => { // one instanced set per car type

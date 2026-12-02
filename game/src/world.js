@@ -8,7 +8,7 @@ const setWorld = w => { world = w; };
 function makeWorld(seed, finite) {
   const r = rngFor('world:' + seed);
   return { seed, finite, p: [...Array(16)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3),
-    zones: [], zoneRng: rngFor('zones:' + seed), secs: [], secRng: rngFor('sections:' + seed), lifts: [], liftRng: rngFor('lifts:' + seed), cells: new Map() };
+    zones: [], zoneRng: rngFor('zones:' + seed), secs: [], secRng: rngFor('sections:' + seed), pieces: [], pieceRng: rngFor('pieces:' + seed), lifts: [], liftRng: rngFor('lifts:' + seed), cells: new Map() };
 }
 function ihash(a, b, s) {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ s;
@@ -77,12 +77,92 @@ const cliffNear = (d, m = 0) => [secAt(d + 4 + m), secAt(d), secAt(d - CLIFF_LAN
 // cliff edges between d0 and d1 (for the orange edge line)
 const secEdges = (d0, d1) => (d1 < SEC_START ? [] : secList(d1)).filter(c => c.type === CLIFF && c.edge >= d0 && c.edge < d1).map(c => c.edge);
 const evenAt = d => { const c = secAt(d); return !c || c.type === NORMAL || c.type === STEEP || c.type === FLAT; };
+// ---------- speed limit and kicker launch (shared by the physics and the coin arcs over the kickers) ----------
+// speed limit grows steadily with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from VFULL m
+const VMAX = RULES.maxSpeed, VMIN = 15, VFULL = 1000, SLOPE_SPEED = 0.37;
+const baseSpeedAt = d => VMIN + (VMAX - VMIN) * clamp(d / VFULL, 0, 1);
+// steep sections raise the limit, flat ones lower it (±15% at the extremes)
+const slopeSpeed = d => clamp(1 + SLOPE_SPEED * (slopeAt(d) - S) / S, 0.82, 1.18);
+const RAMP_LIFT = Math.sqrt(1.3); // kicker jumps fly 30% higher than the base values in RAMPS
+// the faster you hit the kicker, the more it throws you up (up to 1.6x the linear launch at top speed)
+const rampLaunchV = (r, v) => RAMP_LIFT * (r.vy0 + v * r.vyk * (1 + 0.6 * clamp((v - 15) / (VMAX - 15), 0, 1)));
+
+// ---------- highlights: a built scene every ~150 m ----------
+// Chosen from the seed and the surroundings: villages get a jump over the cross road or a chain of rideable roofs,
+// glaciers an ice canyon (seracs walling in a safe lane), open ground a line of three kickers, a slalom or a hollow
+// way (the safe lane sunk between snow banks). Generated in order, like zones and sections.
+const PIECES = ['Jump line', 'Road jump', 'Roof chain', 'Ice canyon', 'Hollow way', 'Slalom'];
+const [JUMP_LINE, ROAD_JUMP, ROOF_CHAIN, ICE_CANYON, HOLLOW, SLALOM] = PIECES;
+function pieceList(upTo) {
+  const w = world, list = w.pieces, r = w.pieceRng;
+  while (!list.length || list[list.length - 1].a < upTo) {
+    const prev = list[list.length - 1];
+    const a = !prev ? 170 + r() * 30 : prev.type ? prev.a + prev.len + 45 + r() * 45 : prev.a + 30; // after an empty try: look again 30 m on
+    const u = r(), k = r() < 0.5 ? 0 : 1, z = zoneAt(a + 30), zNext = zoneList(a + 200).find(q => q.a > a + 30);
+    let p = null;
+    if (w.finite && a > FIN - 140) p = null; // the finish stays clean
+    else if (z && z.type === VILLAGE) {
+      const c = z.cross.find(q => q > a + 20 && q < a + 80);
+      p = (c !== undefined && u < 0.55 && roadJump(a, c, r)) || roofChain(a, z, r);
+    } else if (z) p = z.b - a > 60 ? { a, len: Math.min(80, z.b - a - 5), type: ICE_CANYON, k } : null;
+    else if (!cliffNear(a + 40, 50)) {
+      const room = zNext ? zNext.a - a - 10 : 999; // open ground before the next village / glacier
+      const tries = [() => room > 140 && jumpLine(a, r), () => room > 85 && biome(laneX(k, a + 40), a + 40) === FOREST && [a, a + 40, a + 80].every(evenAt) && { a, len: 80, type: HOLLOW, k },
+        () => room > 85 && { a, len: 80, type: SLALOM, k }];
+      const order = u < 0.45 ? [0, 1, 2] : u < 0.75 ? [1, 0, 2] : [2, 0, 1];
+      for (const t of order) { p = tries[t](); if (p) break; }
+    }
+    list.push(p || { a, len: 0, type: null });
+  }
+  return list;
+}
+// an x for something of half width hw that stays out of both safe lanes from d0 to d1
+function offLaneX(d0, d1, hw, r) {
+  for (let t = 0; t < 24; t++) {
+    const x = (r() * 2 - 1) * (PLAY - hw - 2);
+    let ok = true;
+    for (let d = d0; d <= d1 && ok; d += 4) ok = !inLane(x, d, hw + 1);
+    if (ok) return x;
+  }
+  return null;
+}
+function jumpLine(a, r) {
+  if (![a, a + 60, a + 120].every(evenAt)) return null;
+  const sizes = [0, 1, 1], ds = [a + 10, a + 66, a + 122]; // 56 m apart: the flight off a medium kicker at top speed fits in between
+  const x = offLaneX(a, a + 130, RAMPS[1].w, r);
+  if (x === null) return null;
+  return { a, len: 140, type: JUMP_LINE, ramps: ds.map((d, j) => ({ x: x + (r() - 0.5) * 2, d, size: sizes[j], ...RAMPS[sizes[j]] })) };
+}
+function roadJump(a, c, r) {
+  const d = c - 15, x = offLaneX(c - 25, c + 25, RAMPS[1].w + 1, r); // kicker 15 m above the road: you fly over the traffic
+  return x === null ? null : { a, len: c + 30 - a, type: ROAD_JUMP, c, ramps: [{ x, d, size: 1, ...RAMPS[1] }] };
+}
+function roofChain(a, z, r) {
+  const x = offLaneX(a, a + 60, 5.5, r);
+  return x === null ? null : { a, len: 62, type: ROOF_CHAIN, x, houses: [0, 1, 2].map(j => a + 10 + j * 19) };
+}
+// the highlight covering d (or null)
+function pieceAt(d) {
+  const list = pieceList(d + 1);
+  for (let k = list.length - 1; k >= 0; k--) { const p = list[k]; if (p.a <= d) return p.type && d < p.a + p.len ? p : null; }
+  return null;
+}
+const piecesIn = (d0, d1) => pieceList(d1 + 1).filter(p => p.type && p.a < d1 && p.a + p.len > d0);
+// hollow way: the safe lane runs between snow banks 2.4 m high
+function pieceShape(x, d) {
+  if (d < 150) return 0;
+  const p = pieceAt(d);
+  if (!p || p.type !== HOLLOW) return 0;
+  const env = smooth((d - p.a) / 10) * smooth((p.a + p.len - d) / 10);
+  return 2.4 * env * smooth((Math.abs(x - laneX(p.k, d)) - laneHalf(d) - 1.5) / 4);
+}
+
 // the section type at d, for tests and the debug view
 const sectionAt = d => { const c = secAt(d); return c ? SEC_NAMES[c.type] : 'Start'; };
 
 function baseHeight(x, d, noTerrace) {
   const w = world;
-  let h = -profile(d) + secShape(secAt(d), x, d);
+  let h = -profile(d) + secShape(secAt(d), x, d) + pieceShape(x, d);
   h += 1.6 * Math.sin(x * 0.06 + w.p[0]) * Math.sin(d * 0.035 + w.p[1]);
   h += 0.7 * Math.sin(d * 0.09 + x * 0.04 + w.p[2]);
   h += 0.35 * Math.sin(x * 0.21 + w.p[3]) * Math.cos(d * 0.13 + w.p[4]);
@@ -282,7 +362,8 @@ const RAMPS = [
 // ramp plus its landing corridor (len metres beyond the lip), a little wider further down since you can take off at an angle
 // intermediate times in the daily: three checkpoints split the run into four equal sections, the fourth ends at the finish
 const CHECKS = [1, 2, 3].map(k => Math.round(FIN * k / 4));
-const rampZone = (o, x, d, m, len = o.clear) => d > o.d - o.len - m && d < o.d + len && Math.abs(o.x - x) < m + o.w + 0.5 + Math.min(6, Math.max(0, d - o.d) * 0.25);
+// (from 15 m above the kicker: the run-in stays free too)
+const rampZone = (o, x, d, m, len = o.clear) => d > o.d - o.len / 2 - 15 - m && d < o.d + len && Math.abs(o.x - x) < m + o.w + 0.5 + Math.min(6, Math.max(0, d - o.d) * 0.25);
 // lakes and creeks stay clear
 function reservedAt(x, d, m = 0) {
   const i = Math.floor(d / L);
@@ -296,6 +377,8 @@ function rampsOf(i) {
   let list = w.rampCells.get(i);
   if (list) return list;
   list = []; w.rampCells.set(i, list);
+  for (const p of piecesIn(i * L - 200, (i + 1) * L + 10)) if (p.ramps) for (const rp of p.ramps) if (rp.d >= i * L && rp.d < (i + 1) * L) list.push(rp);
+  if (piecesIn(i * L - 30, (i + 1) * L + 30).length) return list; // no random kickers in or next to a highlight
   const r = rngFor(w.seed + ':ramps' + i), d0 = i * L, diff = difficulty(d0), rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
   const crevs = []; for (let k = i - 1; k <= i + 3; k++) crevs.push(...cell(k).crevs);
   const clearOfCrevs = o => !crevs.some(c => rampZone(o, c.x, c.d, c.len / 2 + 2));
@@ -352,4 +435,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

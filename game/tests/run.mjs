@@ -233,7 +233,7 @@ await test('coins: one line at most per 60 m, lines never overlap', async () => 
   for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
     await ev(seed => T.start('daily', seed), seed);
     res.push(await ev(() => {
-      const coins = T.scan(2200, c => c.coins.map(k => Object.assign(k, { chunk: c.i }))); // original objects, so each coin counts once
+      const coins = T.scan(2200, c => c.coins.filter(k => !k.kind).map(k => Object.assign(k, { chunk: c.i }))); // original objects, so each coin counts once; arcs over kickers and hollow-way banks are their own thing
       let close = 0; // coins of different lines (chunks) closer than 2.5 m
       for (const a of coins) for (const b of coins) if (a.chunk < b.chunk && Math.hypot(a.x - b.x, a.d - b.d) < 2.5) close++;
       const perChunk = new Map(); for (const k of coins) perChunk.set(k.chunk, (perChunk.get(k.chunk) || 0) + 1);
@@ -250,7 +250,8 @@ await test('spinning on a jump barely changes your direction', async () => {
   const r = await ev(([seed, rp]) => T.start('endless', seed).then(() => {
     __dd.god(); T.place({ x: rp.x, d: rp.d - rp.len / 2 - 4, v: 24 });
     let th0 = null, th1 = 0, spin = 0;
-    __dd.drive(240, st => { if (st.air && th0 === null) th0 = st.th; if (st.air) { th1 = st.th; spin = st.spin; } return { steer: st.air ? 1 : 0, jump: false, flip: 0 }; });
+    let landed = false; // only the first flight counts (another jump may follow)
+    __dd.drive(240, st => { if (st.air && !landed) { if (th0 === null) th0 = st.th; th1 = st.th; spin = Math.max(spin, Math.abs(st.spin)); } else if (th0 !== null) landed = true; return { steer: st.air ? 1 : 0, jump: false, flip: 0 }; });
     __dd.ungod(); return { turn: Math.abs(th1 - (th0 || 0)), spin };
   }), [f.seed, f.found[0]]);
   assert(r.spin > 3, `no spin happened ${JSON.stringify(r)}`);
@@ -297,7 +298,7 @@ await test('houses: walls are deadly, rideable roofs can be ridden over', async 
   const r = await ev(async () => {
     const huts = T.scan(2200, c => c.huts);
     const res = { houses: huts.length, rideable: huts.filter(h => h.ride).length };
-    const fresh = async () => { await T.start('daily', 'test-alpha'); __dd.god(); T.scan(2200, () => []); __dd.ungod(); };
+    const fresh = async () => { await T.start('daily', 'test-alpha'); __dd.god(); T.scan(2200, () => []); __dd.ungod(); __dd.movers(false); }; // no traffic: this is about the houses
     const ride = huts.find(h => h.ride);
     if (ride) { await fresh(); T.place({ x: ride.x, d: ride.d - 9, v: 12 }); let onRoof = false; __dd.drive(120, st => { if (!st.air && st.yOff > 0.5) onRoof = true; return { steer: 0, jump: false }; }); res.rode = onRoof; res.alive = __dd.phase === 'play'; }
     // a solid house: riding straight at its uphill wall stops you
@@ -306,6 +307,7 @@ await test('houses: walls are deadly, rideable roofs can be ridden over', async 
     const h = huts[0], side = h.x > 0 ? -1 : 1; // approach the side wall from the middle of the slope
     await fresh(); T.place({ x: h.x - side * 6, d: h.d - 1, v: 8, th: side * 1.2, md: side * 1.2 }); __dd.drive(90, () => ({ steer: 0, jump: false }));
     res.wallHit = __dd.phase !== 'play';
+    __dd.movers(true);
     return res;
   });
   assert(r.houses > 0, 'no houses');
@@ -421,10 +423,10 @@ await test('tutorial in the first run: slow motion and key hints, only once', as
   assert(slow <= 0.2 && normal === 1, `no slow motion while the hint was shown (${slow} vs ${normal})`);
   // a tree straight ahead
   await ev(() => {
-    __dd.god(); const trees = T.scan(650, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
+    const trees = T.scan(650, c => c.obs.filter(o => o.kind === 'tree' && Math.abs(o.x) < 25));
     const huts = T.scan(700, c => c.huts.concat(c.crevs));
     const t = trees.find(o => o.d > 150 && trees.every(p => p === o || Math.hypot(p.x - o.x, p.d - o.d) > 5) && huts.every(h => Math.abs(h.d - o.d) > 50)); // no roof hint first
-    T.place({ x: t.x, d: t.d - 22, v: 12 }); __dd.ensure();
+    __dd.god(); T.place({ x: t.x, d: t.d - 22, v: 12 }); __dd.ensure(); // scan() switches god mode off
   });
   await page.waitForFunction(() => __dd.tut.cur === 'tree', null, { timeout: 15000 }).catch(async e => { throw new Error('tree hint: ' + JSON.stringify(await ev(() => ({ tut: __dd.tut, d: __dd.st.d, x: __dd.st.x, phase: __dd.phase })))); });
   await page.keyboard.press('Space');
@@ -470,7 +472,7 @@ await test('cars stream across village roads: riding into one is fatal, a hop cl
     return ev(({ p, hop }) => {
       const s = __dd.st; T.place({ x: 0, d: p.d - 4.5, v: 10 }); s.t = p.t; __dd.movers(true);
       let n = 0;
-      for (; n < 120 && __dd.phase === 'play' && s.d < p.d + 1.4; n++) /* just past this lane */ __dd.drive(1, () => ({ steer: 0, jump: hop && n === 6 }));
+      for (; n < 120 && __dd.phase === 'play' && s.d < p.d + 1.4; n++) /* just past this lane */ __dd.drive(1, () => ({ steer: 0, jump: hop && n === 2 })); // hop ~4 m before the car
       return { phase: __dd.phase, d: +(s.d - p.d).toFixed(1), y: +s.yOff.toFixed(2) };
     }, { p, hop });
   };
@@ -579,6 +581,31 @@ await test('terrain sections: steep is faster than flat, rollers and cliffs thro
   });
   assert(sp && sp.steep > sp.flat + 10, `steep should be clearly faster than flat ${JSON.stringify(sp)}`);
   return `air: ${flights.map(f => `${f.kind} ${f.air}s/${f.top}m`).join(', ')}; steep ${sp.steep} vs flat ${sp.flat} km/h`;
+});
+
+await test('highlights: a built scene every ~150 m, road jump clears the traffic, coin arcs over kickers', async () => {
+  const types = new Set(); let minPer = 99, jumpGap = 999, road = null, arc = null;
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta']) {
+    await ev(seed => T.start('daily', seed), seed);
+    const r = await ev(() => {
+      const ps = __dd.pieces(0, 950), out = { n: ps.length, types: ps.map(p => p.type), gaps: [], road: null, arc: null };
+      for (const p of ps) if (p.type === 'Jump line') for (let k = 1; k < p.ramps.length; k++) out.gaps.push(p.ramps[k].d - p.ramps[k - 1].d);
+      const ride = (x, d, v, n, god) => { __dd.god(); T.place({ x, d, v }); if (!god) __dd.ungod(); __dd.st.inv = 0; const c0 = __dd.st.coins; for (let k = 0; k < n && __dd.phase === 'play'; k++) __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); const res = { phase: __dd.phase, coins: __dd.st.coins - c0, d: Math.round(__dd.st.d) }; __dd.ungod(); return res; };
+      const rj = ps.find(p => p.type === 'Road jump');
+      if (rj) { const k = rj.ramps[0]; out.road = { ...ride(k.x, k.d - 20, 22, 150), c: rj.c }; }
+      const jl = ps.find(p => p.type === 'Jump line') || ps.find(p => p.ramps);
+      if (jl) { const k = jl.ramps[0]; out.arc = ride(k.x, k.d - 70, 17, 300, true); } // arrive at the speed limit
+      return out;
+    });
+    r.types.forEach(t => types.add(t)); minPer = Math.min(minPer, r.n); if (r.gaps.length) jumpGap = Math.min(jumpGap, ...r.gaps);
+    if (r.road && !road) road = r.road; if (r.arc && (!arc || r.arc.coins > arc.coins)) arc = r.arc;
+  }
+  assert(minPer >= 3, `only ${minPer} highlights on a daily`);
+  assert(types.size >= 4, `not much variety: ${[...types]}`);
+  assert(jumpGap >= 50, `kickers in a jump line only ${jumpGap} m apart`);
+  assert(road && road.phase === 'play' && road.d > road.c + 5, `the road jump should carry you over the traffic ${JSON.stringify(road)}`);
+  assert(arc && arc.coins >= 3, `coin arc over a kicker not reachable ${JSON.stringify(arc)}`);
+  return `${minPer}+ per daily, ${[...types].join(', ')}; road jump ok; ${arc.coins} arc coins`;
 });
 
 await test('shop: try on, buy and wear an item (offline mode)', async () => {

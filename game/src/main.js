@@ -4,7 +4,7 @@ import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, o
 import { roofOff } from './houses.js';
 import { CHECK_COLORS, PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
 import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
-import { launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, CHECKS, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
+import { baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, CHECKS, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
 import RULES from '../../rules.json';
@@ -190,10 +190,8 @@ let overShownT = 0; // overT when the result appeared (keys right before that do
 let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let GOD = false, MOVERS = true; // MOVERS: debug switch for tests about static obstacles
-const VMAX = RULES.maxSpeed;
-// speed limit grows steadily with distance: VMIN (54 km/h) at the start, full speed (rules.json, 104 km/h) from VFULL m
-const VMIN = 15, VFULL = 1000;
-const vmaxAt = d => VMIN + (VMAX - VMIN) * clamp(d / VFULL, 0, 1);
+// speed limit: grows with distance (world.js baseSpeedAt), steep sections add to it (slopeSpeed)
+const vmaxAt = baseSpeedAt;
 const BRIDGE_V = 15;       // m/s (54 km/h) needed to make it across a snow bridge
 const FLIP_RATE = 7;      // rad/s, a full flip takes ~0.9 s of air
 const TURN_LOSS = 0.1;     // riding fully sideways costs 10% of the speed limit
@@ -204,12 +202,10 @@ const ROLL_RATE = 7;       // rad/s, air roll (up + left/right after a trick jum
 const ROLL_DRIFT = 1.2;    // m/s sideways while rolling: the roll carries you a little towards its side
 const ROAD_SPEED = 0.45;  // share of the speed limit on a cleared village road
 const TH_MAX = 1.5;         // max heading off the fall line (~86°), you can traverse but not ski uphill
-const RAMP_LIFT = Math.sqrt(1.3); // ramp jumps fly 30% higher than the base values in world.js RAMPS
 const SWITCH_RATE = Math.PI / 0.35; // rad/s of the half turn into / out of riding backwards
 const TURN_RATE = 1.2;       // rad/s the heading turns while steering (was 1.7, 30% calmer)
 const ROCK_V = 9;           // landing on a big rock from a jump catapults you up this fast (~3 m, time for a trick)
 const G = 13.7;              // gravity in the air (m/s²)
-const SLOPE_SPEED = 0.37;    // steep sections raise the speed limit, flat ones lower it (±15% at the extremes)
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
@@ -221,7 +217,7 @@ const AVA = { daily: { f: 0.62, acc: 0.0015, cap: 0.8, max: 90 }, endless: { f: 
 function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
-    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, splits: [], revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
+    aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, seen: new Set(), splits: [], revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
     gvy: 0, flip: 0, roll: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
@@ -315,7 +311,7 @@ function step(dt, inp) {
   // One speed mode: you always accelerate towards the current speed limit (it grows with distance, see vmaxAt).
   // Riding sideways costs at most TURN_LOSS; boosts push you above the limit for a moment.
   const onRoadNow = !st.air && surf === ROAD; // cleared road: at most ROAD_SPEED of the limit, hop over it
-  const vm = vmaxAt(st.d) * clamp(1 + SLOPE_SPEED * (slopeAt(st.d) - S) / S, 0.82, 1.18), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) * (onRoadNow ? ROAD_SPEED : 1) + (st.boost > 0 && !onRoadNow ? BOOST_V : 0);
+  const vm = vmaxAt(st.d) * slopeSpeed(st.d), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) * (onRoadNow ? ROAD_SPEED : 1) + (st.boost > 0 && !onRoadNow ? BOOST_V : 0);
   let a = clamp((target - st.v) * (onRoadNow ? 3 : 0.6), onRoadNow ? -14 : -BOOST_FADE, 3.5);
   if (!st.air) {
     // mogul fields shake you and slow you down unless you ride straight through
@@ -345,7 +341,7 @@ function step(dt, inp) {
       const s0 = r.d - r.len / 2, s1 = r.d + r.len / 2;
       if (st.d >= s0 && st.d < s1) rampY = r.h * (st.d - s0) / r.len;
       // the faster you hit the kicker, the more it throws you up (up to 1.6x the linear launch at top speed)
-      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(RAMP_LIFT * (r.vy0 + st.v * r.vyk * (1 + 0.6 * clamp((st.v - 15) / (VMAX - 15), 0, 1))), true); }
+      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(rampLaunchV(r, st.v), true); }
     }
     if (!st.air) {
       const roof = surfaceAt(near, st.x, st.d, st.yOff + STEP_UP), target = Math.max(rampY, roof);
@@ -379,6 +375,7 @@ function step(dt, inp) {
   }
 
   st.tgv = gv; st.hPrev = hNow; st.lastD = st.d; st.lastX = st.x;
+  for (const p of piecesIn(st.d + 20, st.d + 22)) if (!st.seen.has(p.a)) { st.seen.add(p.a); popup(p.type + '!', 'Coming up'); } // highlight ahead
 
   // obstacles, close calls, coins (nothing can hit you after the finish line)
   if (!st.finished) for (const c of near) {
@@ -422,7 +419,7 @@ function step(dt, inp) {
     }
     for (const gt of c.gates) if (!gt.passed && prevD < gt.d && st.d >= gt.d && Math.abs(st.x - gt.x) < gt.w) { gt.passed = true; st.gates++; award('Gate', 60, 0.8, 0.4); }
     for (const cn of c.coins) {
-      if (!cn.taken && st.yOff < 2.4 && Math.abs(cn.d - st.d) < 1.4 && Math.abs(cn.x - st.x) < 1.4) { cn.taken = true; hideInstance(c.coinMeshes, cn.idx); st.coins++; sfx('coin'); pulse('coins'); }
+      if (!cn.taken && Math.abs(cn.d - st.d) < 1.4 && Math.abs(cn.x - st.x) < 1.4 && Math.abs(hNow + st.yOff + 0.9 - cn.y) < 1.6) { /* by height: also the arcs high over kickers */ cn.taken = true; hideInstance(c.coinMeshes, cn.idx); st.coins++; sfx('coin'); pulse('coins'); }
     }
   }
 
@@ -1184,4 +1181,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
