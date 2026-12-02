@@ -331,7 +331,7 @@ function step(dt, inp) {
     }
     for (const gt of c.gates) if (!gt.passed && prevD < gt.d && st.d >= gt.d && Math.abs(st.x - gt.x) < gt.w) { gt.passed = true; st.gates++; award('Gate', 60, 0.8, 0.4); }
     for (const cn of c.coins) {
-      if (!cn.taken && st.yOff < 2.4 && Math.abs(cn.d - st.d) < 1.4 && Math.abs(cn.x - st.x) < 1.4) { cn.taken = true; cn.mesh.visible = false; st.coins++; sfx('coin'); pulse('coins'); }
+      if (!cn.taken && st.yOff < 2.4 && Math.abs(cn.d - st.d) < 1.4 && Math.abs(cn.x - st.x) < 1.4) { cn.taken = true; hideInstance(c.coinMeshes, cn.idx); st.coins++; sfx('coin'); pulse('coins'); }
     }
   }
 
@@ -382,12 +382,55 @@ function bounce(o) {
 }
 // fatal: hit something too fast or fell into a crevasse
 function wipeout(reason) {
+  startFall(reason, st.v);
   st.crashN = (st.crashN || 0) + 1; st.v = 0; st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0; st.roll = 0;
   shake = 1; sfx('crash');
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   const y = height(st.x, st.d);
   for (let k = 0; k < 60; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 8, 2 + Math.random() * 5, (Math.random() - 0.5) * 8);
   endRun(reason);
+}
+// ---------- crash in slow motion ----------
+// After a fatal hit the skier is thrown up and forward, tumbles in slow motion and lands in the snow (or drops into
+// the crevasse). The run is already over at that point; this is only the show. The result appears when it is done.
+let fall = null;
+const SLOWMO = 0.28; // time scale while flying
+const nearestTurn = (cur, target) => target + Math.PI * 2 * Math.round((cur - target) / (Math.PI * 2));
+function startFall(reason, v0) {
+  // thrown up and sideways towards the middle of the slope, only a little forward (not into what you just hit)
+  const into = reason === 'spalte' || reason === 'bridge', fx = Math.sin(st.md), fz = Math.cos(st.md), side = st.x > 0 ? -1 : 1;
+  fall = { into, ts: SLOWMO, x: st.x, d: st.d, y: st.yOff, side, yaw: -st.th, rx: 0, rz: 0, landed: false, after: 0, done: false,
+    vx: into ? fx * 2 : side * (2.5 + v0 * 0.12), vd: into ? fz * 2 : fz * v0 * 0.15, vy: into ? 0.5 : 6 + v0 * 0.1,
+    wx: into ? 1.5 : -(7 + Math.random() * 4), wz: into ? 0 : side * (3 + Math.random() * 3) };
+}
+function updateFall(dt) {
+  const f = fall;
+  f.ts = f.landed ? Math.min(1, SLOWMO + f.after * 1.5) : SLOWMO; // slow while flying, back to normal after the landing
+  const h = dt * f.ts;
+  f.vy -= 13.7 * h; f.x = clamp(f.x + f.vx * h, -PLAY, PLAY); f.d += f.vd * h; f.y += f.vy * h;
+  if (!f.landed) { f.rx += f.wx * h; f.rz += f.wz * h; }
+  // ground = snow or the top of whatever is below (roofs, rocks, logs), like when riding
+  const ground = f.into ? -Infinity : Math.max(0, surfaceAt(nearChunks(), f.x, f.d, Math.max(f.y, 0) + 0.3));
+  if (f.into) { if (f.y < -7) { f.done = true; skier.visible = false; } } // down into the crevasse
+  else if (f.y <= ground && f.vy < 0) {
+    if (!f.landed) { // impact: big snow puff
+      f.landed = true; shake = Math.max(shake, 0.8); sfx('bump');
+      const gy = height(f.x, f.d) + ground; for (let k = 0; k < 60; k++) emit(f.x, gy + 0.3, -f.d, (Math.random() - 0.5) * 7, 1 + Math.random() * 4, (Math.random() - 0.5) * 7);
+    }
+    f.y = ground; f.vy = 0;
+  }
+  if (f.landed) { // slide to a stop and settle face down
+    f.after += dt; const k = 1 - Math.exp(-h * 6);
+    f.vx *= Math.exp(-h * 2.5); f.vd *= Math.exp(-h * 2.5);
+    f.rx = lerp(f.rx, nearestTurn(f.rx, -Math.PI / 2), k); f.rz = lerp(f.rz, nearestTurn(f.rz, 0), k);
+    if (Math.hypot(f.vx, f.vd) > 1 && Math.random() < 0.5) emit(f.x, height(f.x, f.d) + 0.2, -f.d, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2);
+    if (f.after > 1.1) f.done = true;
+  }
+  st.x = f.x; st.d = f.d; // avalanche, chunks and camera follow the body
+  const lie = f.landed ? Math.min(1, f.after * 2) : 0, pivot = lerp(0.9, 0.3, lie); // turn around the body centre, lie low at the end
+  skier.position.set(f.x, height(f.x, f.d) + f.y + pivot, -f.d);
+  skier.rotation.set(f.rx, f.yaw, f.rz, 'YXZ');
+  body.rotation.set(0, 0, 0); body.position.y = -pivot; body.scale.y = 1;
 }
 function crash(ox, od, label = 'Crash') {
   st.stun = 0.85; st.inv = 1.6; st.crashN = (st.crashN || 0) + 1; st.v *= 0.3; st.md = st.th = -st.th * 0.5; st.sv = 0; st.mult = 1; st.multT = 0;
@@ -518,6 +561,7 @@ function requestStart(m) {
 }
 let pendingMode = 'daily';
 function startRun(m, seed) { // seed only used by tests
+  fall = null;
   mode = m;
   setupWorld(seed || (mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
@@ -559,7 +603,7 @@ async function endRun(reason) {
   phase = 'over'; overT = 0; overReason = reason;
   const dist = Math.floor(Math.min(st.maxD, mode === 'daily' ? FIN : Infinity));
   const score = Math.floor(st.maxD) + st.bonus;
-  if (reason !== 'finish') { body.rotation.z = 1.4; body.position.y = reason === 'spalte' || reason === 'bridge' ? -2.5 : -0.4; }
+  if (reason !== 'finish' && !fall) { body.rotation.z = 1.4; body.position.y = -0.4; } // crashes and crevasses are animated by updateFall
   const finished = reason === 'finish';
   const newGhost = finished && mode === 'daily' && saveGhost();
   $('overTitle').textContent = { finish: 'Finished!', lawine: 'Caught by the avalanche', crash: 'Crashed – hit an obstacle too fast', crash2: 'Crashed – second hit right after a bounce', spalte: 'Fell into a crevasse', bridge: 'The snow bridge collapsed – too slow' }[reason];
@@ -659,11 +703,13 @@ function frame(nowT) {
   updateChunkAnims(clock);
   if (phase === 'over') {
     overT += dt;
-    if (overReason !== 'finish') st.aD += st.aV * dt;
-    const ready = overReason === 'finish' ? (st.v < 0.5 && overT > 0.6) || overT > 3 : overT > 1.2; // finish: once you have stopped
+    if (overReason !== 'finish') st.aD += st.aV * dt * (fall ? fall.ts : 1);
+    const ready = overReason === 'finish' ? (st.v < 0.5 && overT > 0.6) || overT > 3 // finish: once you have stopped
+      : fall ? fall.done && overT > 0.3 : overT > 1.2; // crash: once the slow-motion fall is over
     if (ready && $('over').hidden) $('over').hidden = false;
   }
-  if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + 320); // the intro looks back uphill, play only needs a little behind
+  // the intro looks back uphill, play only needs a little behind; ahead only as far as the fog lets you see
+  if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + Math.min(320, pal.ff + 40));
 
   // skier visuals
   const gy = height(st.x, st.d);
@@ -672,6 +718,7 @@ function frame(nowT) {
   if (phase === 'play') body.position.y = -pivot;
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
   updateGhost();
+  if (fall && phase === 'over' && !fall.done) updateFall(dt);
   if (phase === 'play' || phase === 'intro' || st.finished) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
     lean = lerp(lean, tgtLean, 1 - Math.exp(-dt * 10));
@@ -699,14 +746,14 @@ function frame(nowT) {
       }
     }
   }
+  const pdt = fall && phase === 'over' ? dt * fall.ts : dt; // snow puffs slow down with the fall
   for (let k = 0; k < SPN; k++) {
     const p = sp[k];
-    if (p.life > 0) { p.life -= dt; p.vy -= 9 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; spPos[k * 3] = p.x; spPos[k * 3 + 1] = p.y; spPos[k * 3 + 2] = p.z; }
+    if (p.life > 0) { p.life -= pdt; p.vy -= 9 * pdt; p.x += p.vx * pdt; p.y += p.vy * pdt; p.z += p.vz * pdt; spPos[k * 3] = p.x; spPos[k * 3 + 1] = p.y; spPos[k * 3 + 2] = p.z; }
     else spPos[k * 3 + 1] = -1e4;
   }
   spGeo.attributes.position.needsUpdate = true;
   for (const c of chunks.values()) {
-    for (const cn of c.coins) if (!cn.taken) cn.mesh.rotation.y += dt * 3;
     for (const an of c.animals) {
       an.mesh.position.set(an.x, height(an.x, an.d), -an.d);
       if (an.kind === 'skier' && an.trig) an.mesh.rotation.set(-Math.atan(S), -(an.heading || 0), Math.sin(an.w * (st.t - an.t0) + an.ph) * 0.25, 'YXZ');
@@ -723,6 +770,11 @@ function frame(nowT) {
   if (phase === 'play' || phase === 'over') {
     const tp = tpTarget();
     if (phase === 'play' || st.finished) { camPos.lerp(tp.pos, 1 - Math.exp(-dt * 8)); camLook.lerp(tp.look, 1 - Math.exp(-dt * 10)); }
+    else if (fall && !fall.into) { // slow-motion crash: from the side, a bit behind
+      const by = height(fall.x, fall.d) + fall.y + 0.8, cx = fall.x + fall.side * 3, cd = fall.d - 6.5; // behind, towards the middle of the slope
+      camPos.lerp(tmpV.set(cx, Math.max(by + 2.2, height(cx, cd) + 1.5), -cd), 1 - Math.exp(-dt * 3));
+      camLook.lerp(tmpV.set(fall.x, by, -fall.d), 1 - Math.exp(-dt * 6));
+    } else if (fall) camLook.lerp(tmpV.set(fall.x, height(fall.x, fall.d) + fall.y, -fall.d), 1 - Math.exp(-dt * 4)); // look down into the crevasse
     camera.position.copy(camPos); camera.lookAt(camLook);
     const fov = 60 + clamp(st.v / 35, 0, 1) * 16 + (st.boost > 0 ? 6 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, 1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); }

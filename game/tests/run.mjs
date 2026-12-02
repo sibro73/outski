@@ -115,6 +115,22 @@ await test('a first hit only bounces you, even at full speed; houses at full spe
   assert(house === 'over' || house === 'no house', 'full-speed hit on a house did not end the run');
 });
 
+await test('a fatal crash plays the slow-motion fall, then shows the result', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const r = await ev(() => {
+    const h = T.scan(2200, c => c.huts).find(h => !h.ride && h.d > 600);
+    T.place({ x: h.x, d: h.d - 9, v: 29 }); const d0 = h.d - 9; T.ride(60);
+    return { phase: __dd.phase, d0 };
+  });
+  assert(r.phase === 'over', 'the crash did not end the run');
+  await page.waitForTimeout(400);
+  const midFall = await ev(() => document.getElementById('over').hidden);
+  await page.waitForFunction(() => !document.getElementById('over').hidden, null, { timeout: 40000 });
+  const title = await ev(() => document.getElementById('overTitle').textContent);
+  assert(midFall, 'the result covered the slow-motion fall');
+  assert(/Crashed/.test(title), `unexpected result title ${title}`);
+});
+
 await test('after a bounce the next hit ends the run, the warning wears off after 5 s', async () => {
   await ev(() => T.start('daily', 'test-alpha'));
   const r = await ev(() => {

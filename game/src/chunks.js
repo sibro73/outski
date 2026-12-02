@@ -102,16 +102,56 @@ function itemMatrix(it, m = _m) {
   _q.setFromEuler(_e.set(it.rx || 0, it.ry || 0, it.rz || 0)); _s.set(it.sx || 1, it.sy || it.sx || 1, it.sz || it.sx || 1);
   return m.compose(_p.set(it.x, it.y ?? height(it.x, it.d), -it.d), _q, _s);
 }
+// ---------- shared instance pools ----------
+// One InstancedMesh per (geometry, material, shadow) for all loaded chunks, so the number of draw calls does not grow
+// with the number of chunks. A chunk takes slots while it is loaded and gives them back when it is unloaded.
+const pools = new Map(), _hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+let building = null; // handles of the chunk that is being built, so it can free them later
+function growPool(p, cap) {
+  const m = new THREE.InstancedMesh(p.part.geo, p.part.mat, cap);
+  m.castShadow = p.shadow; m.receiveShadow = true;
+  m.frustumCulled = false; // spans all loaded chunks
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.count = 0;
+  if (p.mesh) {
+    m.instanceMatrix.array.set(p.mesh.instanceMatrix.array);
+    if (p.mesh.instanceColor) { m.setColorAt(0, new THREE.Color()); m.instanceColor.array.set(p.mesh.instanceColor.array); }
+    m.count = p.mesh.count; scene.remove(p.mesh); p.mesh.dispose();
+  }
+  p.mesh = m; p.cap = cap; scene.add(m);
+}
+function poolFor(part, shadow) {
+  const key = part.geo.uuid + part.mat.uuid + (shadow ? ':s' : '');
+  let p = pools.get(key);
+  if (!p) { p = { part, shadow, mesh: null, cap: 0, used: 0, free: [] }; growPool(p, 64); pools.set(key, p); }
+  return p;
+}
+function allocSlot(p) {
+  if (p.free.length) return p.free.pop();
+  if (p.used >= p.cap) growPool(p, p.cap * 2);
+  p.mesh.count = p.used + 1;
+  return p.used++;
+}
+const markDirty = p => { p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true; };
+// items have { x, d, y?, rx?, ry?, rz?, sx?, sy?, sz?, color? }; returns one handle { p, slots } per part
 function addInstances(g, parts, items, shadow = true) {
   if (!items.length) return [];
   return parts.map(part => {
-    const m = new THREE.InstancedMesh(part.geo, part.mat, items.length);
-    items.forEach((it, k) => { m.setMatrixAt(k, itemMatrix(it)); if (part.colors) m.setColorAt(k, part.colors[it.color || 0]); });
-    m.castShadow = shadow; m.receiveShadow = true; m.computeBoundingSphere(); g.add(m); return m;
+    const p = poolFor(part, shadow), slots = [];
+    for (const it of items) {
+      const k = allocSlot(p); slots.push(k);
+      p.mesh.setMatrixAt(k, itemMatrix(it)); if (part.colors) p.mesh.setColorAt(k, part.colors[it.color || 0]);
+    }
+    markDirty(p);
+    const h = { p, slots }; if (building) building.push(h); return h;
   });
+}
+function freeHandles(handles) {
+  for (const h of handles) { for (const k of h.slots) { h.p.mesh.setMatrixAt(k, _hidden); h.p.free.push(k); } markDirty(h.p); }
 }
 
 function buildChunk(i) {
+  building = [];
   // Obstacle density is the same along the whole run (only the first ~120 m stay open); diff only picks bigger jumps further down.
   const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L, diff = difficulty(d0);
   const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], wallRocks = [], roads = [], gates = [], chairs = [], cables = [], inns = [];
@@ -428,9 +468,9 @@ function buildChunk(i) {
   HOUSE_TYPES.forEach((parts, type) => addInstances(g, parts, [...huts.filter(h => h.type === type).map(h => ({ x: h.x, d: h.d, y: h.y0, sx: h.s * h.sx, sy: h.s, sz: h.s, color: h.look })),
     ...(type === 0 ? inns : [])]));
   const propMeshes = {}; // kept so smashed snowmen can be hidden
-  for (const [type, items] of Object.entries(P)) propMeshes[type] = addInstances(g, PROPS[type], items, type !== 'gate');
+  const NO_SHADOW = new Set(['gate', 'pistepole', 'sign', 'warnsign']); // thin things: their shadows are barely visible
+  for (const [type, items] of Object.entries(P)) propMeshes[type] = addInstances(g, PROPS[type], items, !NO_SHADOW.has(type));
   const chairMeshes = addInstances(g, PROPS.chair, chairs.map(ch => ({ x: ch.x, d: ch.ad, y: ch.ay })), false);
-  for (const m of chairMeshes) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
   for (const rp of ramps) {
     const m = new THREE.Mesh(rampGeo, rp.lip ? matLip : matRamp); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(S), 0, 0, 'YXZ');
     m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = !rp.lip; m.receiveShadow = true; g.add(m);
@@ -444,24 +484,30 @@ function buildChunk(i) {
     else { a.mesh = makeSnowmobile(); a.legs = []; a.mesh.rotation.y = a.dir > 0 ? 0 : Math.PI; }
     a.mesh.position.set(a.x, height(a.x, a.d), -a.d); g.add(a.mesh); obs.push(a);
   }
-  for (const c of coins) { c.mesh = new THREE.Mesh(coinGeo, matCoin); c.mesh.position.set(c.x, height(c.x, c.d) + 1.0, -c.d); c.mesh.rotation.y = c.d; g.add(c.mesh); }
+  coins.forEach((c, k) => { c.idx = k; c.y = height(c.x, c.d) + 1.0; });
+  const coinMeshes = addInstances(g, [{ geo: coinGeo, mat: matCoin }], coins.map(c => ({ x: c.x, d: c.d, y: c.y, ry: c.d })), false);
   if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
   scene.add(g);
-  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, gates, chairs, chairMeshes, propMeshes, creek: cell(i).creek, disposables });
+  chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, gates, chairs, chairMeshes, propMeshes, coinMeshes, inst: building, creek: cell(i).creek, disposables });
+  building = null;
 }
-const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
-function hideInstance(meshes, k) { for (const m of meshes) { m.setMatrixAt(k, _zero); m.instanceMatrix.needsUpdate = true; } }
-// move the chairs along their cables (2.2 m/s, up on one side, down on the other)
+function hideInstance(handles, k) { for (const h of handles) { h.p.mesh.setMatrixAt(h.slots[k], _hidden); markDirty(h.p); } }
+// move the chairs along their cables (2.2 m/s, up on one side, down on the other) and spin the coins
 function updateChunkAnims(time) {
-  const it = { x: 0, d: 0, y: 0 };
+  const it = { x: 0, d: 0, y: 0, ry: 0 };
   for (const c of chunks.values()) {
-    if (!c.chairs.length) continue;
     c.chairs.forEach((ch, k) => {
       const len = ch.bd - ch.ad, u = (((ch.off + ch.dir * time * 2.2 / len) % 1) + 1) % 1;
-      it.x = ch.x; it.d = lerp(ch.ad, ch.bd, u); it.y = lerp(ch.ay, ch.by, u) - 0.9 * 4 * u * (1 - u);
-      for (const m of c.chairMeshes) m.setMatrixAt(k, itemMatrix(it));
+      it.x = ch.x; it.d = lerp(ch.ad, ch.bd, u); it.y = lerp(ch.ay, ch.by, u) - 0.9 * 4 * u * (1 - u); it.ry = 0;
+      for (const h of c.chairMeshes) h.p.mesh.setMatrixAt(h.slots[k], itemMatrix(it));
     });
-    for (const m of c.chairMeshes) m.instanceMatrix.needsUpdate = true;
+    for (const h of c.chairMeshes) markDirty(h.p);
+    for (const cn of c.coins) {
+      if (cn.taken) continue;
+      it.x = cn.x; it.d = cn.d; it.y = cn.y; it.ry = cn.d + time * 3;
+      for (const h of c.coinMeshes) h.p.mesh.setMatrixAt(h.slots[cn.idx], itemMatrix(it));
+    }
+    for (const h of c.coinMeshes) markDirty(h.p);
   }
 }
 // finish line across the whole slope, with banner gates spread over the width
@@ -479,7 +525,7 @@ function addFinish(g, disposables) {
 }
 function disposeChunk(c) {
   for (const d of c.disposables) d.dispose();
-  c.g.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
+  freeHandles(c.inst); // give the shared instance slots back
   scene.remove(c.g);
 }
 function ensureChunks(from, to) {
