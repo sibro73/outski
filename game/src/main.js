@@ -519,7 +519,6 @@ function popup(title, sub, bad = false) {
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), 1300);
 }
-function banner(text) { const b = $('banner'); b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 function pulse(id) { const el = $(id); el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
 
 // ---------- backend ----------
@@ -675,7 +674,7 @@ function startRun(m, seed) { // seed only used by tests
   runReq = apiReady.then(a => a.startRun(mode, mode === 'daily' ? TODAY : WEEK, runName)).catch(e => { runStartErr = e; return null; });
   trail.length = 0; rebuildTrail(); $('pops').textContent = '';
   introFull = runsByMode[mode] === 0; runsByMode[mode]++;
-  introDur = introFull ? 4.6 : 1.6; introT = 0; cracked = !introFull; skipIntro = false;
+  introDur = introFull ? 3.4 : 1.3; introT = 0; cracked = !introFull; skipIntro = false;
   const tp = tpTarget(), sk = new THREE.Vector3(st.x, height(st.x, st.d), -st.d), P0 = sk.clone().add(relP), L0 = sk.clone().add(relL);
   // first run: look past the skier up at the avalanche breaking loose, then swing round behind them; later runs: a short swing
   const P = introFull ? [P0, V(st.x + 3, st.d + 9, 4), V(st.x + 7, st.d + 1, 6), V(st.x - 1, st.d - 7, 4.5), tp.pos] : [P0, V(st.x + 5, st.d + 1, 3.5), tp.pos];
@@ -690,18 +689,18 @@ function startRun(m, seed) { // seed only used by tests
 function updateIntro(dt) {
   introT += dt;
   if (skipIntro) { introT = introDur; skipIntro = false; }
-  const u = introFull ? ease(clamp((introT - 0.3) / 4.1, 0, 1)) : ease(clamp(introT / introDur, 0, 1));
+  const u = ease(clamp(introT / introDur, 0, 1));
   camera.position.copy(introCurve.getPoint(u)); camLook.copy(lookCurve.getPoint(u)); camera.lookAt(camLook);
   camera.fov = lerp(introFov0, 62, u); camera.updateProjectionMatrix();
   if (introFull) {
-    if (introT >= 0.9 && !cracked) { cracked = true; sfx('crack'); shake = 0.9; }
-    st.growth = clamp((introT - 0.9) / 0.8, 0, 1);
-    st.aD = Math.min(-60, -130 + 30 * Math.max(0, introT - 0.9));
+    if (introT >= 0.5 && !cracked) { cracked = true; sfx('crack'); shake = 0.9; }
+    st.growth = clamp((introT - 0.5) / 0.8, 0, 1);
+    st.aD = Math.min(-60, -130 + 30 * Math.max(0, introT - 0.5));
   }
   if (introT >= introDur) {
-    st.aD = -60; st.growth = 1; st.v = 8; phase = 'play'; jumpQ = false; acc = 0;
+    st.aD = -60; st.growth = 1; st.v = 12; phase = 'play'; // off you go, no countdown jumpQ = false; acc = 0;
     const tp = tpTarget(); camPos.copy(tp.pos); camLook.copy(tp.look);
-    $('skipHint').hidden = true; banner('GO!'); tutShow('start');
+    $('skipHint').hidden = true; tutShow('start');
   }
 }
 

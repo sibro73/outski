@@ -185,9 +185,11 @@ function terrainGeo(i, step) {
     const t = 0.955 + 0.045 * Math.sin(x * 0.3 + d * 0.17) * Math.sin(d * 0.05 - x * 0.11);
     // snow is not plain white: a cool light blue-grey with large bluish shadow patches and faint wind streaks along the
     // fall line, so trees, houses, ramps and the skier stand out
-    const patch = smooth(0.5 + 0.5 * Math.sin(x * 0.07 + world.p[2] * 3) * Math.sin(d * 0.045 + x * 0.02 + world.p[3] * 3)) * 0.65;
+    const patch = smooth(0.5 + 0.75 * Math.sin(x * 0.21 + Math.sin(d * 0.05) * 1.5 + world.p[2] * 3) * Math.sin(d * 0.13 + x * 0.05 + world.p[3] * 3)); // drifts ~25 m
+    const fine = 0.5 + 0.5 * Math.sin(x * 0.19 + d * 0.11 + world.p[5]) * Math.sin(d * 0.17 - x * 0.13); // smaller drifts
     const streak = 0.5 + 0.5 * Math.sin(x * 0.42 + 2.5 * Math.sin(d * 0.035 + world.p[4] * 3));
-    let cr = lerp(0.93, 0.8, patch) - 0.035 * streak, cg = lerp(0.955, 0.87, patch) - 0.025 * streak, cb = lerp(0.99, 0.97, patch) - 0.005 * streak;
+    const sh = patch * 0.85 + fine * 0.2; // 0 = bright snow, ~1 = blue shadowed snow
+    let cr = lerp(0.95, 0.42, sh) - 0.12 * streak, cg = lerp(0.965, 0.47, sh) - 0.1 * streak, cb = lerp(1, 0.68, sh) - 0.05 * streak; // linear colours (tone mapping brightens them) // blue-grey, not the cyan of glacier ice
     if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
     const rock = cliffFrom(x, hx, hd);
     if (rock > 0) {
