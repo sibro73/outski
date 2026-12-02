@@ -91,8 +91,8 @@ const rampLaunchV = (r, v) => RAMP_LIFT * (r.vy0 + v * r.vyk * (1 + 0.6 * clamp(
 // Chosen from the seed and the surroundings: villages get a jump over the cross road or a chain of rideable roofs,
 // glaciers an ice canyon (seracs walling in a safe lane), open ground a line of three kickers, a slalom or a hollow
 // way (the safe lane sunk between snow banks). Generated in order, like zones and sections.
-const PIECES = ['Jump line', 'Road jump', 'Roof chain', 'Ice canyon', 'Hollow way', 'Slalom'];
-const [JUMP_LINE, ROAD_JUMP, ROOF_CHAIN, ICE_CANYON, HOLLOW, SLALOM] = PIECES;
+const PIECES = ['Jump line', 'Road jump', 'Roof chain', 'Ice canyon', 'Hollow way', 'Slalom', 'Fork'];
+const [JUMP_LINE, ROAD_JUMP, ROOF_CHAIN, ICE_CANYON, HOLLOW, SLALOM, FORK] = PIECES;
 function pieceList(upTo) {
   const w = world, list = w.pieces, r = w.pieceRng;
   while (!list.length || list[list.length - 1].a < upTo) {
@@ -107,15 +107,54 @@ function pieceList(upTo) {
     } else if (z) p = z.b - a > 60 ? { a, len: Math.min(80, z.b - a - 5), type: ICE_CANYON, k } : null;
     else if (!cliffNear(a + 40, 50)) {
       const room = zNext ? zNext.a - a - 10 : 999; // open ground before the next village / glacier
-      const tries = [() => room > 140 && jumpLine(a, r), () => room > 85 && biome(laneX(k, a + 40), a + 40) === FOREST && [a, a + 40, a + 80].every(evenAt) && { a, len: 80, type: HOLLOW, k },
+      const tries = [() => room > 95 && fork(a, r), () => room > 140 && jumpLine(a, r), () => room > 85 && biome(laneX(k, a + 40), a + 40) === FOREST && [a, a + 40, a + 80].every(evenAt) && { a, len: 80, type: HOLLOW, k },
         () => room > 85 && { a, len: 80, type: SLALOM, k }];
-      const order = u < 0.45 ? [0, 1, 2] : u < 0.75 ? [1, 0, 2] : [2, 0, 1];
+      const order = u < 0.4 ? [0, 1, 2, 3] : u < 0.65 ? [1, 0, 2, 3] : u < 0.85 ? [2, 0, 1, 3] : [3, 0, 1, 2];
       for (const t of order) { p = tries[t](); if (p) break; }
     }
     list.push(p || { a, len: 0, type: null });
   }
   return list;
 }
+// ---------- fork: a rock ridge splits the slope ----------
+// The ridge (big boulders, deadly) is lens-shaped down the fall line and never touches a safe lane. One side is icy,
+// sunk a little and fast (+20% speed limit), with a kicker and coins; the other is deep powder and slow (-15%).
+const FORK_LEN = 80, RIDGE_HALF = 2.8;
+const ridgeHalf = (p, d) => RIDGE_HALF * Math.sin(Math.PI * clamp((d - p.a - 4) / (p.len - 8), 0, 1));
+function fork(a, r) {
+  if (![a, a + 40, a + 80].every(evenAt)) return null;
+  // candidates: between the two safe lanes, beside each lane, then random spots
+  const m = a + FORK_LEN / 2, l0 = laneX(0, m), l1 = laneX(1, m), g = laneHalf(m) + RIDGE_HALF + 1.5;
+  const cands = [(l0 + l1) / 2, l0 + g, l0 - g, l1 + g, l1 - g, ...[...Array(16)].map(() => (r() * 2 - 1) * (PLAY - 13))];
+  for (const xr of cands) {
+    if (Math.abs(xr) > PLAY - 12) continue;
+    let ok = true;
+    for (let d = a; d <= a + FORK_LEN && ok; d += 3) ok = !inLane(xr, d, RIDGE_HALF + 1);
+    if (!ok) continue;
+    // the fast side: where there is room (at least 9 m to the edge of the slope); prefer the side without a safe lane
+    const room = s => PLAY - s * xr - RIDGE_HALF;
+    const lanesOn = s => [0, 1].filter(k => Math.sign(laneX(k, a + 40) - xr) === s).length;
+    const sides = [-1, 1].filter(s => room(s) >= 10).sort((p, q) => lanesOn(p) - lanesOn(q));
+    if (!sides.length) continue;
+    const risky = sides[0], p = { a, len: FORK_LEN, type: FORK, xr, risky };
+    const kx = xr + risky * (RIDGE_HALF + 2 + RAMPS[0].w + (room(risky) - 5 - 2 * RAMPS[0].w) * r() * 0.5); // small kicker on the fast side
+    if (![a + 28, a + 32, a + 36].some(d => inLane(kx, d, RAMPS[0].w + 1))) p.ramps = [{ x: kx, d: a + 32, size: 0, ...RAMPS[0] }];
+    return p;
+  }
+  return null;
+}
+// which side of a fork (x, d) is on: 'fast', 'safe' or null (not in a fork / on the ridge)
+function forkSide(x, d) {
+  if (d < 150) return null;
+  const p = pieceAt(d);
+  if (!p || p.type !== FORK || d < p.a + 4 || d > p.a + p.len - 4) return null;
+  const off = x - p.xr;
+  if (Math.abs(off) < ridgeHalf(p, d)) return null;
+  return Math.sign(off) === p.risky ? 'fast' : 'safe';
+}
+const forkAt = d => { if (d < 150) return null; const p = [pieceAt(d - 2), pieceAt(d + 2), pieceAt(d + 15)].find(q => q && q.type === FORK); return p || null; }; // incl. 15 m above it
+const forkSpeed = (x, d) => { const s = forkSide(x, d); return s === 'fast' ? 1.2 : s === 'safe' ? 0.85 : 1; };
+
 // an x for something of half width hw that stays out of both safe lanes from d0 to d1
 function offLaneX(d0, d1, hw, r) {
   for (let t = 0; t < 24; t++) {
@@ -152,6 +191,10 @@ const piecesIn = (d0, d1) => pieceList(d1 + 1).filter(p => p.type && p.a < d1 &&
 function pieceShape(x, d) {
   if (d < 150) return 0;
   const p = pieceAt(d);
+  if (p && p.type === FORK) {
+    const env = smooth((d - p.a) / 12) * smooth((p.a + p.len - d) / 12), off = (x - p.xr) * p.risky, hw = ridgeHalf(p, d);
+    return env * (1.2 * Math.max(0, 1 - Math.abs(off) / (hw + 1.5)) - 1.3 * smooth((off - hw - 1) / 5)); // ridge bump, fast side sunk
+  }
   if (!p || p.type !== HOLLOW) return 0;
   const env = smooth((d - p.a) / 10) * smooth((p.a + p.len - d) / 10);
   return 2.4 * env * smooth((Math.abs(x - laneX(p.k, d)) - laneHalf(d) - 1.5) / 4);
@@ -346,6 +389,7 @@ const SNOW = 0, ROAD = 1, ICE = 2;
 function surface(x, d) {
   if (onRoad(x, d)) return ROAD;
   if (lakeAt(x, d)) return ICE;
+  if (forkSide(x, d) === 'fast') return ICE; // the fast side of a fork is icy
   return biome(x, d) === GLACIER && !nearFinish(d) ? ICE : SNOW;
 }
 
@@ -435,4 +479,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

@@ -3,7 +3,7 @@ import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { matKerb, matZebra, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
-import { baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
+import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
 const chunks = new Map();
 // flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
@@ -191,6 +191,8 @@ function terrainGeo(i, step) {
     const sh = patch * 0.85 + fine * 0.2; // 0 = bright snow, ~1 = blue shadowed snow
     let cr = lerp(0.95, 0.42, sh) - 0.12 * streak, cg = lerp(0.965, 0.47, sh) - 0.1 * streak, cb = lerp(1, 0.68, sh) - 0.05 * streak; // linear colours (tone mapping brightens them) // blue-grey, not the cyan of glacier ice
     if (Math.abs(x) < PLAY && biome(x, d) === GLACIER && !nearFinish(d)) { cr = 0.62; cg = 0.83; cb = 0.98; }
+    const fs = forkSide(x, d);
+    if (fs === 'fast') { cr = 0.62; cg = 0.8; cb = 0.96; } else if (fs === 'safe') { cr = 0.99; cg = 0.995; cb = 1; } // ice / fresh powder
     const face = Math.abs(x) < PLAY + 8 ? smooth((-hd - 0.75) / 0.4) : 0; // cliff faces in the slope: snowy rock
     if (face > 0) { cr = lerp(cr, 0.36, face); cg = lerp(cg, 0.37, face); cb = lerp(cb, 0.42, face); }
     const rock = cliffFrom(x, hx, hd);
@@ -291,6 +293,19 @@ function buildChunk(i) {
     const x0 = rx(14);
     if (biome(x0, d0 + 30) === PLAINS && !zoneAt(d0) && !zoneAt(d1))
       for (let k = 0; k < 5; k++) { const gx = x0 + (k % 2 ? 4 : -4), gd = d0 + 8 + k * 10; gates.push({ x: gx, d: gd, w: 2.2, passed: false }); for (const s of [-1, 1]) P.gate.push({ x: gx + s * 2.2, d: gd, color: k % 2 }); }
+  }
+  // highlight "Fork": a ridge of big boulders down the middle; coins on the fast side after the kicker
+  for (const p of pieces) if (p.type === 'Fork') {
+    for (let d = p.a + 5; d < p.a + p.len - 5; d += 2.4) {
+      if (d < d0 || d >= d1) continue;
+      const rr = Math.max(0.9, ridgeHalf(p, d) + 0.3), x = p.xr + (r() - 0.5) * 0.8;
+      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: 99, ridge: true }); block(x, d, rr, rr);
+    }
+    for (let d = p.a + 50; d < p.a + p.len - 8; d += 3.2) if (d >= d0 && d < d1) {
+      const x = p.xr + p.risky * (ridgeHalf(p, d) + 4.5 + Math.sin(d * 0.3) * 1.2);
+      if (Math.abs(x) < PLAY - 1) coins.push({ x, d, kind: 'fork' });
+    }
+    if (p.a + 1 >= d0 && p.a + 1 < d1) P.warnsign.push({ x: p.xr, d: p.a + 1 }); // marks the tip of the ridge
   }
   // highlight "Slalom": six gates swinging around a safe lane; "Hollow way": coins up on the snow banks
   for (const p of pieces) {
@@ -509,6 +524,7 @@ function buildChunk(i) {
     if (d > -18 && d < 28 && ax < 16) continue;
     if (world.finite && d > FIN - 6 && d < FIN + 60) continue; // open run-out after the finish
     if (ax < PLAY + 1 && cliffNear(d, 1)) continue; // cliff edge and landing stay open
+    if (ax < PLAY + 1 && forkAt(d)) continue; // a fork is open ground, so you can see both ways
     if (world.finite && ax > PLAY - 2 && ax < PLAY + 4 && CHECKS.some(c => Math.abs(d - c) < 3)) continue; // checkpoint posts
     if (ax > PLAY - 1 && ax < PORTAL_X + 4 && crossRoadNear(d, 3)) continue; // road cut and tunnel portal
     if (ax > PLAY + 6 && (cliffAt(x, d) > 0.3 || pisteMask(x, d) > 0.2 || wallLifts.some(f => (Math.abs(x - f.x) < 4 && d > f.a - 8 && d < f.b + 8)

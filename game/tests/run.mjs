@@ -191,7 +191,7 @@ await test('rocks, logs and stumps get denser further down', async () => {
     const r = await ev(() => {
       const out = [[0, 0], [0, 0]], half = d => (d < 1150 ? 0 : 1), inRange = d => d >= 150 && d < 2150;
       const open = (x, d) => { const b = __dd.biome(x, d); return b === 'Forest' || b === 'Plains'; };
-      for (const o of T.scan(2200, c => c.obs.filter(o => ['rock', 'log', 'stump'].includes(o.kind) && Math.abs(o.x) < 28)))
+      for (const o of T.scan(2200, c => c.obs.filter(o => ['rock', 'log', 'stump'].includes(o.kind) && !o.ridge && Math.abs(o.x) < 28)))
         if (inRange(o.d) && open(o.x, o.d)) out[half(o.d)][0]++;
       for (let d = 150; d < 2150; d += 10) for (let x = -26; x <= 26; x += 4) if (open(x, d)) out[half(d)][1]++;
       return out;
@@ -250,9 +250,9 @@ await test('spinning on a jump barely changes your direction', async () => {
   const r = await ev(([seed, rp]) => T.start('endless', seed).then(() => {
     __dd.god(); T.place({ x: rp.x, d: rp.d - rp.len / 2 - 4, v: 24 });
     let th0 = null, th1 = 0, spin = 0;
-    let landed = false; // only the first flight counts (another jump may follow)
-    __dd.drive(240, st => { if (st.air && !landed) { if (th0 === null) th0 = st.th; th1 = st.th; spin = Math.max(spin, Math.abs(st.spin)); } else if (th0 !== null) landed = true; return { steer: st.air ? 1 : 0, jump: false, flip: 0 }; });
-    __dd.ungod(); return { turn: Math.abs(th1 - (th0 || 0)), spin };
+    let landed = false, airT = 0; // only the first flight counts (another jump may follow)
+    __dd.drive(240, st => { if (st.air && !landed) { if (th0 === null) th0 = st.th; th1 = st.th; airT += 1 / 60; spin = Math.max(spin, Math.abs(st.spin)); } else if (th0 !== null) landed = true; return { steer: st.air ? 1 : 0, jump: false, flip: 0 }; });
+    __dd.ungod(); return { turn: Math.abs(th1 - (th0 || 0)) / Math.max(1, airT), spin }; // per second of air beyond the first
   }), [f.seed, f.found[0]]);
   assert(r.spin > 3, `no spin happened ${JSON.stringify(r)}`);
   assert(r.turn < 0.2, `direction changed by ${(r.turn * 57.3).toFixed(0)} degrees while spinning`);
@@ -608,7 +608,38 @@ await test('highlights: a built scene every ~150 m, road jump clears the traffic
   return `${minPer}+ per daily, ${[...types].join(', ')}; road jump ok; ${arc.coins} arc coins`;
 });
 
+await test('forks: a rock ridge splits the slope, the icy side is faster than the powder side', async () => {
+  let res = null, count = 0;
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta', 'test-echo', 'test-foxtrot']) {
+    await ev(seed => T.start('endless', seed), seed);
+    const r = await ev(() => {
+      const forks = __dd.pieces(0, 2500).filter(p => p.type === 'Fork');
+      if (!forks.length) return { n: 0 };
+      const f = forks[0], mid = f.a + f.len / 2;
+      // ride each side straight through, side by side with the ridge
+      const ride = side => {
+        __dd.god(); const s = __dd.st, x = f.xr + side * 7.5;
+        T.place({ x, d: f.a + 2, v: 26 }); const t0 = s.t; // arrive at racing speed
+        for (let n = 0; n < 600 && s.d < f.a + f.len - 4; n++) __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 }));
+        __dd.ungod(); return { t: s.t - t0, kmh: Math.round(s.v * 3.6) };
+      };
+      const fast = ride(f.risky), safe = ride(-f.risky);
+      // riding into the ridge is a crash
+      __dd.movers(false); T.place({ x: f.xr, d: mid - 10, v: 14 }); __dd.st.inv = 0;
+      for (let n = 0; n < 90 && __dd.phase === 'play'; n++) __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 }));
+      const crash = __dd.phase === 'over'; __dd.movers(true);
+      return { n: forks.length, fast, safe, crash };
+    });
+    count += r.n; if (r.n && !res) res = r;
+  }
+  assert(count >= 2, `only ${count} forks on 6 maps (2.5 km each)`);
+  assert(res.crash, `riding into the ridge should end the run ${JSON.stringify(res)}`);
+  assert(res.fast.t < res.safe.t - 0.3, `the icy side should be clearly faster ${JSON.stringify(res)}`);
+  return `${count} forks; fast side ${res.fast.t.toFixed(2)} s vs safe ${res.safe.t.toFixed(2)} s`;
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
+  await ev(() => document.getElementById('menuBtn').click()); await page.waitForTimeout(300); // book the last run before resetting the coins
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
   await page.reload(); await page.waitForFunction(() => window.__dd && document.getElementById('coinTotal').textContent === '500');
   await page.click('.mtabs [data-tab=shop]');
