@@ -4,7 +4,7 @@ import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CHURCH, PROPS, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
-import { EDGE, FIN, FOREST, GLACIER, L, PISTE_W, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
+import { EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
 const chunks = new Map();
 // flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
@@ -114,7 +114,7 @@ function addInstances(g, parts, items, shadow = true) {
 function buildChunk(i) {
   const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L, diff = difficulty(d0);
   const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], wallRocks = [], roads = [], gates = [], chairs = [], cables = [], inns = [];
-  const P = { log: [], stump: [], fence: [], lamp: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], warnsign: [], pistepole: [], barrier: [], station: [], plinth: [] };
+  const P = { log: [], stump: [], fence: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], warnsign: [], portal: [], pistepole: [], barrier: [], station: [], plinth: [] };
   const g = new THREE.Group(), disposables = [];
   const rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
   // rectangles already taken, used for spacing
@@ -175,7 +175,7 @@ function buildChunk(i) {
       if (pts[1] > pd) addCable(f.x, pd, pts[1], f.ph);
     }
   }
-  // villages: roads, dense houses (30% rideable chalets, the rest solid), church, fences, lamps, snowcat
+  // villages: cross roads with tunnel portals, houses (30% rideable chalets, the rest solid), church, fences, snowcat
   // house = type (chalet with/without balcony, barn), size s and stretch sx across the slope
   const newHouse = (x, d, ride, lone, big) => { const s = 0.85 + r() * 0.25, type = r() < 0.45 ? 0 : r() < 0.75 ? 1 : 2; return { x, d, ride, lone, type, s, sx: big ? 1.5 + r() * 0.3 : 1 + r() * 0.2 }; };
   const houseOk = h => {
@@ -190,9 +190,11 @@ function buildChunk(i) {
   for (const z of new Set([zoneAt(d0), zoneAt(d0 + L / 2), zoneAt(d1 - 1)])) {
     if (!z || z.type !== VILLAGE) continue;
     const ma = Math.max(d0, z.a + 8), mb = Math.min(d1, z.b - 8);
-    if (mb > ma) { roads.push([z.rx, ma, z.rx, mb]); block(z.rx, (ma + mb) / 2, RW / 2, (mb - ma) / 2); }
     const cross = z.cross.filter(c => c >= d0 && c < d1);
-    for (const c of cross) { roads.push([-PLAY - 2, c, PLAY + 2, c]); block(0, c, PLAY + 2, RW / 2); }
+    for (const c of cross) { // roads only across the slope, between tunnel portals in the valley walls
+      roads.push([-PORTAL_X, c, PORTAL_X, c]); block(0, c, PLAY + 2, RW / 2);
+      for (const s of [-1, 1]) P.portal.push({ x: s * PORTAL_X, d: c, y: height(s * PORTAL_X, c), ry: s > 0 ? 0 : Math.PI });
+    }
     // church below the first cross road
     if (z.cross[0] >= d0 && z.cross[0] < d1) for (const s of [1, -1]) {
       const x = z.rx + s * (RW / 2 + CHURCH.hw + 2), d = z.cross[0] + RW / 2 + CHURCH.hd + 2;
@@ -210,20 +212,15 @@ function buildChunk(i) {
       const h = newHouse(x + (r() - 0.5) * 2, c + s * (RW / 2 + 6 + r() * 1.5), r() < 0.3, false, false);
       if (r() < 0.95 && houseOk(h)) addHouse(h);
     }
-    for (let d = ma + 3; d < mb - 2; d += 11 + r() * 3) for (const s of [-1, 1]) {
-      const big = r() < 0.12, h = newHouse(z.rx + s * (RW / 2 + 6 + r() * 1.5 + (big ? 2 : 0)), d + (r() - 0.5) * 2, r() < 0.3, false, big); // now and then a big inn
-      if (r() < 0.95 && houseOk(h)) addHouse(h);
+    for (let k = 0; mb > ma && k < 8; k++) { // open village: houses scattered between the cross roads, now and then a big inn
+      const h = newHouse(rx(6), ma + r() * (mb - ma), r() < 0.3, false, r() < 0.1);
+      if (houseOk(h)) addHouse(h);
     }
-    // fences in short runs below the cross roads, lamps along the main road
+    // fences in short runs below the cross roads
     for (const c of cross) for (let x = -PLAY + 2; x < PLAY - 2; x += 4) {
       const fd = c + RW / 2 + 1.4;
       if (r() < 0.45 || inLane(x, fd, 2.6) || nearRamp(x, fd, 2.1) || !free(x, fd, 2.1, 0.3, 0.3)) continue;
       P.fence.push({ x, d: fd, rz: Math.atan((height(x + 2, fd) - height(x - 2, fd)) / 4) }); obs.push(boxObs('fence', x, fd, 2.05, 0.12, 0, 0.6)); block(x, fd, 2.1, 0.3);
-    }
-    for (let d = ma + 6; d < mb; d += 18) for (const s of [-1, 1]) {
-      const x = z.rx + s * (RW / 2 + 0.9);
-      if (inLane(x, d, 1) || nearRampTall(x, d, 0.3) || !free(x, d, 0.3, 0.3, 0.3)) continue;
-      P.lamp.push({ x, d, ry: s > 0 ? Math.PI / 2 : -Math.PI / 2 }); obs.push({ kind: 'lamp', x, d, rad: 0.18, h: 99 }); block(x, d, 0.3, 0.3);
     }
   }
   // lone cabin in the open, half of them rideable
@@ -285,6 +282,7 @@ function buildChunk(i) {
     if (ax < PLAY && inLane(x, d, 0.4 * s + 1.2)) continue; // safe lanes forgive some drift (~1 m beyond the lane edge)
     if (d > -18 && d < 28 && ax < 16) continue;
     if (world.finite && d > FIN - 6 && d < FIN + 60) continue; // open run-out after the finish
+    if (ax > PLAY - 1 && ax < PORTAL_X + 4 && crossRoadNear(d, 3)) continue; // road cut and tunnel portal
     if (ax > PLAY + 6 && (cliffAt(x, d) > 0.3 || pisteMask(x, d) > 0.2 || wallLifts.some(f => (Math.abs(x - f.x) < 4 && d > f.a - 8 && d < f.b + 8)
       || (f.inn && (q => Math.abs(x - q.x) < q.hw + 1.5 && Math.abs(d - q.d) < q.hd + 1.5)(innOf(f)))))) continue;
     if (!clearOf(x, d)) continue;
@@ -366,7 +364,7 @@ function buildChunk(i) {
   }
   for (let k = 0; k < 6; k++) {
     const x = (r() < 0.5 ? -1 : 1) * (PLAY + 10 + r() * (EDGE - PLAY - 12)), d = rd(), sc = 1.5 + r() * 2.5;
-    if (cliffAt(x, d) > 0.3 && pisteMask(x, d) < 0.2) wallRocks.push({ x, d, r: sc });
+    if (cliffAt(x, d) > 0.3 && pisteMask(x, d) < 0.2 && !(Math.abs(x) < PORTAL_X + 8 && crossRoadNear(d, 6))) wallRocks.push({ x, d, r: sc });
   }
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);

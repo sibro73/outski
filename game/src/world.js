@@ -27,6 +27,7 @@ function baseHeight(x, d, noTerrace) {
   const ax = Math.abs(x), e = Math.max(0, ax - PLAY + 6);
   h += e * e * 0.04;
   if (ax > PLAY + 6) { h += crag(x, d, ax); if (!noTerrace) h = terraced(x, d, h); }
+  if (ax > PLAY && ax < PORTAL_X + 3) h = roadCut(x, d, ax, h);
   return h;
 }
 // flat terraces cut into the valley side for lift stations and inns (outside the slope, physics never sees them)
@@ -109,13 +110,25 @@ function biome(x, d) {
   if (dw < 120 && Math.abs(xw) < 70) return PLAINS; // open start meadow
   return ihash(Math.floor(xw / BW), Math.floor(dw / BD), w.bs) < 0.55 ? FOREST : PLAINS;
 }
-// villages: one road down the slope plus roads across it every ~70 m (kept inside the zone)
+// villages: roads only across the slope (every ~60-80 m), out of a tunnel in one valley wall and into the other
 function onRoad(x, d, margin = 0) {
   if (Math.abs(x) > PLAY) return false;
   const z = zoneAt(d), hw = RW / 2 + margin;
   if (!z || z.type !== VILLAGE) return false;
-  if (Math.abs(x - z.rx) < hw && d > z.a + 8 && d < z.b - 8) return true;
   return z.cross.some(c => Math.abs(d - c) < hw);
+}
+const PORTAL_X = PLAY + 6.5; // tunnel portals of the cross roads, in the valley walls
+// is (d) on a cross road (with margin)? for keeping the road cut and portals free on the valley sides
+const crossRoadNear = (d, m) => { const z = zoneAt(d); return !!z && z.type === VILLAGE && z.cross.some(c => Math.abs(d - c) < RW / 2 + m); };
+// the road level is carried flat from the edge of the slope to the portal (outside the slope, physics never sees it)
+function roadCut(x, d, ax, h) {
+  const z = zoneAt(d);
+  if (!z || z.type !== VILLAGE) return h;
+  for (const c of z.cross) {
+    const m = smooth((RW / 2 + 3 - Math.abs(d - c)) / 3) * smooth((PORTAL_X + 1 - ax) / 1.5);
+    if (m > 0) h += (baseHeight(Math.sign(x) * PLAY, c) - h) * m;
+  }
+  return h;
 }
 
 // ---------- per-chunk features that physics needs anywhere: mogul fields and frozen lakes ----------
@@ -267,4 +280,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

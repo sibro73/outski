@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { S } from './world.js';
+import { RW, S } from './world.js';
 // ---------- props ----------
 // Each prop is a list of parts { geo, mat, colors? } in a local frame (origin on the ground, +z uphill, +x right),
 // drawn per chunk as one InstancedMesh per part.
@@ -25,8 +25,6 @@ const PROPS = {
   stump: [{ geo: cyl(0.32, 0.4, 0.5, 0, 0.2, 0), mat: matBark }, { geo: cyl(0.34, 0.34, 0.08, 0, 0.48, 0), mat: matSnowCap }],
   // 4 m fence segment along x: three posts and two rails
   fence: [{ geo: merge([...[-2, 0, 2].map(x => box(0.12, 0.8, 0.12, x, 0.3, 0)), box(4.1, 0.1, 0.06, 0, 0.5, 0), box(4.1, 0.1, 0.06, 0, 0.2, 0)]), mat: matFenceWood }],
-  lamp: [{ geo: merge([cyl(0.07, 0.09, 4.2, 0, 2.1, 0, 6), box(0.08, 0.08, 0.9, 0, 4.15, -0.4)]), mat: matDarkSteel },
-    { geo: box(0.35, 0.2, 0.35, 0, 4.0, -0.8), mat: matWarm }],
   snowcat: [{ geo: merge([box(2.3, 1.1, 3.0, 0, 1.25, 0), box(1.9, 0.9, 1.5, 0, 2.2, 0.5), box(2.9, 0.9, 0.2, 0, 0.8, -1.9)]), mat: matRedPaint },
     { geo: merge([box(2.25, 0.1, 1.4, 0, 1.85, -0.8), box(1.85, 0.12, 1.45, 0, 2.71, 0.5)]), mat: matSnowCap }, // snow on the bonnet and the cab roof
     { geo: merge([box(0.65, 0.85, 3.6, -1.15, 0.45, 0), box(0.65, 0.85, 3.6, 1.15, 0.45, 0)]), mat: matDarkSteel },
@@ -53,6 +51,10 @@ const PROPS = {
     { geo: merge([box(5.6, 3, 4.6, 0, 2.5, 0)]), mat: matFenceWood },
     { geo: merge([new THREE.BoxGeometry(6.6, 0.3, 3.2).rotateX(0.4).translate(0, 4.6, 1.2), new THREE.BoxGeometry(6.6, 0.3, 3.2).rotateX(-0.4).translate(0, 4.6, -1.2)]), mat: matSnowCap },
     { geo: cyl(2.3, 2.3, 0.25, 0, 3.6, 0, 16).rotateX(Math.PI / 2), mat: matDarkSteel }],
+  // tunnel portal of a cross road in the valley wall: two stone pillars, a lintel, a dark mouth set back towards +x, snow on top
+  portal: [{ geo: merge([box(2, 8.5, 2.2, 0, 4.25, -(RW / 2 + 1.1)), box(2, 8.5, 2.2, 0, 4.25, RW / 2 + 1.1), box(2, 3, RW + 4.4, 0, 7, 0)]), mat: matStone },
+    { geo: box(0.2, 5.5, RW, 0.8, 2.75, 0), mat: M(0x0b0d10) },
+    { geo: box(2.3, 0.35, RW + 4.8, 0, 8.6, 0), mat: matSnowCap }],
   // stone base under buildings on the steep valley sides (unit cube, top at y = 0, scaled per instance)
   plinth: [{ geo: box(1, 1, 1, 0, -0.5, 0), mat: matStone }],
   bridge: [{ geo: merge([box(7, 0.18, 4.6, 0, 0.1, 0), ...[-3.4, 3.4].flatMap(x => [box(0.12, 0.9, 0.12, x, 0.55, -2.1), box(0.12, 0.9, 0.12, x, 0.55, 2.1), box(0.1, 0.1, 4.4, x, 0.95, 0)])]), mat: matFenceWood }],
