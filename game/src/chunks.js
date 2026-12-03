@@ -322,7 +322,7 @@ function buildChunk(i) {
   }
   // coin arcs high over the kickers, along the flight at the speed you can have there: only a fast, straight take-off gets them
   for (const rp of ramps) if (!rp.lip) {
-    const v = baseSpeedAt(rp.d) * slopeSpeed(rp.d) * 0.97, vy = rampLaunchV(rp, v), lip = rp.d + rp.len / 2;
+    const v = baseSpeedAt(rp.d) * slopeSpeed(rp.d) * world.theme.speed * 0.97, vy = rampLaunchV(rp, v), lip = rp.d + rp.len / 2;
     for (let t = 0.3; t < vy / 6.85 - 0.25; t += 0.22) {
       const rel = rp.h + vy * t - 6.85 * t * t, d = lip + v * t;
       if (rel > 2) coins.push({ x: rp.x, d, y: height(rp.x, d) + rel + 0.9, kind: 'arc' });
@@ -378,7 +378,7 @@ function buildChunk(i) {
       for (const s of [-1, 1]) for (const k of [-1, 1]) P.lamp.push({ x: s * (PLAY + 1.6), d: c + k * (RW / 2 + 0.8), ry: k > 0 ? 0 : Math.PI });
       // a constant stream of cars, one lane each way, coming out of one tunnel and into the other; a hop clears them
       for (const [k, dir] of [[-1, 1], [1, -1]]) {
-        const sp = 10 + r() * 3, gap = 9 + r() * 5, n = Math.floor(CAR_SPAN / gap), off = r() * CAR_SPAN;
+        const sp = 10 + r() * 3, gap = (9 + r() * 5) * world.theme.traffic, n = Math.floor(CAR_SPAN / gap), off = r() * CAR_SPAN;
         for (let j = 0; j < n; j++) {
           const type = [0, 1, 1, 2, 2, 3][Math.floor(r() * 6)], T = CAR_TYPES[type]; // sedans and SUVs most often
           cars.push({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: T.hw, hd: 0.95, ca: 1, sa: 0, h: T.h, rad: T.hw + 0.3, type, color: Math.floor(r() * CAR_COLORS.length) });
@@ -531,7 +531,7 @@ function buildChunk(i) {
       || (f.inn && (q => Math.abs(x - q.x) < q.hw + 1.5 && Math.abs(d - q.d) < q.hd + 1.5)(innOf(f)))))) continue;
     if (!clearOf(x, d)) continue;
     if (ax < PLAY && trees.some(t => Math.abs(t.d - d) < TREE_GAP && Math.hypot(t.x - x, t.d - d) < TREE_GAP)) continue; // no clumps on the slope
-    const w = TW[b].slice(); if (world.palette === 1) w[2] *= 2; // more snow-laden trees on snowy days
+    const w = TW[b].slice(); if (world.theme.snowTrees) w[2] *= 2; // more snow-laden trees on snowy days
     let v = 0, acc = pick * w.reduce((a, q) => a + q, 0); while (acc > w[v] && v < w.length - 1) acc -= w[v++];
     trees.push({ x, d, s, ry, v, color: tint, rx: (r() - 0.5) * 0.1, rz: (r() - 0.5) * 0.1 });
   }

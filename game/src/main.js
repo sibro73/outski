@@ -59,6 +59,12 @@ function applyLoadout(lo) {
 }
 scene.add(skier);
 
+// ---------- night: a headlamp lights the slope ahead of the skier (always in the scene, so no shader rebuilds) ----------
+const headlamp = new THREE.SpotLight(0xfff1d6, 0, 60, 0.62, 0.6, 1.0);
+scene.add(headlamp, headlamp.target);
+let night = false;
+function setNight(on) { night = on; headlamp.intensity = on ? 90 : 0; }
+
 // ---------- particles: spray, snowfall, trail ----------
 const SPN = 240, spPos = new Float32Array(SPN * 3).fill(-1e4), sp = [];
 for (let k = 0; k < SPN; k++) sp.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
@@ -311,7 +317,7 @@ function step(dt, inp) {
   // One speed mode: you always accelerate towards the current speed limit (it grows with distance, see vmaxAt).
   // Riding sideways costs at most TURN_LOSS; boosts push you above the limit for a moment.
   const onRoadNow = !st.air && surf === ROAD; // cleared road: at most ROAD_SPEED of the limit, hop over it
-  const vm = vmaxAt(st.d) * slopeSpeed(st.d) * forkSpeed(st.x, st.d), target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) * (onRoadNow ? ROAD_SPEED : 1) + (st.boost > 0 && !onRoadNow ? BOOST_V : 0);
+  const vm = vmaxAt(st.d) * slopeSpeed(st.d) * forkSpeed(st.x, st.d) * world.theme.speed, target = vm * (1 - TURN_LOSS * Math.abs(Math.sin(st.md))) * (onRoadNow ? ROAD_SPEED : 1) + (st.boost > 0 && !onRoadNow ? BOOST_V : 0);
   // above the normal limit (after a boost) you slow down gently; powder, steering etc. brake normally
   const fade = st.v > vmaxAt(st.d) * slopeSpeed(st.d) ? BOOST_FADE : 3;
   let a = clamp((target - st.v) * (onRoadNow ? 3 : 0.6), onRoadNow ? -14 : -fade, 3.5);
@@ -671,7 +677,7 @@ function showSplit(k) {
 // ---------- flow ----------
 function setupWorld(seed, finite) {
   setWorld(makeWorld(seed, finite));
-  applyPalette(PALETTES[world.palette]);
+  applyPalette(PALETTES[world.theme.palette]); setNight(world.theme.night);
   st = newState(); resetChunks(); placeSkier();
 }
 function placeSkier() {
@@ -894,13 +900,13 @@ async function shopAction() {
 $('shopAction').onclick = shopAction;
 $('tutReplay').onclick = () => { LS.set('dd2:tutorial', ''); $('tutReplay').textContent = 'Tutorial in your next run ✓'; };
 function renderMenu() {
-  $('dayLabel').textContent = `Mountain #${DAYNUM} · ${pal ? pal.name : ''}`;
+  $('dayLabel').textContent = `Mountain #${DAYNUM} · ${world.theme.name}`;
   $('coinTotal').textContent = fmt(profile.coins);
   $('who').textContent = profile.name ? `Skiing as ${profile.name}` : 'Not signed in yet';
   $('statCoins').textContent = fmt(profile.coins); $('statItems').textContent = String(profile.owned.length);
   $('changeName').hidden = !profile.name;
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
-  $('dailyBest').textContent = mine ? `Your best time: ${fmtTime(mine.value)}` : 'About 50 seconds to the finish. One mountain for everyone.';
+  $('dailyBest').textContent = (mine ? `Your best time: ${fmtTime(mine.value)} · ` : '') + world.theme.desc;
   $('endlessBest').textContent = mineE ? `Best this week: ${fmt(mineE.value)}` : 'New map every run';
   $('statDaily').textContent = mine ? fmtTime(mine.value) : '–'; $('statEndless').textContent = mineE ? fmt(mineE.value) : '–';
   $('backendNote').textContent = !api ? 'Connecting …' : api.outdated ? 'New version available – reload the page' : api.kind === 'rest' ? 'Leaderboard live' : 'Offline: only your own results';
@@ -1046,6 +1052,7 @@ function frame(nowT) {
   const gy = height(st.x, st.d);
   const pivot = st.air ? 0.9 : 0; // in the air the skier turns around the body centre, not the feet
   skier.position.set(st.x, gy + st.yOff + pivot, -st.d);
+  if (night) { const hd = st.md - st.swY; headlamp.position.set(st.x, gy + st.yOff + 2.2, -st.d); headlamp.target.position.set(st.x + Math.sin(hd) * 18, height(st.x, st.d + 18) + 0.5, -(st.d + Math.cos(hd) * 18)); }
   if (phase === 'play') body.position.y = -pivot;
   if (phase === 'menu') { skier.position.y += 0.12; skier.rotation.set(0, Math.sin(clock * 0.45) * 1.1, 0); body.rotation.set(0, 0, 0); body.position.y = 0; body.scale.y = 1; }
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
@@ -1071,7 +1078,7 @@ function frame(nowT) {
           if (trail.length > TN) trail.shift();
           rebuildTrail();
         }
-        const rate = (Math.abs(st.sv) * st.v * 1.6 + st.v * 0.25) * dt, cnt = Math.floor(rate + Math.random());
+        const rate = (Math.abs(st.sv) * st.v * 1.6 + st.v * 0.25) * dt * (world.theme.speed < 1 ? 2.5 : 1), cnt = Math.floor(rate + Math.random());
         const rx = Math.cos(st.th), rz = Math.sin(st.th);
         for (let k = 0; k < cnt; k++) {
           const side = -st.sv * (3 + Math.random() * 3);
@@ -1183,4 +1190,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, get splits() { return { mine: [...st.splits], best: bestSplits, checks: CHECKS, rows: [...document.querySelectorAll('#splits .srow')].map(r => r.textContent) }; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };

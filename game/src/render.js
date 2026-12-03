@@ -43,6 +43,7 @@ function applyPalette(p) {
   // peaks take on the haze of the day: far ring almost fog coloured, near ring a bit clearer
   matPeaksFar.color.set(p.fog).lerp(new THREE.Color(0xffffff), 0.35);
   matPeaksNear.color.set(p.fog).lerp(new THREE.Color(0xffffff), 0.2).multiplyScalar(0.95);
+  if (p.night) { matPeaksFar.color.set(0x26324f); matPeaksNear.color.set(0x1b2540); } // moonlit silhouettes
 }
 
 // ---------- shared geometry ----------
@@ -176,6 +177,9 @@ const PALETTES = [
   { name: 'Clear Morning', top: '#4f86cf', fog: '#d6e5f4', sun: 0xfff1dc, sunI: 2.6, hs: 0xcfe2ff, hg: 0xeef2f8, hi: 1.0, sp: [-30, 45, 25], fn: 70, ff: 260, snow: false },
   { name: 'Overcast, Snowfall', top: '#8f9cab', fog: '#cdd3da', sun: 0xffffff, sunI: 1.1, hs: 0xe4e9ef, hg: 0xd9dee5, hi: 1.6, sp: [-10, 50, 10], fn: 35, ff: 170, snow: true },
   { name: 'Evening Sun', top: '#4e63a0', fog: '#efc3a2', sun: 0xffb27a, sunI: 2.8, hs: 0xb8c4e8, hg: 0xf3d9c8, hi: 0.8, sp: [45, 18, 20], fn: 60, ff: 240, snow: false },
+  { name: 'Fog', top: '#b9c2cb', fog: '#c8cfd6', sun: 0xffffff, sunI: 0.9, hs: 0xe8ecf0, hg: 0xd5dae0, hi: 1.7, sp: [-10, 50, 10], fn: 10, ff: 70, snow: false },
+  { name: 'Night', top: '#050b1c', fog: '#0c1630', sun: 0x9db4ff, sunI: 0.55, hs: 0x5a6c9c, hg: 0x1c2640, hi: 0.55, sp: [-25, 40, 15], fn: 25, ff: 150, snow: false, night: true },
+  { name: 'Crisp', top: '#2f6fd0', fog: '#e4eff9', sun: 0xf4f8ff, sunI: 2.7, hs: 0xc6dcff, hg: 0xe6f0fa, hi: 1.05, sp: [-35, 40, 30], fn: 75, ff: 280, snow: false },
 ];
 
 // snowfall (shown for snowy palettes)

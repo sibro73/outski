@@ -638,6 +638,26 @@ await test('forks: a rock ridge splits the slope, the icy side is faster than th
   return `${count} forks; fast side ${res.fast.t.toFixed(2)} s vs safe ${res.safe.t.toFixed(2)} s`;
 });
 
+await test('theme of the day: seeded, shown in the menu, night has a headlamp, powder is slower, mixes differ', async () => {
+  const r = await ev(async () => {
+    const ids = new Set(), seedFor = {};
+    for (let k = 0; k < 400; k++) { const id = __dd.themeOf('s' + k); ids.add(id); if (!seedFor[id]) seedFor[id] = 's' + k; }
+    const same = __dd.themeOf('2026-12-02') === __dd.themeOf('2026-12-02');
+    const menu = document.getElementById('dayLabel').textContent;
+    await T.start('endless', seedFor.night); const lamp = __dd.headlamp;
+    await T.start('endless', seedFor.bluebird); const noLamp = __dd.headlamp;
+    const top = async seed => { await T.start('endless', seed); __dd.god(); T.place({ x: __dd.laneX(0, 1200), d: 1200, v: 20 }); for (let n = 0; n < 60 * 5; n++) __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); __dd.ungod(); return __dd.st.v; };
+    const villages = async seed => { await T.start('endless', seed); const seen = new Set(); for (let d = 0; d < 4000; d += 10) { const b = __dd.biome(0, d); if (b === 'Village' || b === 'Glacier') seen.add(b + Math.floor(d / 300)); } return [...seen].filter(x => x.startsWith('Village')).length; };
+    return { ids: [...ids], same, menu, lamp, noLamp, powder: await top(seedFor.powder), normal: await top(seedFor.bluebird), vDay: await villages(seedFor.village), gDay: await villages(seedFor.glacier) };
+  });
+  assert(r.ids.length === 9 && r.same, `themes not all reachable or not stable ${JSON.stringify(r.ids)}`);
+  assert(/Mountain #\d+ · \w/.test(r.menu), `menu does not name the theme: ${r.menu}`);
+  assert(r.lamp > 0 && r.noLamp === 0, `headlamp only at night ${JSON.stringify(r)}`);
+  assert(r.powder < r.normal - 1, `powder should be slower ${JSON.stringify(r)}`);
+  assert(r.vDay > r.gDay, `village day should have more villages ${JSON.stringify(r)}`);
+  return `${r.ids.length} themes; menu "${r.menu}"; powder ${Math.round(r.powder * 3.6)} vs ${Math.round(r.normal * 3.6)} km/h; villages ${r.vDay} vs ${r.gDay}`;
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => document.getElementById('menuBtn').click()); await page.waitForTimeout(300); // book the last run before resetting the coins
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });

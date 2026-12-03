@@ -5,9 +5,30 @@ import RULES from '../../rules.json';
 const S = 0.32, L = 60, PLAY = 28, EDGE = 70, STEP = 1 / 60, FIN = RULES.dailyFinishM;
 let world;
 const setWorld = w => { world = w; };
+// ---------- theme of the day: light, weather and the mix of the mountain, from the seed (same for everyone) ----------
+// palette: index into render.js PALETTES; village: share of villages among the zones; zoneGap: spacing of zones;
+// lakes: frozen lakes; traffic: gap between cars; speed: snow speed (powder is slower)
+const BASE = { village: 0.65, zoneGap: 1, lakes: 1, traffic: 1, speed: 1, snowTrees: false, night: false };
+const THEMES = [
+  { id: 'bluebird', name: 'Bluebird Day', desc: 'Clear sky, sharp shadows, every line visible.', palette: 0, w: 2 },
+  { id: 'snowfall', name: 'Snowfall', desc: 'Grey sky and flakes in the air.', palette: 1, w: 1, snowTrees: true },
+  { id: 'golden', name: 'Golden Hour', desc: 'Low sun, long shadows.', palette: 2, w: 1 },
+  { id: 'fog', name: 'Fog Day', desc: 'You see only a few trees ahead – trust the lanes.', palette: 3, w: 1 },
+  { id: 'night', name: 'Night Run', desc: 'Dark slopes, lamps in the villages and your headlamp.', palette: 4, w: 1, night: true },
+  { id: 'powder', name: 'Powder Day', desc: 'Deep fresh snow: a bit slower, a lot of spray.', palette: 1, w: 1, speed: 0.93, snowTrees: true },
+  { id: 'ice', name: 'Ice Day', desc: 'Crisp and cold: frozen lakes and fewer villages.', palette: 5, w: 1, village: 0.3, lakes: 2.5 },
+  { id: 'village', name: 'Village Day', desc: 'One village after the other and busy roads.', palette: 2, w: 1, village: 0.95, zoneGap: 0.8, traffic: 0.75 },
+  { id: 'glacier', name: 'Glacier Day', desc: 'Ice, crevasses and seracs.', palette: 5, w: 1, village: 0.12 },
+].map(t => ({ ...BASE, ...t }));
+function pickTheme(seed) {
+  const r = rngFor('theme:' + seed)(), total = THEMES.reduce((s, t) => s + t.w, 0);
+  let x = r * total;
+  for (const t of THEMES) { x -= t.w; if (x < 0) return t; }
+  return THEMES[0];
+}
 function makeWorld(seed, finite) {
   const r = rngFor('world:' + seed);
-  return { seed, finite, p: [...Array(16)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3),
+  return { seed, finite, theme: pickTheme(seed), p: [...Array(16)].map(() => r() * Math.PI * 2), bs: xmur3('biome:' + seed)() | 0, palette: Math.floor(r() * 3),
     zones: [], zoneRng: rngFor('zones:' + seed), secs: [], secRng: rngFor('sections:' + seed), pieces: [], pieceRng: rngFor('pieces:' + seed), lifts: [], liftRng: rngFor('lifts:' + seed), cells: new Map() };
 }
 function ihash(a, b, s) {
@@ -280,8 +301,8 @@ function zoneList(upTo) {
   const w = world, z = w.zones, r = w.zoneRng; // zones are generated in order only, so the map never depends on query order
   while (!z.length || z[z.length - 1].b < upTo) {
     const prev = z[z.length - 1];
-    const a = prev ? prev.b + 250 + r() * 200 : 150 + r() * 150;
-    const type = !prev || prev.type === GLACIER || r() < 0.65 ? VILLAGE : GLACIER;
+    const a = prev ? prev.b + (250 + r() * 200) * w.theme.zoneGap : 150 + r() * 150;
+    const type = !prev || prev.type === GLACIER || r() < w.theme.village ? VILLAGE : GLACIER;
     const b = a + 140 + r() * 90, zone = { a, b, type, rx: (r() - 0.5) * 20, cross: [] };
     for (let c = a + 30; c < b - 20; c += 60 + r() * 20) zone.cross.push(c);
     z.push(w.finite && b > FIN - 90 ? { a: 1e9, b: 1e9 + 1, type, rx: 0, cross: [] } : zone); // no zone at the finish
@@ -333,7 +354,7 @@ function cell(i) {
     const m = { x: (u(503) * 2 - 1) * (PLAY - 12), d: d0 + 15 + 30 * u(502), r: 8 + 6 * u(504), ph: u(505) * 6 };
     if (biome(m.x, m.d) <= PLAINS && !zoneAt(m.d - m.r - 6) && !zoneAt(m.d + m.r + 6)) c.mogul = m;
   }
-  if (even && !c.mogul && d0 > 200 && !nearFinish(d0 + 30) && u(601) < 0.13) {
+  if (even && !c.mogul && d0 > 200 && !nearFinish(d0 + 30) && u(601) < 0.13 * w.theme.lakes) {
     const k = { x: (u(603) * 2 - 1) * (PLAY - 16), d: d0 + 20 + 20 * u(602), rx: 9 + 6 * u(604), rd: 6 + 4 * u(605) };
     if (biome(k.x, k.d) === PLAINS && !zoneAt(k.d - 20) && !zoneAt(k.d + 20)) { k.h = baseHeight(k.x, k.d); c.lake = k; }
   }
@@ -479,4 +500,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { THEMES, forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
