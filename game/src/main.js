@@ -642,7 +642,7 @@ async function loadProfile() {
 // ---------- MOCK leaderboard entries ----------
 // Made-up riders with game names so the board lives: a new roster every day (endless: every week), the same for
 // everyone (seeded). They arrive spread over the day and keep improving for a while after they arrive, so the board
-// fills up and gets faster towards the evening. The best final daily time is 4.5% under a clean run along today's
+// fills up and gets faster towards the evening. The best final daily time is 8% under a clean run along today's
 // speed limits (no crash, no boost), and the top is packed close together: becoming the fastest takes tricks and boosts. Every real result removes the first mock
 // it beats, so real riders overwrite them. Client side only, the server only stores real runs.
 const MOCK_N = { daily: 60, endless: 50 };
@@ -698,7 +698,7 @@ function mockRoster(m) {
     let name; do name = mockName(r); while (used.has(name.toLowerCase()) || name.length > 16 || name.length < 5);
     used.add(name.toLowerCase());
     const q = k / (n - 1), jit = r();
-    const final = m === 'daily' ? (ref * (0.955 + 0.3 * Math.pow(q, 2.2)) + jit * 0.25) * 1000 : 19000 * Math.pow(1 - q, 1.3) + 2200 + jit * 600;
+    const final = m === 'daily' ? (ref * (0.92 + 0.24 * Math.pow(q, 2.2)) + jit * 0.2) * 1000 : 26000 * Math.pow(1 - q, 1.3) + 3000 + jit * 600;
     const arrive = k % 12 === 5 ? r() * 0.04 : r(); // a few early birds: the board is never empty after midnight
     list.push({ name, final, arrive, grow: 0.15 + r() * 0.3 });
   }
@@ -715,8 +715,8 @@ function mockRows(m) {
   const f = periodShare(m), rows = [];
   for (const x of mockRoster(m)) {
     if (x.arrive > f) continue; // not here yet
-    const left = clamp(1 - (f - x.arrive) / x.grow, 0, 1); // still improving: right after arriving they are 9% / 45% off
-    rows.push({ name: x.name, mock: true, me: false, value: Math.round(m === 'daily' ? x.final * (1 + 0.09 * left) : x.final * (1 - 0.45 * left)) });
+    const left = clamp(1 - (f - x.arrive) / x.grow, 0, 1); // still improving: right after arriving they are 6% / 40% off
+    rows.push({ name: x.name, mock: true, me: false, value: Math.round(m === 'daily' ? x.final * (1 + 0.06 * left) : x.final * (1 - 0.4 * left)) });
   }
   return rows.sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value);
 }
