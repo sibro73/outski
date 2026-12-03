@@ -32,7 +32,7 @@ The day (`YYYY-MM-DD`) and ISO week (`YYYY-Www`) are UTC for everyone.
 
 `value: null` = DNF, only the coins are credited.
 
-Static pages (`LegalController`, files in `src/main/resources/legal`): `/impressum` and `/datenschutz` (English, also `/imprint`, `/privacy`), `/de/impressum` and `/de/datenschutz` (German).
+Static pages (`LegalController`, files in `src/main/resources/legal`): `/about`, `/impressum` and `/datenschutz` (English, also `/imprint`, `/privacy`), `/de/impressum` and `/de/datenschutz` (German).
 
 ## Data-protection requests (access, deletion)
 
