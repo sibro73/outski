@@ -3,7 +3,7 @@ import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
 import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
 import { roofOff } from './houses.js';
 import { PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
-import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32 } from './util.js';
+import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32, rngFor } from './util.js';
 import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
@@ -594,7 +594,7 @@ apiReady.then(async a => {
 });
 async function loadProfile() {
   try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; } catch (e) {}
-  if (phase === 'menu' && menuTab === 'shop') renderShop(); else applyLoadout(profile.loadout);
+  if (phase === 'menu' && menuView === 'shop') renderShop(); else applyLoadout(profile.loadout);
 }
 async function refreshBoards() {
   if (!api) return;
@@ -610,15 +610,15 @@ function renderBoard() {
   list.textContent = '';
   if (!rows) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Loading leaderboard …'; list.appendChild(li); return; }
   if (!rows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = lbTab === 'daily' ? 'Nobody has finished yet. Be the first!' : 'No scores this week yet.'; list.appendChild(li); return; }
-  const meIdx = rows.findIndex(r => r.me), show = rows.slice(0, 5).map((r, i) => [i, r]);
-  if (meIdx >= 5) show.push([meIdx, rows[meIdx]]);
-  for (const [i, r] of show) {
+  rows.slice(0, 100).forEach((r, i) => {
     const li = document.createElement('li'); if (r.me) li.className = 'me';
+    li.style.animationDelay = `${Math.min(i, 14) * 30}ms`; // the first rows come in one after the other
     const a = document.createElement('span'); a.className = 'rk'; a.textContent = i + 1;
     const n = document.createElement('span'); n.className = 'nm'; n.textContent = r.name + (r.me ? ' (you)' : '');
+    const ld = document.createElement('span'); ld.className = 'ld'; // dotted leader, like a results board
     const v = document.createElement('span'); v.className = 'vl'; v.textContent = lbTab === 'daily' ? fmtTime(r.value) : fmt(r.value);
-    li.append(a, n, v); list.appendChild(li);
-  }
+    li.append(a, n, ld, v); list.appendChild(li);
+  });
 }
 const myRank = (m, value) => { const rows = lbCache[m] || []; const isBetter = m === 'daily' ? (a, b) => a < b : (a, b) => a > b; return { rank: rows.filter(r => !r.me && isBetter(r.value, value)).length + 1, total: rows.filter(r => !r.me).length + 1 }; };
 
@@ -752,7 +752,7 @@ async function endRun(reason) {
     $('overSub').textContent = `Points · ${fmt(st.maxD)} m · best trick ${st.bestTrick ? st.bestTrick + '°' : '–'} · ${st.closeCalls} Close Calls`;
     shareMain = `${fmt(score)} points (${fmt(st.maxD)} m)`;
   }
-  $('shareText').textContent = mode === 'daily' ? `🎿 Daily Descent #${DAYNUM} – ${shareMain} – 🪙 ${st.coins}` : `🎿 Daily Descent Endless – ${shareMain} – 🪙 ${st.coins}`;
+  $('shareText').textContent = mode === 'daily' ? `🎿 Outski #${DAYNUM} – ${shareMain} – 🪙 ${st.coins}` : `🎿 Outski Endless – ${shareMain} – 🪙 ${st.coins}`;
   $('copy').textContent = 'Copy result';
   $('revive').hidden = true;
   if (finished || st.revived) settleRun(); else offerRevive(); // a death can still be undone with an ad: settle later
@@ -822,18 +822,22 @@ async function settleRun() {
 }
 addEventListener('pagehide', () => { settleRun(); }); // leaving with an unused revive offer still books the coins
 
-// ---------- start screen: tabs (play, shop, ranking, profile) next to a 3D preview of your skier ----------
-let menuTab = 'play', shopSlot = 'jacket', shopSel = null, shopBusy = false, pendingBuy = null;
+// ---------- start screen: home (title, leaderboard, start gates) over a drone flight; the shop next to your skier ----------
+let menuView = 'home', shopSlot = 'jacket', shopSel = null, shopBusy = false, pendingBuy = null;
 const SLOT_NAMES = { jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail' };
 const owns = item => item.price === 0 || profile.owned.includes(item.id);
-function showTab(t) {
-  menuTab = t;
-  for (const b of document.querySelectorAll('.mtabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
-  for (const pg of document.querySelectorAll('.mpage')) pg.hidden = pg.dataset.page !== t;
-  if (t === 'shop') renderShop(); else { shopSel = null; applyLoadout(profile.loadout); } // leaving the shop takes off what you tried on
-  if (t === 'board') renderBoard();
+function showView(v) {
+  menuView = v; showSettings(false);
+  $('home').hidden = v !== 'home'; $('shopView').hidden = v !== 'shop'; $('menu').classList.toggle('shop', v === 'shop');
+  if (v === 'shop') { // the flight stops: your skier stands on the snow right there
+    st.x = laneX(0, st.d); skier.visible = true; renderShop();
+  } else { shopSel = null; applyLoadout(profile.loadout); skier.visible = false; } // leaving the shop takes off what you tried on
 }
-for (const b of document.querySelectorAll('.mtabs button')) b.onclick = () => showTab(b.dataset.tab);
+function showSettings(on) { $('settings').hidden = !on; $('gear').setAttribute('aria-expanded', String(on)); }
+$('shopBtn').onclick = () => showView('shop');
+$('shopBack').onclick = () => showView('home');
+$('gear').onclick = () => showSettings($('settings').hidden);
+$('soundBtn').onclick = toggleMute;
 // a small preview of an item: colour swatch, metal shine, rainbow, or an icon for hats
 function swatch(item) {
   const el = document.createElement('div'); el.className = 'sw';
@@ -890,16 +894,43 @@ async function shopAction() {
 }
 $('shopAction').onclick = shopAction;
 $('tutReplay').onclick = () => { LS.set('dd2:tutorial', ''); $('tutReplay').textContent = 'Tutorial in your next run ✓'; };
+// the start screen flies down today's mountain (same theme and map, but without a finish, so it never ends)
+let flyD = 0;
+function menuWorld() {
+  setupWorld(TODAY, false);
+  flyD = 40; st.d = flyD; st.x = laneX(0, flyD); skier.visible = menuView === 'shop';
+  flySnap = true;
+}
+let flySnap = true;
+const FLY_V = 15; // m/s
+function updateFlight(dt) {
+  flyD += FLY_V * dt; st.d = flyD; st.x = laneX(0, flyD);
+  // a lazy drone: high over the lane, swinging a little from side to side, looking far down the valley
+  const cx = laneX(0, flyD - 6) + 5 * Math.sin(clock * 0.21), cd = flyD - 6, ld = flyD + 42, lx = laneX(0, ld) + 3 * Math.sin(clock * 0.17 + 1);
+  const k = flySnap ? 1 : 1 - Math.exp(-dt * 1.5); flySnap = false;
+  camPos.lerp(tmpV.set(cx, height(cx, cd) + 12 + 2 * Math.sin(clock * 0.29), -cd), k);
+  camLook.lerp(tmpV.set(lx, height(lx, ld) + 2, -ld), k);
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  if (camera.fov !== 58) { camera.fov = 58; camera.updateProjectionMatrix(); }
+}
+// MOCK DATA: how many people rode today. Not real numbers: a seeded value for the day (2'500-10'000 by midnight),
+// growing through the day from 500. Replace with a server count when there is one.
+function ridersToday() {
+  const peak = 2500 + rngFor('riders:' + TODAY)() * 7500, t = new Date(), f = (t.getUTCHours() * 60 + t.getUTCMinutes()) / 1440;
+  return clamp(Math.round(500 + (peak - 500) * f), 500, 10000);
+}
+const swiss = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2019'); // 4'812, the Swiss way
+setInterval(() => { if (phase === 'menu') $('ridersToday').textContent = swiss(ridersToday()); }, 30000);
 function renderMenu() {
   $('dayLabel').textContent = `Mountain #${DAYNUM} · ${world.theme.name}`;
-  $('coinTotal').textContent = fmt(profile.coins);
-  $('who').textContent = profile.name ? `Skiing as ${profile.name}` : 'Not signed in yet';
-  $('statCoins').textContent = fmt(profile.coins); $('statItems').textContent = String(profile.owned.length);
+  $('coinTotal').textContent = $('shopCoins').textContent = fmt(profile.coins);
+  $('who').textContent = profile.name || 'Not signed in yet';
   $('changeName').hidden = !profile.name;
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
-  $('dailyBest').textContent = (mine ? `Your best time: ${fmtTime(mine.value)} · ` : '') + world.theme.desc;
-  $('endlessBest').textContent = mineE ? `Best this week: ${fmt(mineE.value)}` : 'New map every run';
-  $('statDaily').textContent = mine ? fmtTime(mine.value) : '–'; $('statEndless').textContent = mineE ? fmt(mineE.value) : '–';
+  $('dailyBest').textContent = mine ? `Your best ${fmtTime(mine.value)}` : 'Same map for all';
+  $('dailyBtn').title = world.theme.desc;
+  $('endlessBest').textContent = mineE ? `Week best ${fmt(mineE.value)}` : 'New map every run';
+  $('ridersToday').textContent = swiss(ridersToday());
   $('backendNote').textContent = !api ? 'Connecting …' : api.outdated ? 'New version available – reload the page' : api.kind === 'rest' ? 'Leaderboard live' : 'Offline: only your own results';
   renderBoard();
 }
@@ -907,7 +938,7 @@ function toMenu() {
   settleRun();
   phase = 'menu'; $('over').hidden = true; $('hud').hidden = true; $('menu').hidden = false; $('namePanel').hidden = true;
   delete document.body.dataset.mode;
-  setupWorld(TODAY, true); trail.length = 0; rebuildTrail(); showTab(menuTab); renderMenu(); refreshBoards(); loadProfile(); // coins may have changed
+  menuWorld(); trail.length = 0; rebuildTrail(); showView('home'); renderMenu(); refreshBoards(); loadProfile(); // coins may have changed
 }
 
 $('dailyBtn').onclick = () => requestStart('daily');
@@ -918,7 +949,7 @@ $('menuBtn').onclick = toMenu;
 $('mute').onclick = toggleMute;
 $('tabDaily').onclick = () => { lbTab = 'daily'; renderBoard(); };
 $('tabEndless').onclick = () => { lbTab = 'endless'; renderBoard(); };
-$('changeName').onclick = () => { pendingMode = null; $('menu').hidden = true; $('namePanel').hidden = false; $('nameInput').value = profile.name; $('nameInput').focus(); };
+$('changeName').onclick = () => { pendingMode = null; showSettings(false); $('menu').hidden = true; $('namePanel').hidden = false; $('nameInput').value = profile.name; $('nameInput').focus(); };
 $('nameForm').onsubmit = async e => {
   e.preventDefault();
   const n = $('nameInput').value.trim().replace(/[^\p{L}\p{N} _.\-]/gu, '').slice(0, 16);
@@ -1038,6 +1069,7 @@ function frame(nowT) {
   }
   // the intro looks back uphill, play only needs a little behind; ahead only as far as the fog lets you see
   if (phase !== 'menu') ensureChunks(st.d - (phase === 'intro' ? 220 : 90), st.d + Math.min(320, pal.ff + 40), st.d);
+  else { if (menuView === 'home') updateFlight(dt); ensureChunks(st.d - 40, st.d + Math.min(320, pal.ff + 40), st.d); }
 
   // skier visuals
   const gy = height(st.x, st.d);
@@ -1114,13 +1146,13 @@ function frame(nowT) {
     boostVis = lerp(boostVis, phase === 'play' && st.boost > 0 ? Math.min(1, st.boost / 0.5) : 0, 1 - Math.exp(-dt * (st.boost > 0 ? 5 : 1.6)));
     const fov = 60 + clamp(st.v / 35, 0, 1) * 16 + boostVis * 7;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, 1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); }
-  } else if (phase === 'menu') {
+  } else if (phase === 'menu' && menuView === 'shop') {
     // preview: the camera stands downhill of your skier; the menu panel covers the right side (bottom on phones),
     // so the camera looks a bit beside / below the skier to keep them in the free part of the screen
     const wide = innerWidth > 700, h0 = height(st.x, st.d);
     // (looking uphill, world -x is on the right of the screen: shifting the view to -x moves the skier to the left)
-    camPos.lerp(tmpV.set(st.x - (wide ? 1.2 : 0), h0 + (wide ? 1.0 : 1.3), -(st.d + (wide ? 4.0 : 6.5))), 1 - Math.exp(-dt * 4));
-    camLook.lerp(tmpV.set(st.x - (wide ? 1.25 : 0), h0 + (wide ? 0.95 : -0.9), -st.d), 1 - Math.exp(-dt * 4));
+    camPos.lerp(tmpV.set(st.x - (wide ? 1.4 : 0), h0 - 0.8, -(st.d + (wide ? 5.2 : 6.8))), 1 - Math.exp(-dt * 4)); // downhill: the snow there is ~1.7 m lower
+    camLook.lerp(tmpV.set(st.x - (wide ? 2.1 : 0), h0 + (wide ? 0.85 : -0.6), -st.d), 1 - Math.exp(-dt * 4));
     camera.position.copy(camPos); camera.lookAt(camLook);
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
@@ -1176,7 +1208,7 @@ for (let k = 0; k <= TACHO_MAX; k += 20) {
   for (const [n, v] of [['x1', 60 + c * 38], ['y1', 60 + s * 38], ['x2', 60 + c * 43], ['y2', 60 + s * 43]]) t.setAttribute(n, v.toFixed(1));
   $('tachoTicks').appendChild(t);
 }
-setupWorld(TODAY, true);
+menuWorld();
 applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);

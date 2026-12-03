@@ -690,7 +690,7 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => document.getElementById('menuBtn').click()); await page.waitForTimeout(300); // book the last run before resetting the coins
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
   await page.reload(); await page.waitForFunction(() => window.__dd && document.getElementById('coinTotal').textContent === '500');
-  await page.click('.mtabs [data-tab=shop]');
+  await page.click('#shopBtn');
   await page.click('#shopSlots button:has-text("Jacket")');
   await page.click('#shopGrid .item:has-text("Pine Green")');
   const tryOn = await ev(() => __dd.look.jacket);
@@ -702,7 +702,7 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await page.click('#shopSlots button:has-text("Trail")');
   await page.click('#shopGrid .item:has-text("Rainbow")');
   assert(await ev(() => document.getElementById('shopAction').disabled), 'could start buying an item that costs more than you have');
-  await page.click('.mtabs [data-tab=play]');
+  await page.click('#shopBack');
   assert(await ev(() => __dd.look.jacket) === '2f9e44', 'the bought jacket is not worn after leaving the shop');
   return 'bought Pine Green for 60, 440 coins left';
 });

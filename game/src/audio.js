@@ -39,6 +39,7 @@ function toggleMute() {
   if (AU.master) AU.master.gain.value = AU.muted ? 0 : 0.8;
   $('mute').textContent = AU.muted ? 'Sound off' : 'Sound on';
   $('mute').setAttribute('aria-pressed', String(AU.muted));
+  for (const el of document.querySelectorAll('[data-sound]')) el.textContent = AU.muted ? 'Sound off' : 'Sound on';
 }
 
 export { AU, initAudio, setGain, tone, sfx, toggleMute };
