@@ -690,6 +690,26 @@ await test('theme of the day: seeded, shown in the menu, night has a headlamp, p
   return `${r.ids.length} themes; menu "${r.menu}"; powder ${Math.round(r.powder * 3.6)} vs ${Math.round(r.normal * 3.6)} km/h; villages ${r.vDay} vs ${r.gDay}`;
 });
 
+await test('mock leaderboard: new seeded riders, good but beatable, real results overwrite them', async () => {
+  const r = await ev(async () => {
+    const m1 = __dd.mocks('daily'), m2 = __dd.mocks('daily'), e = __dd.mocks('endless');
+    // a clean run on today's course: follow the lane at the limit, nothing in the way
+    await T.start('daily', undefined); __dd.god(); __dd.movers(false);
+    const s = __dd.st; s.x = __dd.laneX(0, 0);
+    for (let n = 0; n < 60 * 120 && !s.finished && __dd.phase === 'play'; n++) { if (n % 30 === 0) __dd.ensure(); s.aD = Math.min(s.aD, s.d - 40); __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); }
+    __dd.ungod(); __dd.movers(true);
+    const run = s.finishMs;
+    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m1[3].value - 10, me: false }]);
+    return { n: m1.length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(m1.map(x => x.name)).size, best: m1[0].value, worst: m1[m1.length - 1].value, run,
+      real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[3].name), kept: merged.some(x => x.name === m1[4].name), total: merged.length, eBest: e[0].value };
+  });
+  assert(r.same && r.n === 30 && r.names === 30, `mocks not stable or names repeat ${JSON.stringify(r)}`);
+  assert(r.run > 0 && r.run < r.best * 1.04 && r.run > r.best * 0.9, `the best mock should be close to a clean run, beatable with boosts ${JSON.stringify(r)}`);
+  assert(r.worst > r.best * 1.2, `mocks should spread out ${JSON.stringify(r)}`);
+  assert(r.real === 3 && r.gone && r.kept && r.total === 30, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
+  return `30 mocks ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s, clean bot run ${(r.run / 1000).toFixed(2)} s; endless best ${r.eBest}`;
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => document.getElementById('menuBtn').click()); await page.waitForTimeout(300); // book the last run before resetting the coins
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });

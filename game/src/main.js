@@ -599,10 +599,53 @@ async function loadProfile() {
   try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; } catch (e) {}
   if (phase === 'menu' && menuView === 'shop') renderShop(); else applyLoadout(profile.loadout);
 }
+// ---------- MOCK leaderboard entries ----------
+// Made-up riders so the board is never empty: new names and times every day (endless: every week), the same for
+// everyone (seeded). They are good but beatable: the best daily time is a clean run along today's speed limits
+// (no crash, no boost) plus 5% (steering costs time, boosts from tricks win it back), the slowest ~35% slower. Every real result removes the first mock it beats, so real riders
+// overwrite them one by one. Client side only, the server only stores real runs.
+const MOCK_N = { daily: 30, endless: 25 };
+const MOCK_FIRST = ['Lukas', 'Mia', 'Noah', 'Lea', 'Elias', 'Lina', 'Jonas', 'Nina', 'Luca', 'Sara', 'Gian', 'Anja', 'Reto', 'Seraina', 'Flurin', 'Ursina',
+  'Nico', 'Jana', 'Levin', 'Alina', 'Timo', 'Chiara', 'Samuel', 'Laura', 'Dario', 'Elena', 'Fabio', 'Livia', 'Joel', 'Noemi', 'Marco', 'Selina', 'Andrin', 'Leonie', 'Silvan', 'Ronja'];
+const MOCK_TAGS = ['snowfox', 'pistenbully', 'alpenblitz', 'carvekid', 'powderhund', 'gipfelstürmer', 'tiefschnee', 'skihaserl', 'sulzschnee', 'schussfahrt', 'firnrider', 'bergdohle'];
+const _mockCache = {};
+function cleanRunTime() { // seconds for today's daily course at the speed limit all the way (start at 12 m/s like a real run)
+  const keep = world; setWorld(makeWorld(TODAY, true));
+  let v = 12, d = 0, t = 0; const dt = 1 / 30;
+  while (d < FIN && t < 300) { const vm = vmaxAt(d) * slopeSpeed(d) * world.theme.speed; v = clamp(v + clamp((vm - v) * 0.6, -3, 3.5) * dt, 2, vm); d += v * dt; t += dt; }
+  setWorld(keep); return t;
+}
+function mockRows(m) {
+  const key = m === 'daily' ? TODAY : WEEK;
+  if (_mockCache[m] && _mockCache[m].key === key) return _mockCache[m].rows;
+  const r = rngFor(`mock:${m}:${key}`), n = MOCK_N[m], used = new Set(), rows = [];
+  const ref = m === 'daily' ? cleanRunTime() : 0;
+  for (let k = 0; k < n; k++) {
+    let name; do { // a mix of first names, "Name X." and nicknames, as real players type them
+      const u = r(), f = MOCK_FIRST[Math.floor(r() * MOCK_FIRST.length)];
+      name = u < 0.45 ? f : u < 0.75 ? `${f} ${'ABCDEFGHIKLMNPRSTWZ'[Math.floor(r() * 19)]}.` : u < 0.9 ? MOCK_TAGS[Math.floor(r() * MOCK_TAGS.length)] + (r() < 0.5 ? Math.floor(r() * 99) : '') : f.toLowerCase() + Math.floor(10 + r() * 89);
+    } while (used.has(name.toLowerCase()));
+    used.add(name.toLowerCase());
+    const q = k / (n - 1), jit = r();
+    rows.push({ name, mock: true, me: false, value: m === 'daily'
+      ? Math.round((ref * (1.05 + 0.36 * Math.pow(q, 1.5)) + jit * 0.4) * 1000) // ms: the best one just behind a clean run with boosts
+      : Math.round(9000 * Math.pow(1 - q, 1.4) + 1400 + jit * 300) }); // points
+  }
+  const better = m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value;
+  rows.sort(better);
+  _mockCache[m] = { key, rows };
+  return rows;
+}
+function withMocks(m, real) {
+  const beats = m === 'daily' ? (a, b) => a < b : (a, b) => a > b, names = new Set(real.map(r => r.name.toLowerCase()));
+  const mocks = mockRows(m).filter(x => !names.has(x.name.toLowerCase())); // never twice the same name
+  for (const r of real) { const k = mocks.findIndex(x => beats(r.value, x.value)); if (k >= 0) mocks.splice(k, 1); } // overwritten
+  return [...real, ...mocks].sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value).slice(0, 100);
+}
 async function refreshBoards() {
   if (!api) return;
   for (const m of ['daily', 'endless']) {
-    try { lbCache[m] = await api.list(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbCache[m] = lbCache[m] || []; }
+    try { lbCache[m] = withMocks(m, await api.list(m, m === 'daily' ? TODAY : WEEK)); } catch (e) { lbCache[m] = lbCache[m] || withMocks(m, []); }
   }
   renderBoard();
 }
@@ -1216,4 +1259,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
