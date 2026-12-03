@@ -6,6 +6,7 @@ services:
     name: daily-descent
     runtime: docker
     plan: free
+    region: frankfurt     # next to the Neon database (AWS eu-central-1)
     healthCheckPath: /actuator/health
     envVars:
       - key: DB_URL          # jdbc:postgresql://<host>/<db>?sslmode=require
