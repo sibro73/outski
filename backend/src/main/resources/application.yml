@@ -27,6 +27,27 @@ server:
     include-message: always
 
 dd:
+  anticheat:
+    # Fastest accepted daily time. A clean run at the speed limit takes 44.8-49.5 s depending on the map,
+    # the best real players are ~10 % under that with boosts. Lower it if real runs get rejected.
+    daily-min-ms: ${DAILY_MIN_MS:38000}
+    daily-max-ms: 900000
+    time-over-duration-ms: 1000
+    # reported run duration vs. server time since /start: may be this much longer (latency) ...
+    clock-slack-ms: 3000
+    # ... and at most this much shorter (intro, tutorial in slow motion, a watched ad, a slow server)
+    max-idle-ms: 900000
+    session-ttl: 2h
+    max-open-runs: 3
+    # runs for yesterday / last week can still be started this long after midnight UTC (tabs opened before)
+    key-grace: 30m
+    # endless and coins
+    speed-factor: 1.2
+    distance-slack-m: 50
+    endless-bonus-per-m: 300
+    endless-bonus-slack: 20000
+    coins-per-m: 0.34
+    coins-slack: 20
   admin:
     # Token for the data-protection endpoints /api/admin/players (find, export, delete). Empty: endpoints off (404).
     token: ${ADMIN_TOKEN:}

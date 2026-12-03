@@ -19,6 +19,8 @@ services:
         value: native
       - key: ADMIN_TOKEN     # long random secret for /api/admin/players (data-protection requests), e.g. openssl rand -hex 32
         sync: false
+      - key: DAILY_MIN_MS    # optional: fastest accepted daily time in ms (default 38000), see application.yml dd.anticheat
+        sync: false
       - key: ADS_CLIENT      # ca-pub-… from AdSense (empty: no ads); Render passes it to the Docker build
         sync: false
       - key: ADS_TEST        # 1 = Google test ads while you wait for approval, remove when approved

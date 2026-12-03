@@ -13,9 +13,13 @@ public interface DailyBestRepository extends JpaRepository<DailyBest, Long> {
     Optional<DailyBest> findByPlayerAndDay(Player player, LocalDate day);
 
     @EntityGraph(attributePaths = "player")
+    List<DailyBest> findByDayAndPlayerBannedFalseOrderByBestTimeMsAsc(LocalDate day, Pageable pageable);
+
+    /** Admin view: banned players included. */
+    @EntityGraph(attributePaths = "player")
     List<DailyBest> findByDayOrderByBestTimeMsAsc(LocalDate day, Pageable pageable);
 
-    long countByDayAndBestTimeMsLessThan(LocalDate day, long bestTimeMs);
+    long countByDayAndPlayerBannedFalseAndBestTimeMsLessThan(LocalDate day, long bestTimeMs);
 
-    long countByDay(LocalDate day);
+    long countByDayAndPlayerBannedFalse(LocalDate day);
 }
