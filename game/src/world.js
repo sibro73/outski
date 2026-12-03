@@ -12,9 +12,12 @@ const BASE = { village: 0.65, zoneGap: 1, lakes: 1, traffic: 1, speed: 1, snowTr
 const THEMES = [
   { id: 'bluebird', name: 'Bluebird Day', desc: 'Clear sky, sharp shadows, every line visible.', palette: 0, w: 2 },
   { id: 'snowfall', name: 'Snowfall', desc: 'Grey sky and flakes in the air.', palette: 1, w: 1, snowTrees: true },
-  { id: 'golden', name: 'Golden Hour', desc: 'Low sun, long shadows.', palette: 2, w: 1 },
+  { id: 'golden', name: 'Golden Hour', desc: 'Low sun, long shadows, glowing peaks.', palette: 2, w: 2 },
   { id: 'fog', name: 'Fog Day', desc: 'You see only a few trees ahead – trust the lanes.', palette: 3, w: 1 },
-  { id: 'night', name: 'Night Run', desc: 'Dark slopes, lamps in the villages and your headlamp.', palette: 4, w: 1, night: true },
+  { id: 'night', name: 'Night Run', desc: 'Dark slopes, lamps in the villages and your headlamp.', palette: 4, w: 2, night: true },
+  { id: 'sunrise', name: 'Sunrise', desc: 'First light: pink peaks and long shadows.', palette: 6, w: 2 },
+  { id: 'dusk', name: 'Blue Hour', desc: 'The sun is gone, the sky glows, the lamps come on.', palette: 7, w: 2, night: true },
+  { id: 'nightsnow', name: 'Night Snowfall', desc: 'Flakes in your headlamp, the villages glow.', palette: 8, w: 1, night: true, snowTrees: true },
   { id: 'powder', name: 'Powder Day', desc: 'Deep fresh snow: a bit slower, a lot of spray.', palette: 1, w: 1, speed: 0.93, snowTrees: true },
   { id: 'ice', name: 'Ice Day', desc: 'Crisp and cold: frozen lakes and fewer villages.', palette: 5, w: 1, village: 0.3, lakes: 2.5 },
   { id: 'village', name: 'Village Day', desc: 'One village after the other and busy roads.', palette: 2, w: 1, village: 0.95, zoneGap: 0.8, traffic: 0.75 },
@@ -330,12 +333,13 @@ function onRoad(x, d, margin = 0) {
 const PORTAL_X = PLAY + 6.5; // tunnel portals of the cross roads, in the valley walls
 // is (d) on a cross road (with margin)? for keeping the road cut and portals free on the valley sides
 const crossRoadNear = (d, m) => { const z = zoneAt(d); return !!z && z.type === VILLAGE && z.cross.some(c => Math.abs(d - c) < RW / 2 + m); };
-// the road level is carried flat from the edge of the slope to the portal (outside the slope, physics never sees it)
+// the road level is carried flat from the edge of the slope to the portal (outside the slope, physics never sees it):
+// it blends in over the first 3 m beside the slope (no step at the edge) and stays flat until 1 m behind the portal
 function roadCut(x, d, ax, h) {
   const z = zoneAt(d);
   if (!z || z.type !== VILLAGE) return h;
   for (const c of z.cross) {
-    const m = smooth((RW / 2 + 3 - Math.abs(d - c)) / 3) * smooth((PORTAL_X + 1 - ax) / 1.5);
+    const m = smooth((RW / 2 + 3 - Math.abs(d - c)) / 3) * smooth((ax - PLAY) / 3) * smooth((PORTAL_X + 2.5 - ax) / 1.5);
     if (m > 0) h += (baseHeight(Math.sign(x) * PLAY, c) - h) * m;
   }
   return h;
@@ -425,8 +429,6 @@ const RAMPS = [
   { w: 5.4, len: 10.9, h: 1.3, vy0: 3, vyk: 0.14, land: 40, clear: 108, lip: true }, // natural wind lip (snow, no poles)
 ];
 // ramp plus its landing corridor (len metres beyond the lip), a little wider further down since you can take off at an angle
-// intermediate times in the daily: three checkpoints split the run into four equal sections, the fourth ends at the finish
-const CHECKS = [1, 2, 3].map(k => Math.round(FIN * k / 4));
 // (from 15 m above the kicker: the run-in stays free too)
 const rampZone = (o, x, d, m, len = o.clear) => d > o.d - o.len / 2 - 15 - m && d < o.d + len && Math.abs(o.x - x) < m + o.w + 0.5 + Math.min(6, Math.max(0, d - o.d) * 0.25);
 // lakes and creeks stay clear
@@ -479,8 +481,8 @@ function wallLiftList(upTo) {
   if (!w.wallLifts) { w.wallLifts = []; w.wallLiftRng = rngFor('walllifts:' + w.seed); }
   const l = w.wallLifts, r = w.wallLiftRng;
   while (!l.length || l[l.length - 1].b < upTo) {
-    const a = (l.length ? l[l.length - 1].b : -200) + 150 + r() * 450, b = a + 260 + r() * 200, side = r() < 0.5 ? -1 : 1;
-    l.push({ side, x: side * (50 + r() * 10), a, b, ph: r() * 100, grade: Math.floor(r() * 3), inn: r() < 0.6,
+    const a = (l.length ? l[l.length - 1].b : -200) + 60 + r() * 260, b = a + 260 + r() * 200, side = r() < 0.5 ? -1 : 1;
+    l.push({ side, x: side * (50 + r() * 10), a, b, ph: r() * 100, grade: Math.floor(r() * 3), inn: r() < 0.85,
       piste: { x0: side * 76, d0: a + 20, x1: side * (PLAY + 9), d1: b + 70 } });
   }
   return l;
@@ -500,4 +502,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { THEMES, forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, CHECKS, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { THEMES, forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };

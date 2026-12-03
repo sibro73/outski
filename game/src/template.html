@@ -117,19 +117,6 @@ body[data-mode=endless] .prog{display:none}
 #modeTag{background:var(--red);color:#fff;border-radius:6px;padding:1px 9px}
 body[data-mode=daily] #modeTag::after{content:'Daily Run'}
 body[data-mode=endless] #modeTag::after{content:'Endless'}
-#splits{position:fixed;right:max(12px,2vw);top:112px;display:grid;gap:4px;min-width:200px;background:var(--frost);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:12px;padding:8px 10px;box-shadow:0 6px 20px rgba(16,32,47,.15);font:600 17px/1.15 'Barlow Condensed',sans-serif}
-body[data-mode=endless] #splits,body[data-mode=endless] #splitFlash{display:none}
-.srow{display:grid;grid-template-columns:14px 50px 1fr 52px;align-items:center;gap:6px;font-variant-numeric:tabular-nums;color:#7c8a97}
-.srow.done{color:var(--ink)}
-.sdot{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
-.sdot.fin{background:repeating-conic-gradient(#10202f 0 25%,#fff 0 50%) 0 0/6px 6px;box-shadow:0 0 0 1px #10202f}
-.stm{text-align:right}
-.sdl{text-align:right;font-weight:800}.sdl.ahead{color:#1f8a4c}.sdl.behind{color:var(--red)}
-#splitFlash{position:fixed;left:50%;top:64px;transform:translateX(-50%);font:italic 800 34px/1 'Barlow Condensed',sans-serif;padding:6px 16px;border-radius:12px;background:var(--frost);border-left:8px solid var(--cp,#10202f);opacity:0;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums}
-#splitFlash.ahead{color:#1f8a4c}#splitFlash.behind{color:var(--red)}
-#splitFlash.show{animation:splitFlash 2.2s ease-out forwards}
-@keyframes splitFlash{0%{opacity:0;transform:translate(-50%,-10px) scale(1.15)}10%{opacity:1;transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0}}
-@media(max-width:700px){#splits{top:auto;bottom:64px;right:8px;min-width:0;font-size:14px;padding:6px 8px}.srow{grid-template-columns:10px 38px 1fr 44px;gap:4px}.sdot{width:9px;height:9px}}
 #tacho{position:fixed;left:max(12px,2vw);bottom:max(12px,2vh);width:clamp(118px,17vmin,168px);aspect-ratio:1;pointer-events:none}
 #tacho svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 #tacho .tbg{fill:var(--frost);filter:drop-shadow(0 6px 14px rgba(16,32,47,.22))}
@@ -203,8 +190,6 @@ body[data-mode=endless] #splits,body[data-mode=endless] #splitFlash{display:none
     </svg>
     <div class="tread"><span id="speed">0</span><small>km/h</small></div>
   </div>
-  <div id="splits" aria-label="Split times"></div>
-  <div id="splitFlash"></div>
   <div class="sub"><span id="modeTag"></span><span id="ghostDelta" class="pill" hidden></span></div>
 </div>
 <button id="mute" aria-pressed="false">Sound on</button>
@@ -228,7 +213,7 @@ body[data-mode=endless] #splits,body[data-mode=endless] #splitFlash{display:none
   <div class="mpage" data-page="play">
     <button id="dailyBtn" class="play"><span class="kicker" id="dayLabel">Mountain #1</span><b>Daily Run</b><span id="dailyBest">About 50 seconds to the finish. One mountain for everyone.</span></button>
     <button id="endlessBtn" class="endless"><b>Endless</b><span id="endlessBest">New map every run</span></button>
-    <p class="controls" id="controls">← → steer (direction holds) · Space = hop · Space + ↓ = ride backwards (Space turns you back) · after a jump: ← → spin, ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
+    <p class="controls" id="controls">← → steer (direction holds) · Space = hop · Space + ↓ = ride backwards for points (view and steering reversed, Space turns you back) · after a jump or off a hill: ← → spin (180 = land backwards), ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
   </div>
   <div class="mpage" data-page="shop" hidden>
     <div class="slots" id="shopSlots" role="group" aria-label="Category"></div>

@@ -38,7 +38,7 @@ await page.evaluate(() => {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
       // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
       const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
-      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air (rollers), not on trick jumps (that would spin)
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir && (!st.soft || st.spinArm) ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air and on hill flights before a spin is armed, not on trick jumps (that would spin)
       s.x = D.laneX(lane, 0); D.movers(false); // the lane guarantee is about static obstacles
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
@@ -441,16 +441,44 @@ await test('tutorial in the first run: slow motion and key hints, only once', as
   return `time scale ${slow} while a hint is shown`;
 });
 
-await test('split times: three coloured checkpoints and the finish, compared with your best run', async () => {
-  const ride = () => ev(async () => { await T.start('daily', 'test-splits'); __dd.god(); for (let k = 0; k < 8000 && __dd.phase === 'play'; k++) __dd.step(1); __dd.ungod(); return __dd.splits; });
-  await ev(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('dd2:ghost:')) localStorage.removeItem(k); }); // no best run yet
-  const a = await ride();
-  assert(a.mine.length === 4 && a.mine.every((t, k) => t > 0 && (k === 0 || t > a.mine[k - 1])), `expected 4 rising split times, got ${a.mine}`);
-  assert(a.best === null, 'first run should have nothing to compare with');
-  const b = await ride(); // same line again: the best run is now the comparison
-  assert(b.best && b.best.length === 4 && Math.abs(b.best[3] - a.mine[3]) < 0.01, `best run splits missing ${JSON.stringify(b.best)}`);
-  assert(b.rows.every(r => /[±+−]\d\.\d\d$/.test(r)), `every row should show a delta: ${b.rows}`);
-  return `${a.mine.map(t => t.toFixed(2)).join(' / ')} s, rows ${b.rows.join(' | ')}`;
+await test('180s, switch points and hill tricks: a 180 lands you backwards, riding backwards pays, hills allow tricks', async () => {
+  await ev(() => T.start('endless', 'test-bravo'));
+  const r = await ev(() => {
+    const s = __dd.st, idle = () => ({ steer: 0, jump: false, flip: 0 }); __dd.god();
+    // a 180 in the air (as off a kicker), landing straight backwards
+    T.place({ x: 0, d: 400, v: 20 }); __dd.drive(1, idle);
+    Object.assign(s, { air: true, rampAir: true, soft: false, spin: Math.PI, yOff: 1.5, yA: __dd.height(s.x, s.d) + 1.5, vyA: 0, airT: 0.8 });
+    for (let n = 0; n < 120 && s.air; n++) __dd.drive(1, idle);
+    const after180 = { sw: s.sw, phase: __dd.phase, stun: s.stun, trick: s.lastTrick };
+    // ride backwards 4 s, then hop forward: the points are paid out
+    const bonus0 = s.bonus; __dd.drive(240, idle); const bonusDuring = s.bonus;
+    for (let n = 0; n < 120 && s.sw; n++) __dd.drive(1, () => ({ steer: 0, jump: !s.air, flip: 0 })); // hop as soon as you are on the snow
+    __dd.drive(60, idle);
+    const paid = s.bonus - bonusDuring;
+    // a hop on a hill (rollers) is a trick flight
+    let hill = null; for (let d = 300; d < 3000 && !hill; d += 5) if (__dd.section(d) === 'Rollers' && __dd.section(d + 10) === 'Rollers') hill = d + 10;
+    T.place({ x: __dd.laneX(0, hill), d: hill, v: 20 }); __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 }));
+    const hillAir = { air: s.air, rampAir: s.rampAir, soft: s.soft };
+    __dd.ungod();
+    return { after180, bonusDuring: bonusDuring - bonus0, paid, hillAir, bestTrick: s.bestTrick };
+  });
+  assert(r.after180.sw && r.after180.phase === 'play' && r.after180.stun <= 0 && /180/.test(r.after180.trick), `a 180 should land you backwards ${JSON.stringify(r)}`);
+  assert(r.bonusDuring === 0 && r.paid > 150, `switch points should be paid when you turn forward ${JSON.stringify(r)}`);
+  assert(r.hillAir.air && r.hillAir.rampAir && r.hillAir.soft, `a hop on a hill should allow tricks ${JSON.stringify(r)}`);
+  return `180 → ${r.after180.trick}; 4 s backwards paid ${r.paid} points`;
+});
+
+await test('tunnels: no step in the ground where a road leaves the slope, cars keep the road level into the portal', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const r = await ev(() => {
+    const cars = T.scan(1500, c => c.cars || []); if (!cars.length) return null;
+    let step = 0;
+    for (const cr of cars.slice(0, 40)) for (let x = 26; x < 34.5; x += 0.25) for (const s of [-1, 1]) step = Math.max(step, Math.abs(__dd.height(s * (x + 0.25), cr.d) - __dd.height(s * x, cr.d)));
+    return { n: cars.length, step: +step.toFixed(2) };
+  });
+  assert(r, 'no village road on this map');
+  assert(r.step < 0.2, `the road jumps in height beside the slope ${JSON.stringify(r)}`);
+  return `${r.n} cars, biggest step along a road ${r.step} m per 25 cm`;
 });
 
 await test('cars stream across village roads: riding into one is fatal, a hop clears it', async () => {
@@ -483,23 +511,23 @@ await test('cars stream across village roads: riding into one is fatal, a hop cl
   return `crash at ${crash.d} m, hop cleared it`;
 });
 
-await test('riding backwards: Space + Down turns you round, the camera follows, Space turns you back', async () => {
+await test('riding backwards: Space + Down turns you round, the camera follows, steering is reversed, Space turns you back', async () => {
   await ev(() => T.start('endless', 'test-bravo'));
   const r = await ev(() => {
     const s = __dd.st; __dd.god(); T.place({ x: 0, d: 60, v: 12 });
     __dd.drive(1, () => ({ steer: 0, jump: true, flip: 1 })); // Space + Down
     __dd.drive(60, () => ({ steer: 0, jump: false, flip: 0 }));
     const back = { sw: s.sw, swY: s.swY };
-    const x0 = s.x; __dd.drive(20, () => ({ steer: 1, jump: false, flip: 0 })); // → on the screen: the camera looks uphill, so that is world left
-    const mirrored = s.x < x0;
+    const x0 = s.x; __dd.drive(20, () => ({ steer: 1, jump: false, flip: 0 })); // hard mode: → is world right, which is screen left (the camera looks uphill)
+    const reversed = s.x > x0;
     __dd.drive(40, () => ({ steer: 0, jump: false, flip: 0 }));
     __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 })); // Space alone
     __dd.drive(60, () => ({ steer: 0, jump: false, flip: 0 }));
     __dd.ungod();
-    return { back, mirrored, fwd: { sw: s.sw, swY: s.swY } };
+    return { back, reversed, fwd: { sw: s.sw, swY: s.swY } };
   });
   assert(r.back.sw && Math.abs(r.back.swY - Math.PI) < 0.01, `not riding backwards ${JSON.stringify(r)}`);
-  assert(r.mirrored, 'steering should be mirrored while the camera looks uphill');
+  assert(r.reversed, 'steering should feel reversed while riding backwards (not mirrored to the screen)');
   assert(!r.fwd.sw && Math.abs(r.fwd.swY) < 0.01, `Space should turn you forward again ${JSON.stringify(r)}`);
 });
 
@@ -646,11 +674,11 @@ await test('theme of the day: seeded, shown in the menu, night has a headlamp, p
     const menu = document.getElementById('dayLabel').textContent;
     await T.start('endless', seedFor.night); const lamp = __dd.headlamp;
     await T.start('endless', seedFor.bluebird); const noLamp = __dd.headlamp;
-    const top = async seed => { await T.start('endless', seed); __dd.god(); T.place({ x: __dd.laneX(0, 1200), d: 1200, v: 20 }); for (let n = 0; n < 60 * 5; n++) __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); __dd.ungod(); return __dd.st.v; };
+    const top = async seed => { await T.start('endless', seed); let d0 = 1200; while (d0 < 8000 && ![0, 40, 80, 120].every(o => __dd.section(d0 + o) === 'Normal')) d0 += 10; __dd.god(); T.place({ x: __dd.laneX(0, d0), d: d0, v: 20 }); for (let n = 0; n < 60 * 10; n++) __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); __dd.ungod(); return __dd.st.v; };
     const villages = async seed => { await T.start('endless', seed); const seen = new Set(); for (let d = 0; d < 4000; d += 10) { const b = __dd.biome(0, d); if (b === 'Village' || b === 'Glacier') seen.add(b + Math.floor(d / 300)); } return [...seen].filter(x => x.startsWith('Village')).length; };
     return { ids: [...ids], same, menu, lamp, noLamp, powder: await top(seedFor.powder), normal: await top(seedFor.bluebird), vDay: await villages(seedFor.village), gDay: await villages(seedFor.glacier) };
   });
-  assert(r.ids.length === 9 && r.same, `themes not all reachable or not stable ${JSON.stringify(r.ids)}`);
+  assert(r.ids.length === 12 && r.same, `themes not all reachable or not stable ${JSON.stringify(r.ids)}`);
   assert(/Mountain #\d+ · \w/.test(r.menu), `menu does not name the theme: ${r.menu}`);
   assert(r.lamp > 0 && r.noLamp === 0, `headlamp only at night ${JSON.stringify(r)}`);
   assert(r.powder < r.normal - 1, `powder should be slower ${JSON.stringify(r)}`);

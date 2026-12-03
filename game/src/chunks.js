@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
-import { matKerb, matZebra, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
+import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
-import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, CHECKS, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
+import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
 const chunks = new Map();
 // flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
@@ -218,6 +218,10 @@ function terrainGeo(i, step) {
 }
 // everything on the slope is drawn this much bigger than the base models; sizes are rolled with it, so hitboxes match
 const AS = 1.5, HOUSE_SCALE = 1.3, COIN_SCALE = 0.9;
+// rocks: the dodecahedron is only 0.8 of its radius wide between its corners and sinks into the slope on the uphill
+// side, so the hit circle is a bit smaller than the drawn radius (plus 0.35 m for the skier). Big rocks are at most
+// ROCK_TOP high: a hop (1.4 m, landing assist 0.3 m) gets you on top.
+const ROCK_HIT = 0.72, ROCK_TOP = 1.3;
 // traffic: cars loop through the tunnels; their position is a function of the run time, so ghosts and tests replay it
 const CAR_SPAN = 2 * PORTAL_X + 12, traffic = { on: true };
 function carX(cr, t) {
@@ -299,7 +303,7 @@ function buildChunk(i) {
     for (let d = p.a + 5; d < p.a + p.len - 5; d += 2.4) {
       if (d < d0 || d >= d1) continue;
       const rr = Math.max(0.9, ridgeHalf(p, d) + 0.3), x = p.xr + (r() - 0.5) * 0.8;
-      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: 99, ridge: true }); block(x, d, rr, rr);
+      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: 99, ridge: true }); block(x, d, rr, rr);
     }
     for (let d = p.a + 50; d < p.a + p.len - 8; d += 3.2) if (d >= d0 && d < d1) {
       const x = p.xr + p.risky * (ridgeHalf(p, d) + 4.5 + Math.sin(d * 0.3) * 1.2);
@@ -427,7 +431,8 @@ function buildChunk(i) {
     const x = rx(4), d = rd(), b = biome(x, d);
     const rr = (1 + r() * 1) * AS; // radius 1.5-3 m
     if (d < 120 || nearFinish(d) || r() > [0.3, 0.5, 0.55, 0.08][b] * more || inLane(x, d, rr + 1.2) || onRoad(x, d, rr + 1) || inAnyCrev(x, d, rr + 2) || nearRamp(x, d, rr + 1) || reserved(x, d, 1) || !free(x, d, rr, rr)) continue;
-    rocks.push(withTop({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 }, roundTop(Math.max(0.6, 0.69 * rr)))); block(x, d, rr, rr);
+    const top = clamp(0.69 * rr, 0.6, ROCK_TOP); // flat enough that a hop gets you onto it (then it catapults you)
+    rocks.push(withTop({ kind: 'rock', x, d, r: rr, sy: (top + 0.1 * rr) / 1.05, rad: rr * ROCK_HIT, h: top }, roundTop(top))); block(x, d, rr, rr);
   }
   for (let k = 0; k < 5; k++) {
     const x = rx(4), d = rd(), len = (3.5 + r() * 3) * AS, rad = (0.26 + r() * 0.12) * AS, a = (r() - 0.5) * 0.9;
@@ -446,7 +451,7 @@ function buildChunk(i) {
     if (cd > 120 && !nearFinish(cd) && biome(cx, cd) <= PLAINS) for (let k = 0; k < 4; k++) {
       const x = cx + (r() - 0.5) * 5, d = cd + (r() - 0.5) * 5, rr = (0.45 + r() * 0.3) * AS;
       if (inLane(x, d, rr + 0.5) || nearRamp(x, d, 1) || reserved(x, d, 1) || onRoad(x, d, 1) || !free(x, d, rr, rr, 0.3)) continue;
-      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * 0.95, h: rr * 0.75 }); block(x, d, rr, rr);
+      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: rr * 0.6 }); block(x, d, rr, rr);
     }
   }
   // piste gear: orange safety nets (bounce), snow cannons, trail signs (marker poles come with the valley-side pistes)
@@ -510,6 +515,16 @@ function buildChunk(i) {
   // tree type weights (fir, spruce, snow-laden fir, old wide fir, bare larch) per biome, valley sides last
   const TW = [[3.5, 3, 2, 1.5, 0.3], [4, 0, 4, 0.5, 1.5], [1, 0, 1, 0, 0], [5, 0, 2, 0, 3], [4, 3.5, 2.5, 1, 0.5]];
   const wallLifts = wallLiftsIn(d0, d1);
+  // valley sides: alp huts and barns scattered on the walls (scenery, on a stone base), kept off pistes, lifts, inns,
+  // cliffs and the road cuts
+  const sideHouses = [];
+  for (let k = 0; k < 4; k++) {
+    const side = r() < 0.5 ? -1 : 1, x = side * (PLAY + 13 + r() * (EDGE - PLAY - 21)), d = d0 + 7 + r() * (L - 14), s = 0.9 + r() * 0.35, type = r() < 0.4 ? 2 : r() < 0.5 ? 0 : 1, look = Math.floor(r() * 4), ry = (r() - 0.5) * 0.4;
+    if (r() > 0.6 || pisteMask(x, d) > 0.05 || cliffAt(x, d) > 0.35 || crossRoadNear(d, 12)) continue;
+    if (wallLifts.some(f => (Math.abs(x - f.x) < 10 && d > f.a - 14 && d < f.b + 14) || (f.inn && (q => Math.abs(x - q.x) < q.hw + 9 && Math.abs(d - q.d) < q.hd + 9)(innOf(f))))) continue;
+    if (sideHouses.some(h => Math.hypot(h.x - x, h.d - d) < 16)) continue;
+    sideHouses.push({ x, d, s, type, look, ry });
+  }
   for (let k = 0; k < N; k++) {
     const x = (r() * 2 - 1) * EDGE, d = rd(), s = (0.75 + r() * 0.7) * AS, ry = r() * 6.28, roll = r(), ax = Math.abs(x), pick = r(), tint = Math.floor(r() * 4);
     const cl = 0.8 + 0.4 * smooth(0.5 + 0.6 * Math.sin(x * 0.11 + world.p[15]) * Math.sin(d * 0.07 + world.p[2])); // gentle groups
@@ -525,8 +540,8 @@ function buildChunk(i) {
     if (world.finite && d > FIN - 6 && d < FIN + 60) continue; // open run-out after the finish
     if (ax < PLAY + 1 && cliffNear(d, 1)) continue; // cliff edge and landing stay open
     if (ax < PLAY + 1 && forkAt(d)) continue; // a fork is open ground, so you can see both ways
-    if (world.finite && ax > PLAY - 2 && ax < PLAY + 4 && CHECKS.some(c => Math.abs(d - c) < 3)) continue; // checkpoint posts
     if (ax > PLAY - 1 && ax < PORTAL_X + 4 && crossRoadNear(d, 3)) continue; // road cut and tunnel portal
+    if (ax > PLAY + 6 && sideHouses.some(h => Math.abs(x - h.x) < HOUSE.rw * h.s + 2 && Math.abs(d - h.d) < HOUSE.rd * h.s + 2)) continue;
     if (ax > PLAY + 6 && (cliffAt(x, d) > 0.3 || pisteMask(x, d) > 0.2 || wallLifts.some(f => (Math.abs(x - f.x) < 4 && d > f.a - 8 && d < f.b + 8)
       || (f.inn && (q => Math.abs(x - q.x) < q.hw + 1.5 && Math.abs(d - q.d) < q.hd + 1.5)(innOf(f)))))) continue;
     if (!clearOf(x, d)) continue;
@@ -554,7 +569,7 @@ function buildChunk(i) {
     const inn = innOf(f);
     if (f.inn && inn.d >= d0 && inn.d < d1) {
       const y = topOf(inn.x, inn.d, inn.hw, inn.hd);
-      inns.push({ x: inn.x, d: inn.d, y, sx: INN.s * INN.sx, sy: INN.s, sz: INN.s, color: 1 });
+      inns.push({ x: inn.x, d: inn.d, y, sx: INN.s * INN.sx, sy: INN.s, sz: INN.s, color: 1, type: 0 });
       P.plinth.push({ x: inn.x, d: inn.d, y: y - 1, sx: 2 * HOUSE.hw * INN.s * INN.sx + 0.4, sy: y - lowOf(inn.x, inn.d, inn.hw, inn.hd) + 2, sz: 2 * HOUSE.hd * INN.s + 0.4 });
     }
     const pst = f.piste, da = Math.max(d0, pst.d0), db = Math.min(d1, pst.d1);
@@ -564,21 +579,28 @@ function buildChunk(i) {
       for (let pd = Math.ceil(da / 20) * 20; pd < db; pd += 20) for (const sg of [-1, 1]) P.pistepole.push({ x: px(pd) + sg * (PISTE_W / 2 + 0.6), d: pd, color: f.grade });
     }
   }
-  if (r() < 0.35) {
+  if (r() < 0.6) {
     const side = r() < 0.5 ? -1 : 1, x = side * (67 + r() * 8), z = zoneAt(d0 + L / 2), n = 3 + Math.floor(r() * 4), ds = d0 + 4 + r() * 20;
     if (!z || z.type !== VILLAGE) for (let k = 0; k < n; k++) {
       const d = ds + k * 4.3;
       if (d < d1 && pisteMask(x, d) < 0.2 && cliffAt(x, d) < 0.5) P.barrier.push({ x, d, ry: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
     }
   }
-  for (let k = 0; k < 6; k++) {
-    const x = (r() < 0.5 ? -1 : 1) * (PLAY + 10 + r() * (EDGE - PLAY - 12)), d = rd(), sc = 1.5 + r() * 2.5;
-    if (cliffAt(x, d) > 0.3 && pisteMask(x, d) < 0.2 && !(Math.abs(x) < PORTAL_X + 8 && crossRoadNear(d, 6))) wallRocks.push({ x, d, r: sc });
+  for (let k = 0; k < 14; k++) { // big rocks on the cliff steps, smaller boulders scattered on the snowy walls
+    const x = (r() < 0.5 ? -1 : 1) * (PLAY + 9 + r() * (EDGE - PLAY - 11)), d = rd(), cliff = cliffAt(x, d) > 0.3, sc = cliff ? 1.5 + r() * 2.5 : 0.8 + r() * 1.4;
+    if ((!cliff && r() > 0.45) || pisteMask(x, d) > 0.2 || (Math.abs(x) < PORTAL_X + 8 && crossRoadNear(d, 6))) continue;
+    if (sideHouses.some(h => Math.abs(x - h.x) < HOUSE.rw * h.s + sc + 1 && Math.abs(d - h.d) < HOUSE.rd * h.s + sc + 1)) continue;
+    wallRocks.push({ x, d, r: sc });
+  }
+  for (const h of sideHouses) { // on a stone base, like the inns
+    const hw = HOUSE.rw * h.s, hd = HOUSE.rd * h.s, y = topOf(h.x, h.d, hw, hd);
+    inns.push({ x: h.x, d: h.d, y, ry: h.ry, sx: h.s, sy: h.s, sz: h.s, color: h.look, type: h.type });
+    P.plinth.push({ x: h.x, d: h.d, y: y - 1, ry: h.ry, sx: 2 * HOUSE.hw * h.s + 0.4, sy: y - lowOf(h.x, h.d, hw, hd) + 2, sz: 2 * HOUSE.hd * h.s + 0.4 });
   }
 
   const tiered = { near: focusNear(i), recs: [] };
   TREES.forEach((parts, v) => addTiered(tiered, parts, trees.filter(t => t.v === v).map((t, k) => ({ ...t, y: height(t.x, t.d) - 0.15, sx: t.s, sy: t.s * (0.9 + 0.25 * ((k * 0.618) % 1)), sz: t.s }))));
-  addTiered(tiered, [{ geo: rockGeo, mat: matRock }, { geo: rockCapGeo, mat: matCap }], [...rocks, ...wallRocks].map(o => ({ x: o.x, d: o.d, y: height(o.x, o.d) - 0.1 * o.r, ry: o.d, sx: o.r * 1.2, sy: o.r * 0.75, sz: o.r })));
+  addTiered(tiered, [{ geo: rockGeo, mat: matRock }, { geo: rockCapGeo, mat: matCap }], [...rocks, ...wallRocks].map(o => ({ x: o.x, d: o.d, y: height(o.x, o.d) - 0.1 * o.r, ry: o.d, sx: o.r * 1.2, sy: o.sy || o.r * 0.75, sz: o.r })));
   for (const [ax, ad, bx, bd] of roads) {
     addStrip(stripGeo(ax, ad, bx, bd, RW, 0.06), matRoad);
     for (const s of [-1, 1]) addStrip(stripGeo(ax, ad + s * (RW / 2 + 0.2), bx, bd + s * (RW / 2 + 0.2), 0.4, 0.12), matKerb); // kerbs
@@ -596,7 +618,7 @@ function buildChunk(i) {
     for (const bx of k.bridges) P.bridge.push({ x: bx, d: creekD(k, bx), y: height(bx, creekD(k, bx)) });
   }
   HOUSE_TYPES.forEach((parts, type) => addTiered(tiered, parts, [...huts.filter(h => h.type === type).map(h => ({ x: h.x, d: h.d, y: h.y0, sx: h.s * h.sx, sy: h.s, sz: h.s, color: h.look })),
-    ...(type === 0 ? inns : [])]));
+    ...inns.filter(q => q.type === type)]));
   const propMeshes = {}; // kept so smashed snowmen can be hidden
   const NO_SHADOW = new Set(['gate', 'pistepole', 'sign', 'warnsign']); // thin things: their shadows are barely visible
   for (const [type, items] of Object.entries(P)) propMeshes[type] = addInstances(g, PROPS[type], items, !NO_SHADOW.has(type));
@@ -629,7 +651,6 @@ function buildChunk(i) {
     return addInstances(g, T.parts, mine.map(cr => ({ x: 999, d: cr.d, y: -999, color: cr.color })), true);
   });
   if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
-  if (world.finite) CHECKS.forEach((c, k) => { if (c >= d0 && c < d1) addCheckpoint(g, disposables, k, c); });
   scene.add(g);
   chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, gates, chairs, chairMeshes, cars, carMeshes, propMeshes, coinMeshes, inst: building, tiered, terrain, creek: cell(i).creek, disposables });
   building = null;
@@ -643,11 +664,15 @@ function updateChunkAnims(time, runT) {
       for (const cr of c.cars) {
         const x = carX(cr, runT);
         const hs = c.carMeshes[cr.type];
-        if (Math.abs(x) > PORTAL_X + 1 + cr.hw) { for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], _hidden); continue; } // fully inside the tunnel (the dark mouth hides the part already in)
-        it.x = x; it.d = cr.d; it.y = height(x, cr.d) + 0.06; it.ry = cr.dir > 0 ? 0 : Math.PI; it.sx = 1;
-        it.rz = Math.abs(x) < PLAY - 2 ? Math.atan((height(x + 2, cr.d) - height(x - 2, cr.d)) / 4) * cr.dir : 0; // follows the road's tilt, level in the road cut
+        if (Math.abs(x) - cr.hw > PORTAL_X + 0.6) { for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], _hidden); continue; } // fully behind the tunnel mouth
+        // the car follows the road: its tilt along the road and across it (the slope); past the portal it keeps the
+        // road level (the wall behind the portal rises, the dark mouth hides the part already inside)
+        const cx = clamp(x, -PORTAL_X, PORTAL_X), at = q => height(clamp(q, -PORTAL_X, PORTAL_X), cr.d);
+        it.x = x; it.d = cr.d; it.y = at(cx) + 0.06; it.ry = cr.dir > 0 ? 0 : Math.PI; it.sx = 1;
+        it.rz = Math.atan((at(cx + 2) - at(cx - 2)) / 4) * cr.dir;
+        it.rx = -Math.atan((height(cx, cr.d - 1) - height(cx, cr.d + 1)) / 2);
         for (const h of hs) h.p.mesh.setMatrixAt(h.slots[cr.idx], itemMatrix(it));
-        it.rz = 0;
+        it.rz = 0; it.rx = 0;
       }
       for (const hs of c.carMeshes) for (const h of hs) markDirty(h.p);
     }
@@ -677,19 +702,6 @@ function addFinish(g, disposables) {
   }
   const sg = stripGeo(-PLAY, FIN, PLAY, FIN, 1.6, 0.05, 19);
   const stripe = new THREE.Mesh(sg, matFinish); stripe.receiveShadow = true; g.add(stripe); disposables.push(sg);
-}
-// checkpoint: a coloured banner high across the slope on two posts just outside it, and a coloured line on the snow
-function addCheckpoint(g, disposables, k, cd) {
-  const m = checkMats(k), px = PLAY + 1;
-  let top = -Infinity; for (let x = -px; x <= px; x += 2) top = Math.max(top, height(x, cd) + 8);
-  for (const x of [-px, px]) {
-    const post = new THREE.Mesh(checkPostGeo, m.post), y0 = height(x, cd) - 0.3;
-    post.position.set(x, y0, -cd); post.scale.y = top + 0.8 - y0; post.castShadow = true; g.add(post);
-  }
-  const banner = new THREE.Mesh(checkBannerGeo, m.banner);
-  banner.position.set(0, top, -cd); banner.castShadow = true; g.add(banner);
-  const sg = stripGeo(-PLAY, cd, PLAY, cd, 1.0, 0.05, 19);
-  const stripe = new THREE.Mesh(sg, m.stripe); stripe.receiveShadow = true; g.add(stripe); disposables.push(sg);
 }
 function disposeChunk(c) {
   for (const d of c.disposables) d.dispose();

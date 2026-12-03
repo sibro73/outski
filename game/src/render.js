@@ -43,7 +43,8 @@ function applyPalette(p) {
   // peaks take on the haze of the day: far ring almost fog coloured, near ring a bit clearer
   matPeaksFar.color.set(p.fog).lerp(new THREE.Color(0xffffff), 0.35);
   matPeaksNear.color.set(p.fog).lerp(new THREE.Color(0xffffff), 0.2).multiplyScalar(0.95);
-  if (p.night) { matPeaksFar.color.set(0x26324f); matPeaksNear.color.set(0x1b2540); } // moonlit silhouettes
+  if (p.peak) { matPeaksFar.color.lerp(new THREE.Color(p.peak), 0.5); matPeaksNear.color.lerp(new THREE.Color(p.peak), 0.35); } // alpenglow at sunrise / sunset
+  if (p.night) { matPeaksFar.color.set(p.peaks ? p.peaks[0] : 0x26324f); matPeaksNear.color.set(p.peaks ? p.peaks[1] : 0x1b2540); } // moonlit silhouettes
 }
 
 // ---------- shared geometry ----------
@@ -152,17 +153,6 @@ const flagGeo = new THREE.BoxGeometry(0.03, 0.42, 0.62).translate(0, -0.21, -0.3
 const lipStripeGeo = new THREE.BoxGeometry(3.24, 0.05, 0.4).rotateX(-Math.atan(1 / 4.5)).translate(0, 0.99, -2.05); // on top of the ramp at the lip
 const finishPostGeo = new THREE.CylinderGeometry(0.25, 0.25, 6.5, 10), finishBannerGeo = new THREE.BoxGeometry(19.5, 1.5, 0.2);
 const matBanner = new THREE.MeshStandardMaterial({ map: bannerTex }), finishBannerMats = [matRed, matRed, matRed, matRed, matBanner, matBanner];
-// checkpoints: one colour each (the same colours mark them in the split times on the right of the HUD)
-const CHECK_COLORS = ['#1f7ae0', '#1f9d55', '#8e44ad'];
-const checkPostGeo = new THREE.CylinderGeometry(0.3, 0.3, 1, 10).translate(0, 0.5, 0), checkBannerGeo = new THREE.BoxGeometry(58, 1.6, 0.2); // spans the slope (2 * PLAY + 2)
-const checkMatCache = [];
-function checkMats(k) { // [post, banner faces, ground stripe]
-  if (checkMatCache[k]) return checkMatCache[k];
-  const col = CHECK_COLORS[k], post = STD(col), stripe = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
-  const tex = canvasTex(2048, 64, (g, w, h) => { g.fillStyle = col; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 800 44px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Array(4).fill(`CHECKPOINT ${k + 1}`).join('      ·      '), w / 2, h / 2 + 2); });
-  const face = new THREE.MeshStandardMaterial({ map: tex });
-  return (checkMatCache[k] = { post, banner: [post, post, post, post, face, face], stripe });
-}
 checkerTex.wrapS = THREE.RepeatWrapping;
 const matFinish = new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
 const rampGeo = (() => {
@@ -176,10 +166,16 @@ const rampGeo = (() => {
 const PALETTES = [
   { name: 'Clear Morning', top: '#4f86cf', fog: '#d6e5f4', sun: 0xfff1dc, sunI: 2.6, hs: 0xcfe2ff, hg: 0xeef2f8, hi: 1.0, sp: [-30, 45, 25], fn: 70, ff: 260, snow: false },
   { name: 'Overcast, Snowfall', top: '#8f9cab', fog: '#cdd3da', sun: 0xffffff, sunI: 1.1, hs: 0xe4e9ef, hg: 0xd9dee5, hi: 1.6, sp: [-10, 50, 10], fn: 35, ff: 170, snow: true },
-  { name: 'Evening Sun', top: '#4e63a0', fog: '#efc3a2', sun: 0xffb27a, sunI: 2.8, hs: 0xb8c4e8, hg: 0xf3d9c8, hi: 0.8, sp: [45, 18, 20], fn: 60, ff: 240, snow: false },
+  { name: 'Evening Sun', top: '#4e63a0', fog: '#efc3a2', sun: 0xffb27a, sunI: 2.8, hs: 0xb8c4e8, hg: 0xf3d9c8, hi: 0.8, sp: [45, 18, 20], fn: 60, ff: 240, snow: false, peak: '#ffb08a' },
   { name: 'Fog', top: '#b9c2cb', fog: '#c8cfd6', sun: 0xffffff, sunI: 0.9, hs: 0xe8ecf0, hg: 0xd5dae0, hi: 1.7, sp: [-10, 50, 10], fn: 10, ff: 70, snow: false },
   { name: 'Night', top: '#050b1c', fog: '#0c1630', sun: 0x9db4ff, sunI: 0.55, hs: 0x5a6c9c, hg: 0x1c2640, hi: 0.55, sp: [-25, 40, 15], fn: 25, ff: 150, snow: false, night: true },
   { name: 'Crisp', top: '#2f6fd0', fog: '#e4eff9', sun: 0xf4f8ff, sunI: 2.7, hs: 0xc6dcff, hg: 0xe6f0fa, hi: 1.05, sp: [-35, 40, 30], fn: 75, ff: 280, snow: false },
+  // 6 sunrise: the low sun ahead down the valley, long shadows towards you, pink peaks
+  { name: 'Sunrise', top: '#55639f', fog: '#f2c4b8', sun: 0xffbd8c, sunI: 2.4, hs: 0xc9c2ee, hg: 0xf6dad0, hi: 0.85, sp: [-40, 14, -30], fn: 60, ff: 240, snow: false, peak: '#ffaaa0' },
+  // 7 blue hour: the sun is gone, the sky still glows violet, lamps and headlamp on
+  { name: 'Blue Hour', top: '#1b2454', fog: '#5f6699', sun: 0xb7a8ff, sunI: 0.75, hs: 0x8790cc, hg: 0x3a3f68, hi: 0.75, sp: [40, 16, 20], fn: 35, ff: 190, snow: false, night: true, peaks: [0x6a6a9e, 0x4b4f80] },
+  // 8 night snowfall: dark, flakes in the headlamp
+  { name: 'Night Snowfall', top: '#070d22', fog: '#151e3a', sun: 0x9db4ff, sunI: 0.45, hs: 0x5a6c9c, hg: 0x1c2640, hi: 0.6, sp: [-25, 40, 15], fn: 18, ff: 115, snow: true, night: true },
 ];
 
 // snowfall (shown for snowy palettes)
@@ -189,4 +185,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { matZebra, matKerb, CHECK_COLORS, checkMats, checkPostGeo, checkBannerGeo, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { matZebra, matKerb, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
