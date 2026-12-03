@@ -1339,7 +1339,7 @@ const replayEnv = {
     spIdx = 0; spPos.fill(-1e4); spCol.fill(1);
   },
   // everything around the riders for one frame: terrain near the camera's subject, avalanche, snow, light, then render
-  frame(dt, fx, fd, runT) {
+  frame(dt, fx, fd, runT, rider = true) {
     clock += dt;
     ensureChunks(fd - 90, fd + Math.min(320, pal.ff + 40), fd);
     for (const c of chunks.values()) for (const an of c.animals) an.mesh.visible = false;
@@ -1353,6 +1353,7 @@ const replayEnv = {
     }
     spGeo.attributes.position.needsUpdate = true;
     const gy = height(fx, fd);
+    headlamp.intensity = night && rider ? 90 : 0; // the headlamp of the rider the camera follows (none in drone shots)
     if (night) { headlamp.position.set(fx, gy + 2.2, -fd); headlamp.target.position.set(fx, height(fx, fd + 18) + 0.5, -(fd + 18)); }
     sun.position.set(fx + pal.sp[0], gy + pal.sp[1], -fd + pal.sp[2]); sun.target.position.set(fx, gy, -fd - 10);
     if (snowfall.visible) {
