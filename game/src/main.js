@@ -399,7 +399,10 @@ function step(dt, inp) {
     }
     // the ground curves away faster than gravity can follow (roller crest, cliff edge): you take off
     if (!st.air && st.yOff < 0.05 && st.v > 8 && launchSec(st.d) && (gv - st.tgv) / dt < -G * 1.15) {
-      launch(0, true, st.tgv, true); // keep the vertical speed you had; off cliffs and hills you can do tricks
+      // keep the vertical speed you had; off a cliff you can do tricks, a hill that throws you up is plain air (tricks on
+      // hills only when you hopped yourself, see the hop above)
+      const cliff = sectionAt(st.d) === 'Cliff';
+      launch(0, cliff, st.tgv, cliff);
     }
   } else {
     const above = st.yOff;
@@ -1180,7 +1183,7 @@ function frame(nowT) {
       $('progLabel').textContent = `${fmt(Math.max(0, st.d))} / ${fmt(FIN)} m`;
       const gd = phase === 'play' ? ghostDelta() : null, ge = $('ghostDelta');
       ge.hidden = gd === null;
-      if (gd !== null) { ge.textContent = `Ghost ${gd < 0 ? '−' : '+'}${Math.abs(gd).toFixed(2)} s`; ge.className = 'pill ' + (gd < 0 ? 'ahead' : 'behind'); }
+      if (gd !== null) { ge.textContent = `Ghost ${gd < 0 ? '−' : '+'}${Math.abs(gd).toFixed(2)} s`; ge.className = gd < 0 ? 'ahead' : 'behind'; }
     } else {
       $('mainNum').textContent = fmt(Math.floor(st.maxD) + st.bonus);
       $('mult').textContent = st.mult > 1 ? `×${st.mult}` : '';

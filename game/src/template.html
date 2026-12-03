@@ -21,7 +21,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#d6e5f4;color:var(--in
 #stage canvas{display:block;width:100%;height:100%;touch-action:none}
 button{font:inherit;color:inherit}
 button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offset:2px}
-.panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--frost);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:20px;padding:22px;box-shadow:0 20px 60px rgba(16,32,47,.25),inset 0 1px 0 #fff}
 .coin{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#f5c542 45%,#b88400);box-shadow:inset 0 0 0 1.5px rgba(120,80,0,.35);vertical-align:-.05em;margin-right:.3em}
 /* ---------- start screen ----------
    A drone flight down today's mountain fills the screen. Everything on top floats free, set like the type on an
@@ -121,79 +120,92 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 }
 body:not([data-mode]) #mute{display:none} /* start screen: sound is in the settings */
 .err{color:var(--red);font-size:14px;margin:0 0 6px}
-/* buttons */
-.btns{display:grid;gap:8px;margin-top:10px}
-.btn{min-height:48px;border:0;border-radius:12px;font:600 16px Barlow,sans-serif;cursor:pointer;padding:0 16px}
-.btn.primary{background:var(--red);color:#fff}
-.btn.revive{background:linear-gradient(90deg,#1f8a4c,#2fb35a);color:#fff;font-weight:700;animation:reviveGlow 1.4s ease-in-out infinite}
-@keyframes reviveGlow{50%{transform:scale(1.03);box-shadow:0 0 0 4px rgba(47,179,90,.3)}}
 #fakeAd{position:fixed;inset:0;z-index:50;background:#10202f;color:#fff;display:grid;place-content:center;justify-items:center;gap:14px;font:700 22px Barlow,sans-serif}
 #fakeAd span{font:800 64px 'Barlow Condensed',sans-serif}
 #fakeAd button{min-height:40px;padding:0 14px;border:0;border-radius:10px;background:rgba(255,255,255,.15);color:#fff;font:600 14px Barlow,sans-serif;cursor:pointer}
-.btn.ghost{background:rgba(16,32,47,.08)}
-/* HUD */
-#hud{position:fixed;inset:0 0 auto 0;pointer-events:none;padding:10px max(10px,3vw)}
-.strip{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;max-width:900px;margin:0 auto}
-.pill{background:var(--frost);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:12px;padding:6px 12px;box-shadow:0 6px 20px rgba(16,32,47,.15)}
-.num,#mainNum{font:800 34px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
-.main{display:flex;align-items:baseline;gap:8px}
-#mult{font:italic 800 24px 'Barlow Condensed',sans-serif;color:var(--red)}
-.mid{display:grid;gap:4px}
-.prog{height:8px;border-radius:4px;background:rgba(16,32,47,.15);overflow:hidden}
-#progFill{height:100%;width:0;background:var(--ink)}
-.labels{display:flex;justify-content:space-between;gap:8px;font:600 14px/1.1 'Barlow Condensed',sans-serif;white-space:nowrap}
+/* ---------- in game: the same free white type as the start screen, on a soft dark shade at the top ---------- */
+#hud{position:fixed;inset:0 0 auto 0;pointer-events:none;color:#fff;padding:12px max(14px,2.6vw) 0;display:grid;grid-template-columns:1fr minmax(0,1.3fr) 1fr;align-items:start;gap:14px;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 18px rgba(5,12,24,.45)}
+#hud::before{content:'';position:fixed;inset:0 0 auto 0;height:150px;z-index:-1;background:linear-gradient(rgba(7,15,30,.42),rgba(7,15,30,0))}
+.hl{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+#modeTag{font:700 12px/1 Barlow,sans-serif;letter-spacing:.3em;text-transform:uppercase;opacity:.92;display:flex;align-items:center;gap:8px}
+#modeTag::before{content:'';width:14px;height:4px;background:var(--red);transform:skewX(-24deg)}
+body[data-mode=daily] #modeTag::after{content:'Daily'}
+body[data-mode=endless] #modeTag::after{content:'Endless'}
+.main{display:flex;align-items:baseline;gap:10px}
+#mainNum{font:italic 800 clamp(40px,6.4vw,62px)/.95 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+#mult{font:italic 800 clamp(26px,3.6vw,36px)/1 'Barlow Condensed',sans-serif;color:#ff5a62}
+#ghostDelta{font:800 17px/1 'Barlow Condensed',sans-serif;letter-spacing:.12em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+#ghostDelta.ahead{color:#8ff0b0}#ghostDelta.behind{color:#ff9ba0}
+.hm{display:flex;flex-direction:column;align-items:center;gap:7px;padding-top:12px}
+.prog{position:relative;width:100%;height:4px;background:rgba(255,255,255,.3);box-shadow:0 1px 6px rgba(5,12,24,.35)}
+#progFill{height:100%;width:0;background:#fff;position:relative}
+#progFill::after{content:'';position:absolute;right:-5px;top:-5px;width:10px;height:14px;background:var(--red);transform:skewX(-20deg)} /* you on the course */
+#progLabel{font:700 13px/1 Barlow,sans-serif;letter-spacing:.24em;text-transform:uppercase;white-space:nowrap}
 body[data-mode=endless] .prog{display:none}
+body[data-mode=endless] #progLabel{font:italic 800 24px/1 'Barlow Condensed',sans-serif;letter-spacing:.02em}
+.hr{justify-self:end;display:flex;align-items:center;font:italic 800 clamp(34px,4.6vw,46px)/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums}
 .pulse{animation:pulse .3s}
 @keyframes pulse{50%{transform:scale(1.18)}}
 #coins{display:inline-block}
-.sub{display:flex;justify-content:space-between;max-width:900px;margin:8px auto 0;font:600 17px 'Barlow Condensed',sans-serif}
-#ghostDelta{font-variant-numeric:tabular-nums}#ghostDelta.ahead{color:#1f8a4c}#ghostDelta.behind{color:var(--red)}
-#modeTag{background:var(--red);color:#fff;border-radius:6px;padding:1px 9px}
-body[data-mode=daily] #modeTag::after{content:'Daily Run'}
-body[data-mode=endless] #modeTag::after{content:'Endless'}
-#tacho{position:fixed;left:max(12px,2vw);bottom:max(12px,2vh);width:clamp(118px,17vmin,168px);aspect-ratio:1;pointer-events:none}
-#tacho svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-#tacho .tbg{fill:var(--frost);filter:drop-shadow(0 6px 14px rgba(16,32,47,.22))}
-#tacho .ttrack,#tacho .tfill{fill:none;stroke-width:8;stroke-linecap:round}
-#tacho .ttrack{stroke:rgba(16,32,47,.13)}
-#tacho .tfill{stroke:var(--ink);stroke-dasharray:0 100;transition:stroke .2s}
+/* speedometer: a white arc and big number, no dial face */
+#tacho{position:fixed;left:max(10px,1.6vw);bottom:max(8px,1.6vh);width:clamp(120px,17vmin,170px);aspect-ratio:1;pointer-events:none}
+#tacho::before{content:'';position:absolute;inset:-30%;z-index:-1;background:radial-gradient(closest-side,rgba(7,15,30,.38),rgba(7,15,30,0))}
+#tacho svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 4px rgba(5,12,24,.55))}
+#tacho .tbg{display:none}
+#tacho .ttrack,#tacho .tfill{fill:none;stroke-width:7;stroke-linecap:butt}
+#tacho .ttrack{stroke:rgba(255,255,255,.28)}
+#tacho .tfill{stroke:#fff;stroke-dasharray:0 100;transition:stroke .2s}
 #tacho.fast .tfill,#tacho.fast .tneedle{stroke:var(--red)}
-#tacho .tick{stroke:rgba(16,32,47,.45);stroke-width:1.6}
-#tacho .tneedle{stroke:var(--ink);stroke-width:3;stroke-linecap:round;transform-origin:60px 60px}
-#tacho .tread{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:22%}
-#speed{font:800 clamp(34px,6.4vmin,52px)/.9 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
-#tacho small{font:700 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;color:#4a5b6b;text-transform:uppercase}
-#mute{position:fixed;right:12px;bottom:12px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:var(--frost);font:600 15px Barlow,sans-serif;cursor:pointer;z-index:5}
-#tut{position:fixed;top:96px;left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));background:var(--frost);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:16px;padding:12px 16px;box-shadow:0 10px 30px rgba(16,32,47,.25),0 0 0 3px rgba(227,38,47,.55);text-align:center;z-index:6;pointer-events:none;animation:tutIn .25s ease-out}
-#tut b{display:block;font:italic 800 28px/1.1 'Barlow Condensed',sans-serif;color:var(--red)}
-#tut span{display:block;font-size:16px;font-weight:600;margin:4px 0}
-#tut small{display:block;font-size:12.5px;color:#4a5b6b}
+#tacho .tick{stroke:rgba(255,255,255,.7);stroke-width:1.6}
+#tacho .tneedle{stroke:#fff;stroke-width:3;stroke-linecap:round;transform-origin:60px 60px}
+#tacho .tread{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:22%;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 16px rgba(5,12,24,.45)}
+#speed{font:italic 800 clamp(36px,6.6vmin,54px)/.9 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums}
+#tacho small{font:700 11px/1 Barlow,sans-serif;letter-spacing:.28em;text-transform:uppercase;opacity:.9}
+#mute{position:fixed;right:14px;bottom:10px;z-index:5;border:0;background:none;color:#fff;cursor:pointer;min-height:44px;padding:0 4px;font:700 14px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 14px rgba(5,12,24,.5)}
+/* tutorial: a big red word and white text over a dark shade, no box */
+#tut{position:fixed;top:clamp(100px,17vh,150px);left:50%;transform:translateX(-50%);width:min(620px,calc(100vw - 24px));padding:26px 30px;text-align:center;z-index:6;pointer-events:none;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 18px rgba(5,12,24,.5);background:radial-gradient(closest-side,rgba(7,15,30,.62),rgba(7,15,30,.28) 70%,rgba(7,15,30,0));animation:tutIn .25s ease-out}
+#tut b{display:block;font:italic 800 clamp(38px,6vw,52px)/.95 'Barlow Condensed',sans-serif;color:#ff4d56;text-transform:uppercase;letter-spacing:-.01em}
+#tut span{display:block;font:600 17px/1.4 Barlow,sans-serif;margin:8px 0 10px}
+#tut small{display:block;font:700 12px/1 Barlow,sans-serif;letter-spacing:.26em;text-transform:uppercase;opacity:.8}
 @keyframes tutIn{from{opacity:0;transform:translate(-50%,-8px)}}
-#skipHint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--frost);padding:6px 12px;border-radius:8px;white-space:nowrap}
+#skipHint{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);white-space:nowrap;color:#fff;font:700 13px/1 Barlow,sans-serif;letter-spacing:.26em;text-transform:uppercase;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 14px rgba(5,12,24,.5);animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.55}}
 #dust{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 45%,rgba(248,250,253,0) 25%,rgba(248,250,253,.75) 65%,#f8fafd 95%)}
 #speedlines{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;background:repeating-conic-gradient(from 0deg at 50% 52%,rgba(255,255,255,0) 0deg 4deg,rgba(255,255,255,.7) 4deg 4.5deg);-webkit-mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%);mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%)}
 #flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:rgba(227,38,47,.28)}
 #flash.on{animation:flash .45s}
 @keyframes flash{0%{opacity:1}100%{opacity:0}}
-#banner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font:italic 800 clamp(72px,16vw,140px)/1 'Barlow Condensed',sans-serif;color:var(--red);opacity:0;pointer-events:none;text-shadow:0 6px 30px rgba(255,255,255,.8)}
+#banner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font:italic 800 clamp(72px,16vw,140px)/1 'Barlow Condensed',sans-serif;color:var(--red);opacity:0;pointer-events:none;text-shadow:0 4px 26px rgba(5,12,24,.45)}
 #banner.show{animation:go .9s ease-out}
 @keyframes go{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}20%{opacity:1;transform:translate(-50%,-50%) scale(1.05)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(1.2)}}
+/* trick popups: white italic, the points in red below */
 #pops{position:fixed;left:50%;top:24%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none}
-.pop{text-align:center;animation:rise 1.3s ease-out forwards;text-shadow:0 2px 14px rgba(255,255,255,.95)}
-.pop b{display:block;font:italic 800 40px/1 'Barlow Condensed',sans-serif;color:var(--ink)}
-.pop span{font:800 20px 'Barlow Condensed',sans-serif;color:var(--red)}
-.pop.bad b{color:var(--red)}
-@keyframes rise{0%{opacity:0;transform:translateY(12px) scale(.9)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-16px)}}
-/* result */
-#overTitle{font:800 28px/1.1 'Barlow Condensed',sans-serif;margin:0;color:var(--red)}
-#overTitle.good{color:#1f8a4c}
-.big{font:800 76px/1 'Barlow Condensed',sans-serif;margin:6px 0 2px;font-variant-numeric:tabular-nums}
-#overSub{margin:0;color:#33465a;font-size:15px}
-#overRank{margin:8px 0 0;font-weight:600}
-.row{margin:4px 0 0;font-weight:600}
-#shareText{display:block;margin:12px 0 0;padding:10px 12px;background:rgba(16,32,47,.06);border-radius:8px;font:14px ui-monospace,monospace;user-select:all;overflow-wrap:anywhere}
-@media(max-width:600px){.panel{padding:18px}.num,#mainNum{font-size:26px}.big{font-size:58px}.strip{gap:6px}.pill{padding:5px 9px}.pop b{font-size:32px}}
-@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop{animation:none}.pop{opacity:1}}
+.pop{text-align:center;animation:rise 1.3s ease-out forwards;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 20px rgba(5,12,24,.5)}
+.pop b{display:block;font:italic 800 44px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.01em}
+.pop span{font:800 19px 'Barlow Condensed',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#ffd24a}
+.pop.bad b{color:#ff4d56}
+@keyframes rise{0%{opacity:0;transform:translateY(12px) skewX(-8deg) scale(.9)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-16px)}}
+/* ---------- result: big free type over a dark shade, like the start screen ---------- */
+#over{position:fixed;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 18px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 62% 70% at 50% 48%,rgba(7,15,30,.7),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2));animation:overIn .35s ease-out}
+@keyframes overIn{from{opacity:0}}
+#hud,#pops,#mute{transition:opacity .3s}
+body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result screen stands alone */
+#overTitle{margin:0;font:700 14px/1.2 Barlow,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:#ff9ba0;display:flex;align-items:center;gap:10px}
+#overTitle::before,#overTitle::after{content:'';width:22px;height:4px;background:currentColor;transform:skewX(-24deg)}
+#overTitle.good{color:#8ff0b0}
+.big{margin:8px 0 4px;font:italic 800 clamp(84px,17vw,170px)/.85 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.03em;padding-right:.06em;animation:wordIn .6s cubic-bezier(.2,.8,.2,1) both}
+#overSub{margin:6px 0 0;font:600 15px/1.4 Barlow,sans-serif;opacity:.92;max-width:560px}
+#overRank{margin:12px 0 0;font:800 22px/1.2 'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#ffd24a;min-height:1.2em}
+.row{margin:6px 0 0;font:italic 800 26px/1 'Barlow Condensed',sans-serif;display:flex;align-items:center;justify-content:center;gap:2px}
+.row small{font:700 12px/1 Barlow,sans-serif;font-style:normal;letter-spacing:.24em;text-transform:uppercase;opacity:.85;margin-left:8px}
+#over .acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:16px 22px;margin-top:26px}
+#over .acts .slant{min-width:170px;min-height:54px;font-size:25px}
+.slant.green::before{background:linear-gradient(90deg,#1f8a4c,#2fb35a);box-shadow:0 10px 28px rgba(47,179,90,.45);animation:reviveGlow 1.4s ease-in-out infinite}
+@keyframes reviveGlow{50%{transform:skewX(-13deg) scale(1.04)}}
+#over .more{display:flex;gap:26px;margin-top:16px}
+#shareText{display:block;margin:14px 0 0;max-width:min(520px,90vw);font:13px ui-monospace,monospace;opacity:.7;user-select:all;overflow-wrap:anywhere}
+@media(max-width:600px){#overTitle::before,#overTitle::after{display:none}#hud{grid-template-columns:auto minmax(0,1fr) auto;gap:10px}.hm{padding-top:8px}#progLabel{font-size:11px;letter-spacing:.14em}.pop b{font-size:34px}#over .acts .slant{min-width:140px}}
+@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,#skipHint,.slant.green::before{animation:none}.pop{opacity:1}}
 </style>
 <!-- Self-hosted: set the backend URL here, e.g. <script>window.DD_API_BASE='https://api.silvanbrors.ch'</script> -->
 </head>
@@ -206,14 +218,13 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
 <div id="pops"></div>
 
 <div id="hud" hidden>
-  <div class="strip">
-    <div class="pill main"><span id="mainNum">0:00.00</span><span id="mult"></span></div>
-    <div class="pill mid">
-      <div class="prog"><div id="progFill"></div></div>
-      <div class="labels"><span id="progLabel"></span></div>
-    </div>
-    <div class="pill num"><i class="coin"></i><span id="coins">0</span></div>
+  <div class="hl">
+    <span id="modeTag"></span>
+    <div class="main"><span id="mainNum">0:00.00</span><span id="mult"></span></div>
+    <span id="ghostDelta" hidden></span>
   </div>
+  <div class="hm"><div class="prog"><div id="progFill"></div></div><span id="progLabel"></span></div>
+  <div class="hr"><i class="coin"></i><span id="coins">0</span></div>
   <div id="tacho" aria-label="Speed">
     <svg viewBox="0 0 120 120" aria-hidden="true">
       <circle cx="60" cy="60" r="58" class="tbg"/>
@@ -224,7 +235,6 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
     </svg>
     <div class="tread"><span id="speed">0</span><small>km/h</small></div>
   </div>
-  <div class="sub"><span id="modeTag"></span><span id="ghostDelta" class="pill" hidden></span></div>
 </div>
 <button id="mute" aria-pressed="false">Sound on</button>
 <div id="tut" hidden role="status"><b id="tutTitle"></b><span id="tutText"></span><small id="tutHint"></small></div>
@@ -278,17 +288,19 @@ body[data-mode=endless] #modeTag::after{content:'Endless'}
   </form>
 </section>
 
-<section id="over" class="panel" hidden aria-label="Result">
+<section id="over" hidden aria-label="Result">
   <h2 id="overTitle">Finished!</h2>
   <p class="big" id="overBig">0:00.00</p>
   <p id="overSub"></p>
   <p id="overRank"></p>
-  <p class="row"><i class="coin"></i><span id="overCoins">0</span> coins collected</p>
-  <div class="btns">
-    <button class="btn revive" id="revive" hidden>▶ Watch an ad &amp; keep going (R)</button>
-    <button class="btn primary" id="again">Again (any key)</button>
-    <button class="btn ghost" id="copy">Copy result</button>
-    <button class="btn ghost" id="menuBtn">Main menu</button>
+  <p class="row"><i class="coin"></i><span id="overCoins">0</span><small>coins</small></p>
+  <div class="acts">
+    <button class="slant green" id="revive" hidden>▶ Watch an ad &amp; keep going (R)</button>
+    <button class="slant" id="again">Again (any key)</button>
+  </div>
+  <div class="more">
+    <button class="lnk" id="copy">Copy result</button>
+    <button class="lnk" id="menuBtn">Main menu</button>
   </div>
   <code id="shareText"></code>
 </section>

@@ -459,12 +459,16 @@ await test('180s, switch points and hill tricks: a 180 lands you backwards, ridi
     let hill = null; for (let d = 300; d < 3000 && !hill; d += 5) if (__dd.section(d) === 'Rollers' && __dd.section(d + 10) === 'Rollers') hill = d + 10;
     T.place({ x: __dd.laneX(0, hill), d: hill, v: 20 }); __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 }));
     const hillAir = { air: s.air, rampAir: s.rampAir, soft: s.soft };
+    // without a hop, a hill that throws you up is plain air: no spinning
+    T.place({ x: __dd.laneX(0, hill - 10), d: hill - 10, v: 26 }); let thrown = null;
+    for (let n = 0; n < 60 * 4 && !thrown; n++) { __dd.drive(1, idle); if (s.air) thrown = { rampAir: s.rampAir }; }
     __dd.ungod();
-    return { after180, bonusDuring: bonusDuring - bonus0, paid, hillAir, bestTrick: s.bestTrick };
+    return { after180, bonusDuring: bonusDuring - bonus0, paid, hillAir, thrown, bestTrick: s.bestTrick };
   });
   assert(r.after180.sw && r.after180.phase === 'play' && r.after180.stun <= 0 && /180/.test(r.after180.trick), `a 180 should land you backwards ${JSON.stringify(r)}`);
   assert(r.bonusDuring === 0 && r.paid > 150, `switch points should be paid when you turn forward ${JSON.stringify(r)}`);
   assert(r.hillAir.air && r.hillAir.rampAir && r.hillAir.soft, `a hop on a hill should allow tricks ${JSON.stringify(r)}`);
+  assert(!r.thrown || !r.thrown.rampAir, `a hill throwing you up without a hop should not allow tricks ${JSON.stringify(r)}`);
   return `180 → ${r.after180.trick}; 4 s backwards paid ${r.paid} points`;
 });
 
