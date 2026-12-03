@@ -692,7 +692,8 @@ await test('theme of the day: seeded, shown in the menu, night has a headlamp, p
 
 await test('mock leaderboard: new seeded riders, good but beatable, real results overwrite them', async () => {
   const r = await ev(async () => {
-    const m1 = __dd.mocks('daily'), m2 = __dd.mocks('daily'), e = __dd.mocks('endless');
+    const m1 = __dd.mocks('daily'), m2 = __dd.mocks('daily'), e = __dd.mocks('endless'), roster = __dd.roster('daily');
+    const finalBest = Math.min(...roster.map(x => x.final));
     // a clean run on today's course: follow the lane at the limit, nothing in the way
     await T.start('daily', undefined); __dd.god(); __dd.movers(false);
     const s = __dd.st; s.x = __dd.laneX(0, 0);
@@ -700,14 +701,14 @@ await test('mock leaderboard: new seeded riders, good but beatable, real results
     __dd.ungod(); __dd.movers(true);
     const run = s.finishMs;
     const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m1[3].value - 10, me: false }]);
-    return { n: m1.length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(m1.map(x => x.name)).size, best: m1[0].value, worst: m1[m1.length - 1].value, run,
-      real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[3].name), kept: merged.some(x => x.name === m1[4].name), total: merged.length, eBest: e[0].value };
+    return { n: m1.length, all: roster.length, early: roster.filter(x => x.arrive < 0.05).length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(roster.map(x => x.name)).size, best: m1[0].value, finalBest: Math.round(finalBest), worst: m1[m1.length - 1].value, run,
+      real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[3].name), kept: merged.some(x => x.name === m1[4].name), total: merged.length, eBest: e[0] && e[0].value };
   });
-  assert(r.same && r.n === 30 && r.names === 30, `mocks not stable or names repeat ${JSON.stringify(r)}`);
-  assert(r.run > 0 && r.run < r.best * 1.04 && r.run > r.best * 0.9, `the best mock should be close to a clean run, beatable with boosts ${JSON.stringify(r)}`);
-  assert(r.worst > r.best * 1.2, `mocks should spread out ${JSON.stringify(r)}`);
-  assert(r.real === 3 && r.gone && r.kept && r.total === 30, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
-  return `30 mocks ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s, clean bot run ${(r.run / 1000).toFixed(2)} s; endless best ${r.eBest}`;
+  assert(r.same && r.all === 60 && r.names === 60 && r.early >= 3 && r.n >= 5 && r.n <= 60, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
+  assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.12, `by the evening the best mock should be a bit faster than a clean run without boosts ${JSON.stringify(r)}`);
+  assert(r.worst > r.best * 1.05, `mocks should spread out ${JSON.stringify(r)}`);
+  assert(r.real === 3 && r.gone && r.kept && r.total === r.n, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
+  return `${r.n} of 60 mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
 });
 
 await test('shop: try on, buy and wear an item (offline mode)', async () => {

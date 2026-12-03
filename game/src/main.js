@@ -3,7 +3,7 @@ import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
 import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
 import { roofOff } from './houses.js';
 import { PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
-import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32, rngFor } from './util.js';
+import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32, now, rngFor } from './util.js';
 import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
@@ -585,7 +585,7 @@ function pulse(id) { const el = $(id); el.classList.remove('pulse'); void el.off
 
 // ---------- backend ----------
 let api = null, profile = { name: LS.get('dd2:name') || '', coins: 0, owned: [], loadout: { ...SHOP.defaults } };
-const lbCache = { daily: null, endless: null };
+const lbCache = { daily: null, endless: null }, lbReal = { daily: null, endless: null }; // lbCache = real + mock riders
 let lbTab = 'daily';
 let runReq = Promise.resolve(null), runStartErr = null; // runReq resolves to the server's runId for the current run (null when offline)
 const apiReady = createApi();
@@ -600,41 +600,58 @@ async function loadProfile() {
   if (phase === 'menu' && menuView === 'shop') renderShop(); else applyLoadout(profile.loadout);
 }
 // ---------- MOCK leaderboard entries ----------
-// Made-up riders so the board is never empty: new names and times every day (endless: every week), the same for
-// everyone (seeded). They are good but beatable: the best daily time is a clean run along today's speed limits
-// (no crash, no boost) plus 5% (steering costs time, boosts from tricks win it back), the slowest ~35% slower. Every real result removes the first mock it beats, so real riders
-// overwrite them one by one. Client side only, the server only stores real runs.
-const MOCK_N = { daily: 30, endless: 25 };
-const MOCK_FIRST = ['Lukas', 'Mia', 'Noah', 'Lea', 'Elias', 'Lina', 'Jonas', 'Nina', 'Luca', 'Sara', 'Gian', 'Anja', 'Reto', 'Seraina', 'Flurin', 'Ursina',
-  'Nico', 'Jana', 'Levin', 'Alina', 'Timo', 'Chiara', 'Samuel', 'Laura', 'Dario', 'Elena', 'Fabio', 'Livia', 'Joel', 'Noemi', 'Marco', 'Selina', 'Andrin', 'Leonie', 'Silvan', 'Ronja'];
-const MOCK_TAGS = ['snowfox', 'pistenbully', 'alpenblitz', 'carvekid', 'powderhund', 'gipfelstürmer', 'tiefschnee', 'skihaserl', 'sulzschnee', 'schussfahrt', 'firnrider', 'bergdohle'];
-const _mockCache = {};
+// Made-up riders with game names so the board lives: a new roster every day (endless: every week), the same for
+// everyone (seeded). They arrive spread over the day and keep improving for a while after they arrive, so the board
+// fills up and gets faster towards the evening. The best final daily time is a clean run along today's speed limits
+// (no crash, no boost), which a real rider only beats with boosts from tricks. Every real result removes the first mock
+// it beats, so real riders overwrite them. Client side only, the server only stores real runs.
+const MOCK_N = { daily: 60, endless: 50 };
+const MOCK_ADJ = ['Ice', 'Frost', 'Turbo', 'Hyper', 'Shadow', 'Neon', 'Rapid', 'Silent', 'Crazy', 'Wild', 'Mega', 'Pixel', 'Toxic', 'Lunar', 'Storm',
+  'Blizzard', 'Nitro', 'Sonic', 'Vortex', 'Arctic', 'Feral', 'Cosmic', 'Rogue', 'Polar', 'Drift', 'Crimson', 'Atomic', 'Glitch', 'Laser', 'Rocket'];
+const MOCK_NOUN = ['Viper', 'Shredder', 'Yeti', 'Fox', 'Wolf', 'Carver', 'Ninja', 'Ghost', 'Falcon', 'Bandit', 'Goat', 'Racer', 'Penguin', 'Lynx',
+  'Phantom', 'Raptor', 'Hawk', 'Sloth', 'Badger', 'Kraken', 'Moose', 'Comet', 'Marmot', 'Ibex', 'Owl', 'Gecko', 'Mammoth', 'Panda', 'Walrus', 'Dragon'];
+const MOCK_SOLO = ['SendIt', 'NoBrakes', 'FullSend', 'PowPow', 'Gnarly', 'Faceplant', 'BigAir', 'Sk1Bum', 'Pizza_Pommes', 'Schussfahrt', 'Bombhole', 'Tr33Hugger'];
+const _mockRoster = {};
 function cleanRunTime() { // seconds for today's daily course at the speed limit all the way (start at 12 m/s like a real run)
   const keep = world; setWorld(makeWorld(TODAY, true));
   let v = 12, d = 0, t = 0; const dt = 1 / 30;
   while (d < FIN && t < 300) { const vm = vmaxAt(d) * slopeSpeed(d) * world.theme.speed; v = clamp(v + clamp((vm - v) * 0.6, -3, 3.5) * dt, 2, vm); d += v * dt; t += dt; }
   setWorld(keep); return t;
 }
-function mockRows(m) {
+function mockName(r) {
+  const pick = a => a[Math.floor(r() * a.length)], u = r(), A = pick(MOCK_ADJ), N = pick(MOCK_NOUN), num = Math.floor(r() * 99) + 1;
+  return u < 0.35 ? A + N : u < 0.55 ? `${A}${N}${num}` : u < 0.67 ? `${N}_${num}` : u < 0.77 ? `xX${N}Xx` : u < 0.87 ? `${A.toLowerCase()}.${N.toLowerCase()}` : u < 0.94 ? pick(MOCK_SOLO) : `${N}${A}`;
+}
+// the roster of the day / week: name, final result, arrival (0..1 of the day / week) and how long they keep improving
+function mockRoster(m) {
   const key = m === 'daily' ? TODAY : WEEK;
-  if (_mockCache[m] && _mockCache[m].key === key) return _mockCache[m].rows;
-  const r = rngFor(`mock:${m}:${key}`), n = MOCK_N[m], used = new Set(), rows = [];
-  const ref = m === 'daily' ? cleanRunTime() : 0;
+  if (_mockRoster[m] && _mockRoster[m].key === key) return _mockRoster[m].list;
+  const r = rngFor(`mock:${m}:${key}`), n = MOCK_N[m], used = new Set(), list = [], ref = m === 'daily' ? cleanRunTime() : 0;
   for (let k = 0; k < n; k++) {
-    let name; do { // a mix of first names, "Name X." and nicknames, as real players type them
-      const u = r(), f = MOCK_FIRST[Math.floor(r() * MOCK_FIRST.length)];
-      name = u < 0.45 ? f : u < 0.75 ? `${f} ${'ABCDEFGHIKLMNPRSTWZ'[Math.floor(r() * 19)]}.` : u < 0.9 ? MOCK_TAGS[Math.floor(r() * MOCK_TAGS.length)] + (r() < 0.5 ? Math.floor(r() * 99) : '') : f.toLowerCase() + Math.floor(10 + r() * 89);
-    } while (used.has(name.toLowerCase()));
+    let name; do name = mockName(r); while (used.has(name.toLowerCase()) || name.length > 16);
     used.add(name.toLowerCase());
     const q = k / (n - 1), jit = r();
-    rows.push({ name, mock: true, me: false, value: m === 'daily'
-      ? Math.round((ref * (1.05 + 0.36 * Math.pow(q, 1.5)) + jit * 0.4) * 1000) // ms: the best one just behind a clean run with boosts
-      : Math.round(9000 * Math.pow(1 - q, 1.4) + 1400 + jit * 300) }); // points
+    const final = m === 'daily' ? (ref * (1.0 + 0.3 * Math.pow(q, 1.4)) + jit * 0.35) * 1000 : 19000 * Math.pow(1 - q, 1.3) + 2200 + jit * 600;
+    const arrive = k % 12 === 5 ? r() * 0.04 : r(); // a few early birds: the board is never empty after midnight
+    list.push({ name, final, arrive, grow: 0.15 + r() * 0.3 });
   }
-  const better = m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value;
-  rows.sort(better);
-  _mockCache[m] = { key, rows };
-  return rows;
+  _mockRoster[m] = { key, list };
+  return list;
+}
+// share of the current day (UTC, like TODAY) or ISO week (from Monday) that has passed
+function periodShare(m) {
+  const t = Date.now(), day = 864e5, d0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  if (m === 'daily') return clamp((t - d0) / day, 0, 1);
+  return clamp((t - (d0 - ((now.getUTCDay() + 6) % 7) * day)) / (7 * day), 0, 1);
+}
+function mockRows(m) {
+  const f = periodShare(m), rows = [];
+  for (const x of mockRoster(m)) {
+    if (x.arrive > f) continue; // not here yet
+    const left = clamp(1 - (f - x.arrive) / x.grow, 0, 1); // still improving: right after arriving they are 9% / 45% off
+    rows.push({ name: x.name, mock: true, me: false, value: Math.round(m === 'daily' ? x.final * (1 + 0.09 * left) : x.final * (1 - 0.45 * left)) });
+  }
+  return rows.sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value);
 }
 function withMocks(m, real) {
   const beats = m === 'daily' ? (a, b) => a < b : (a, b) => a > b, names = new Set(real.map(r => r.name.toLowerCase()));
@@ -645,7 +662,8 @@ function withMocks(m, real) {
 async function refreshBoards() {
   if (!api) return;
   for (const m of ['daily', 'endless']) {
-    try { lbCache[m] = withMocks(m, await api.list(m, m === 'daily' ? TODAY : WEEK)); } catch (e) { lbCache[m] = lbCache[m] || withMocks(m, []); }
+    try { lbReal[m] = await api.list(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbReal[m] = lbReal[m] || []; }
+    lbCache[m] = withMocks(m, lbReal[m]);
   }
   renderBoard();
 }
@@ -966,7 +984,14 @@ function ridersToday() {
   return clamp(Math.round(500 + (peak - 500) * f), 500, 10000);
 }
 const swiss = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2019'); // 4'812, the Swiss way
-setInterval(() => { if (phase === 'menu') $('ridersToday').textContent = swiss(ridersToday()); }, 30000);
+setInterval(() => {
+  if (phase !== 'menu') return;
+  $('ridersToday').textContent = swiss(ridersToday());
+  // mock riders arrive and improve during the day: redraw the board when it changed
+  let changed = false;
+  for (const m of ['daily', 'endless']) if (lbReal[m]) { const next = withMocks(m, lbReal[m]); if (JSON.stringify(next) !== JSON.stringify(lbCache[m])) { lbCache[m] = next; changed = true; } }
+  if (changed) renderBoard();
+}, 30000);
 function renderMenu() {
   $('dayLabel').textContent = `Mountain #${DAYNUM} · ${world.theme.name}`;
   $('coinTotal').textContent = $('shopCoins').textContent = fmt(profile.coins);
@@ -1259,4 +1284,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
