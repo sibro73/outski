@@ -7,14 +7,14 @@ Messungen mit `docs/video-pipeline/phase0-probe.mjs` (Chrome 158, Windows, 20 Th
 
 | Frage | Antwort |
 |---|---|
-| Physik deterministisch? | **Ja, innerhalb von Chrome.** Fester Schritt 1/60 s, Map aus Seed, gleiche Eingaben ergeben bit-genau denselben Lauf (4 von 4 Läufen getestet, auch mit anderer Chunk-Lade-Kadenz). |
+| Physik deterministisch? | **Ja, in Chrome – auch Windows vs. Linux gleich.** Fester Schritt 1/60 s, Map aus Seed, gleiche Eingaben ergeben bit-genau denselben Lauf (4 von 4 Läufen getestet, auch mit anderer Chunk-Lade-Kadenz). |
 | Spur als Eingaben oder Positionen? | **Positionen** (wie im Plan vorgesehen). Gründe: Spieler nutzen auch Safari/Firefox (andere `Math.sin`-Rundung), Revive per Werbung teleportiert, und mit Positionen kann man die Spur gegen die gemeldete Zeit prüfen. |
 | Ghost heute | Nur lokal (localStorage), nur Daily, nur der eigene beste Lauf, Positionen mit 20 Hz. Nichts davon geht ans Backend. |
 | Fake-Fahrer | **Nur im Client** (`main.js`, `mockRoster`). Der Server kennt sie nicht. |
 | Endless-Seed | Zufällig pro Lauf, **wird nirgends gespeichert**. Muss in Phase 1 mitgeschickt werden. |
 | Map ohne UI | Gelände, Spuren, Abschnitte, Highlights: ja, reines JS (`world.js`). Hindernisse (Bäume, Häuser, Autos, Tiere): nur zusammen mit three.js-Meshes in `chunks.js`, das beim Import einen WebGL-Renderer anlegt → braucht Headless-Chrome. |
 | Kamera wiederverwendbar | Ja: Verfolgerkamera, Drohnenflug (Startbildschirm), Intro-Kamerafahrt mit Lawine, Sturz-Zeitlupe. |
-| Renderzeit in CI | Ohne GPU (SwiftShader, wie CI): **~0.5–1.1 s pro Frame bei 1080×1920**, ~0.3–0.8 s bei 720×1280. Mit GPU ~0.08 s. Ein 16-s-Video (480 Frames) braucht lokal ~4–9 min, auf einem 4-Kern-Runner vermutlich deutlich mehr. **Das ist das grösste Risiko für die 30-min-Grenze.** |
+| Renderzeit in CI | Gemessen auf dem echten Runner (2 Kerne, keine GPU): **~2.0 s pro Frame bei 1080×1920, ~1.3 s bei 720×1280**. Ein 16-s-Video braucht ~10 min (720p) bzw. ~16 min (1080p). Alle Videos in einem Job würden die 30 min sprengen → **ein Job pro Video**, 720p rendern und hochskalieren. |
 
 ---
 
@@ -48,15 +48,17 @@ Messungen mit `docs/video-pipeline/phase0-probe.mjs` (Chrome 158, Windows, 20 Th
 
 | Seed | Schritte | Ende | Replay gleich | Replay andere Kadenz |
 |---|---|---|---|---|
-| `2026-12-03/2` Spur 0 | 1226 | Crash bei 326 m | ✅ bit-genau | ✅ |
-| `2026-12-03/2` Spur 1 | 1521 | Crash bei 325 m | ✅ | ✅ |
+| `2026-12-03/2` Spur 0 | 1225 | Crash bei 326 m | ✅ bit-genau | ✅ |
+| `2026-12-03/2` Spur 1 | 1207 | Crash bei 325 m | ✅ | ✅ |
 | `2026-12-01/2` Spur 0 | 2843 | **Ziel, 47.37 s** | ✅ | ✅ |
 | `probe-x` Spur 1 | 1151 | Crash bei 298 m | ✅ | ✅ |
 
 Verglichen: x, d, yOff, v, t, Heading, Zielzeit, Münzen, Stürze, Bonus und ein Hash über die ganze Ghost-Spur.
 
+**Auch zwischen Betriebssystemen gleich:** Derselbe Test lief auf dem GitHub-Runner (Linux, Chrome) – alle 4 Läufe ergeben **dieselben Schrittzahlen und Spur-Hashes** wie lokal unter Windows (`575837886`, `85805301`, `647299135`, `462898670`).
+
 **Einschränkungen:**
-- Getestet nur in Chrome (V8). Firefox/Safari rechnen `Math.sin/cos/atan2/hypot` teils anders in der letzten Stelle; über ~3000 Schritte kann das auseinanderlaufen (Stürze sind Schwellwerte). Echte Spieler-Eingaben in CI-Chrome nachzuspielen ist daher **nicht** sicher.
+- Getestet nur in Chrome (V8), Windows und Linux. Firefox/Safari rechnen `Math.sin/cos/atan2/hypot` teils anders in der letzten Stelle; über ~3000 Schritte kann das auseinanderlaufen (Stürze sind Schwellwerte). Echte Spieler-Eingaben in CI-Chrome nachzuspielen ist daher **nicht** sicher.
 - Revive (Werbung) setzt den Fahrer auf eine Spur zurück – ein Ereignis ausserhalb der Eingaben.
 - Physik hängt an Modul-State in `main.js` (`st`, `mode`, `phase`, `GOD`, `MOVERS`) und an geladenen Chunks.
 
@@ -105,17 +107,25 @@ Nebenbefund: Ein einfacher Spur-folgender Bot mit bewegten Hindernissen crasht a
 
 ## 8. Renderzeit pro Frame (Headless-Chrome)
 
-Gemessen: ein Frame des Spiels rendern und per CDP `Page.captureScreenshot` holen (Daily, `2026-12-03/2`, je 20 Frames, Mittelwert; zwei Durchläufe, Werte schwanken stark).
+Gemessen: einen Frame des Spiels rendern und holen – per CDP `Page.captureScreenshot` (PNG/JPEG) oder roh per `gl.readPixels` in der Seite (Daily, `2026-12-03/2`, je 20 Frames, Mittelwert). Lokal zwei Durchläufe (Werte schwanken stark), CI ein Durchlauf mit dem temporären Workflow `video-probe.yml` (Run `47125045309`).
 
-| Auflösung | SwiftShader (wie CI) PNG | SwiftShader JPEG | GPU JPEG |
+| Auflösung | Lokal SwiftShader PNG | Lokal SwiftShader JPEG | Lokal GPU JPEG | **CI** PNG | **CI** JPEG | **CI** readPixels |
+|---|---|---|---|---|---|---|
+| 1080×1920 | 660–1115 ms | 535–820 ms | 82 ms | 2373 ms | **2043 ms** | 2047 ms |
+| 720×1280 | 420–820 ms | 300–325 ms | 66 ms | 1456 ms | **1262 ms** | 1258 ms |
+
+- **CI-Runner:** `ubuntu-latest` mit **2 Kernen**, 7.7 GB RAM (privates Repo), keine GPU.
+- Der JavaScript-Teil eines Frames ist klein (~8 ms). Fast die ganze Zeit ist Software-Rasterung: `readPixels` wartet auf sie und kostet genau so viel wie ein Screenshot. Ein schnellerer Weg, die Frames zu holen, bringt also **nichts**. Weniger Pixel und eine einfachere Szene helfen.
+- Hochrechnung in CI (nur Rendern, ohne Setup/TTS/ffmpeg):
+
+| Video | Frames | 720×1280 | 1080×1920 |
 |---|---|---|---|
-| 1080×1920 | 660–1115 ms | 535–820 ms | 82 ms |
-| 720×1280 | 420–820 ms | 300–325 ms | 66 ms |
+| Daily-Resultat 16 s | 480 | ~10 min | ~16 min |
+| Daily-Teaser 12 s | 360 | ~7.5 min | ~12 min |
+| Endless-Woche 18 s | 540 | ~11 min | ~18.5 min |
+| **Alle in einem Job (Montag)** | 1380 | ~29 min | ~47 min |
 
-- Der JavaScript-Teil eines Frames ist klein (~5 ms); die Kosten sind Software-Rasterung + Bildübertragung.
-- Hochrechnung 16 s × 30 fps = 480 Frames: lokal (20 Threads) **4–9 min bei 1080×1920**, **2.5–6 min bei 720×1280**. GitHub-Runner (4 vCPU) ist für SwiftShader deutlich langsamer – grob ×2–3. Zwei Videos täglich (Montag drei) können damit **über 30 min** kommen.
-- Optionen (Phase 3/4): 720×1280 rendern + in ffmpeg hochskalieren; Frames per `gl.readPixels` roh im Seiten-Kontext lesen statt Screenshot; Schatten/Partikel im Render-Modus reduzieren; Videos als Matrix-Jobs parallel; Pixel-Ratio fest 1.
-- **Nicht gemessen:** der echte CI-Runner. Das lässt sich nur mit einem Lauf auf GitHub Actions klären.
+- **Folgerung:** Alle Videos nacheinander in einem Job sprengen die 30 min. Mit **einem Job pro Video** (Matrix, parallel) passt jedes Video, auch in 1080×1920 (max. ~19 min + ~3 min Setup). Empfehlung: Matrix-Jobs, in **720×1280 rendern und in ffmpeg auf 1080×1920 hochskalieren** (genug Reserve). 1080 nativ bleibt als Option, wenn die Qualität nicht reicht. Im Render-Modus zusätzlich Schatten-Map und Partikel prüfen.
 
 ## Folgerungen für die nächsten Phasen
 
@@ -123,9 +133,18 @@ Gemessen: ein Frame des Spiels rendern und per CDP `Page.captureScreenshot` hole
 2. **Fake-Fahrer:** Mock-Code als reines Modul auslagern, damit die Pipeline dieselbe Rangliste rechnet wie die Spieler sie sehen.
 3. **Phase 2:** Bot in Headless-Chrome mit der echten Physik; er muss bewegten Hindernissen ausweichen. Top-Fakes sind 8 % schneller als eine saubere Fahrt → der Plan «Geschwindigkeitsfaktor anpassen» ist nötig (die Physik allein erreicht die Zeiten ohne Tricks nicht).
 4. **Phase 3:** `TODAY`/`MAP_SEED` werden beim Laden fest berechnet → Replay-Modus braucht einen Datums-/Seed-Override. Frame-Loop startet automatisch → Render-Modus muss ihn abschalten (der Probe-Trick mit gedrosseltem `requestAnimationFrame` funktioniert).
-5. **Renderzeit** ist das grösste Risiko. Früh auf echtem CI messen.
+5. **Phase 5:** Ein Job pro Video (Matrix), Rendern in 720×1280 + Hochskalieren. Damit bleibt jeder Job deutlich unter 30 min.
 
-## Offene Fragen an Silvan
+## Entscheide von Silvan (2026-12-03)
 
-- Die Top 3 zeigen echte Spielernamen in öffentlichen Videos (TikTok/Instagram). In Ordnung so, oder braucht es einen Hinweis im Spiel?
-- Darf ich für eine echte CI-Messung kurz einen Test-Workflow (`workflow_dispatch`) auf dem Phase-0-Branch pushen?
+- Spur als Positionen speichern, mit Seed und Version: **ja**.
+- Mock-Code ohne Verhaltensänderung in ein eigenes Modul auslagern (Phase 1): **ja**.
+- Echte Namen der Top 3 in öffentlichen Videos: **in Ordnung**.
+- CI-Messung mit temporärem Workflow: **ja** (erledigt, Workflow vor dem Merge wieder entfernt).
+
+## Entscheide von Silvan (2026-12-03)
+
+- Spur als Positionen speichern, mit Seed und Version: **ja**.
+- Mock-Code ohne Verhaltensänderung in ein eigenes Modul auslagern (Phase 1): **ja**.
+- Echte Namen der Top 3 in öffentlichen Videos: **in Ordnung**.
+- CI-Messung mit temporärem Workflow: **ja** (erledigt, Workflow vor dem Merge wieder entfernt).
