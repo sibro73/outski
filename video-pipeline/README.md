@@ -26,3 +26,5 @@ npm test && npm run typecheck
 Environment: `BACKEND_URL`, `VIDEO_API_TOKEN`, `GEMINI_API_KEY` (optional), `GEMINI_MODEL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `KOKORO_VOICE`, `CHROME_PATH`, `GPU=1` (use the real GPU locally: much faster), `FFMPEG_PATH`.
 
 Subtitles and the hook text are drawn by the game (HTML overlays in the game's font) instead of ffmpeg: the voice is made before the frames, so its timings are known when rendering.
+
+Measured on a GitHub runner (2 cores, no GPU, run 47156984112, mock riders only): daily-result 12.7 min (60 bots in 90 s, 486 frames at ~1.28 s), daily-teaser 4.5 min, endless-week 15 min (3 bots over 10-22 km in 74 s). One job per video, so each stays well under 30 minutes.

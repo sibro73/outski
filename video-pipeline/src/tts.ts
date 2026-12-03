@@ -42,9 +42,13 @@ export function timeline(sp: Spoken, captionTexts: string[], videoS: number, at:
   // sentences tied to a part of the video (e.g. the rider it shows) wait for it, if everything still fits
   if (at.some(a => a != null)) {
     const t = timeline(sp, captionTexts, videoS);
-    let pos = START_S, fits = t.tempo === 1 && t.captions.length === sp.audio.length;
-    const starts = sp.audio.map((a, i) => { const s0 = Math.max(pos, at[i] ?? 0); pos = s0 + a.length / RATE + GAP_S; return s0; });
-    if (fits && pos - GAP_S + END_PAD_S <= videoS) return placed(sp, captionTexts, starts);
+    if (t.tempo !== 1 || t.captions.length !== sp.audio.length) return t;
+    // a little before its part is fine too (up to 2.1 s): try that before giving up on waiting
+    for (const lead of [0, 0.7, 1.4, 2.1]) {
+      let pos = START_S;
+      const starts = sp.audio.map((a, i) => { const s0 = Math.max(pos, at[i] == null ? 0 : at[i]! - lead); pos = s0 + a.length / RATE + GAP_S; return s0; });
+      if (pos - GAP_S + END_PAD_S <= videoS) return placed(sp, captionTexts, starts);
+    }
     return t;
   }
   let keep = sp.audio.map((_, i) => i);

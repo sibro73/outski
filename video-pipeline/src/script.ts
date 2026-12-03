@@ -90,7 +90,7 @@ export function templateScript(f: Facts, hook: string): string[] {
   }
   const t = f.top3 || [];
   return [hook, ...(t[2] ? [`Third: ${t[2].name}.`] : []), ...(t[1] ? [`Second: ${t[1].name}.`] : []),
-    t[0] ? `And the week goes to ${t[0].name} with ${fmtInt(t[0].points)} points.` : '', 'Play endless on outski.ch.'].filter(Boolean);
+    t[0] ? `Winner: ${t[0].name}, ${fmtInt(t[0].points)} points.` : '', 'Play endless on outski.ch.'].filter(Boolean);
 }
 
 /** Every number the voice-over may say. */
