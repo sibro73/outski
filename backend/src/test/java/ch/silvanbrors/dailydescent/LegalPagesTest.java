@@ -31,6 +31,25 @@ class LegalPagesTest {
     }
 
     @Test
+    void aboutPageAnswers() throws Exception {
+        mvc.perform(get("/about"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("<title>About")))
+                .andExpect(content().string(containsString("Endless")))
+                .andExpect(content().string(not(containsString("<script"))));
+    }
+
+    /** AdSense reads https://outski.ch/ads.txt: plain text, exactly this line. */
+    @Test
+    void adsTxtIsServedAsPlainText() throws Exception {
+        mvc.perform(get("/ads.txt"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+                .andExpect(content().string("google.com, pub-7470573943745887, DIRECT, f08c47fec0942fa0\n"));
+    }
+
+    @Test
     void stylesheetIsServed() throws Exception {
         mvc.perform(get("/legal.css")).andExpect(status().isOk());
     }

@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Imprint and privacy policy as plain static pages (src/main/resources/legal): no game code, no API calls.
+ * About page, imprint and privacy policy as plain static pages (src/main/resources/legal): no game code, no API calls.
  * English at /impressum and /datenschutz (also /imprint, /privacy), German under /de/.
  */
 @RestController
@@ -21,6 +21,9 @@ public class LegalController {
 
     @GetMapping({"/datenschutz", "/privacy"})
     public ResponseEntity<Resource> privacy() { return page("datenschutz.en.html"); }
+
+    @GetMapping("/about")
+    public ResponseEntity<Resource> about() { return page("about.html"); }
 
     @GetMapping("/de/impressum")
     public ResponseEntity<Resource> imprintDe() { return page("impressum.de.html"); }

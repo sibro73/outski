@@ -732,12 +732,12 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   return 'bought Pine Green for 60, 440 coins left';
 });
 
-await test('imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {
+await test('about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {
   const links = await ev(() => ['legalHome', 'legalSettings', 'legalShop'].map(id => {
     const el = document.getElementById(id);
     return el && [...el.querySelectorAll('a')].map(a => a.getAttribute('href')).join(' ') + (el.querySelector('.privacySettings') ? ' +settings' : '');
   }));
-  for (const l of links) assert(l === '/impressum /datenschutz +settings', `legal links missing: ${JSON.stringify(links)}`);
+  for (const l of links) assert(l === '/about /impressum /datenschutz +settings', `legal links missing: ${JSON.stringify(links)}`);
   assert(await ev(() => getComputedStyle(document.getElementById('legalHome')).display !== 'none'), 'legal links hidden on the start screen');
   // last test that uses the game page: reload it as the replay view for the videos
   await page.goto(url.replace('/#debug', '/?replay=1#debug'));
