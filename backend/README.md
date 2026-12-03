@@ -32,12 +32,27 @@ The day (`YYYY-MM-DD`) and ISO week (`YYYY-Www`) are UTC for everyone.
 
 `value: null` = DNF, only the coins are credited.
 
+Static pages (`LegalController`, files in `src/main/resources/legal`): `/impressum` and `/datenschutz` (English, also `/imprint`, `/privacy`), `/de/impressum` and `/de/datenschutz` (German).
+
+## Data-protection requests (access, deletion)
+
+Set `ADMIN_TOKEN` (a long random secret, e.g. `openssl rand -hex 32`) in Render. Without it these endpoints answer 404.
+
+```bash
+H="X-Admin-Token: $ADMIN_TOKEN"; B=https://outski.ch
+curl -H "$H" "$B/api/admin/players?name=Silvan"          # find: id, name, coins, created_at, number of results
+curl -H "$H" "$B/api/admin/players/<id>"                 # export everything stored about the player (JSON) → send it to them
+curl -H "$H" -X DELETE "$B/api/admin/players/<id>"       # delete the player with all results and open runs
+```
+
+Players see their ID in the settings menu (gear). A new table with player data must be added to `AdminController.PLAYER_TABLES`, otherwise deletion is incomplete.
+
 ## Cheat and abuse protection
 
 - **Run sessions:** a result needs a `runId` from `/api/runs/start`. Each `runId` can be submitted once (also when rejected), within 2 hours, and the claimed run duration cannot be longer than the real time since the start.
 - **Plausibility checks** (`RunService` / `RunRules`): distance matches the duration and coins per metre are capped (also for a DNF); daily time no faster than the whole course at top speed, finish reached, run duration ≥ time; endless bonus points per metre capped; only today's/yesterday's mountain or the current/last week.
 - **Version check:** runs from another game version (`rules.json`) are refused.
-- **Rate limits per IP** (IPv6: per /64; `RateLimitFilter`, in memory): 10 sign-ups/hour, 20 renames/hour, 300 run requests/10 min, 120 reads/min.
+- **Rate limits per IP** (IPv6: per /64; `RateLimitFilter`, in memory): 10 sign-ups/hour, 20 renames/hour, 300 run requests/10 min, 120 reads/min, 30 admin requests/10 min.
 - **Names:** letters, digits, space, `_ . -`, 2–16 characters, no word containing an entry of `blocked-names.txt`.
 
 **Next step:** replay validation. The client sends the inputs per frame, the server re-simulates the run with the same game code (in Node, so the physics is not written twice) and computes time/points itself. The fixed 1/60 s time step is already in place.
