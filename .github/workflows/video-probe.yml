@@ -1,0 +1,25 @@
+# TEMPORARY (phase 0): measures headless render cost on a real GitHub runner. Removed again before merging.
+name: Video probe
+on:
+  push:
+    branches: [video/phase-0-findings]
+    paths: [docs/video-pipeline/phase0-probe.mjs, .github/workflows/video-probe.yml]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: game/package-lock.json
+      - run: npm ci
+        working-directory: game
+      - run: DEBUG=1 OUT=$RUNNER_TEMP/debug.html node build.mjs
+        working-directory: game
+      - run: nproc && free -h
+      - run: node ../docs/video-pipeline/phase0-probe.mjs "$PWD" "$RUNNER_TEMP/debug.html"
+        working-directory: game

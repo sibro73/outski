@@ -111,8 +111,18 @@ for (const [w, h] of [[1080, 1920], [720, 1280]]) {
     }
     shot[format] = { msPerFrame: Math.round((Date.now() - t0) / 20), kbPerFrame: Math.round(bytes / 20 / 1024) };
   }
-  // (c) canvas readback in the page (toDataURL right after render, preserveDrawingBuffer is off so read in the same task)
-  console.log(JSON.stringify({ size: `${w}x${h}`, gpu: !!process.env.GPU, renderMs, shot }));
+  // (c) frame + raw RGBA readback in the page (gl.readPixels in the same task as the render, no transfer to Node)
+  const raw = await p.evaluate(async () => {
+    const gl = window.__dd.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, buf = new Uint8Array(W * H * 4);
+    const orig = window.__dd.renderer.render.bind(window.__dd.renderer);
+    let rb = 0;
+    window.__dd.renderer.render = (s, c) => { orig(s, c); const t = performance.now(); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf); rb += performance.now() - t; };
+    const t0 = performance.now();
+    for (let k = 0; k < 20; k++) { window.__budget = 1; await new Promise(r => window.__raf(() => window.__raf(() => r()))); }
+    window.__dd.renderer.render = orig;
+    return { msPerFrame: Math.round((performance.now() - t0) / 20), readPixelsMs: Math.round(rb / 20), mbPerFrame: +(buf.length / 1048576).toFixed(1) };
+  });
+  console.log(JSON.stringify({ size: `${w}x${h}`, gpu: !!process.env.GPU, cpus: (await import('os')).cpus().length, renderMs, shot, raw }));
   await p.close();
 }
 await browser.close(); server.close();
