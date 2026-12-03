@@ -7,6 +7,9 @@
 name: Video render
 
 on:
+  push: # TEMPORARY: test run on the branch before merging (removed again)
+    branches: [video/pipeline]
+    paths: [.github/workflows/video-render.yml]
   schedule:
     - cron: '30 21 * * *'
   workflow_dispatch:
