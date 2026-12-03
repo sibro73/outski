@@ -8,7 +8,10 @@ import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, l
 import * as THREE from 'three';
 import { createApi } from './api.js';
 import RULES from '../../rules.json';
+// the daily map comes from the date plus this suffix: change it to roll a new mountain (today and every day after)
+const MAP_SEED = `${TODAY}/2`;
 import SHOP from '../../shop.json';
+import NAMES from './names.json';
 
 
 // ---------- skier ----------
@@ -17,30 +20,66 @@ const skier = new THREE.Group(), body = new THREE.Group();
 skier.add(body);
 const SHOP_ITEMS = new Map(SHOP.items.map(i => [i.id, i]));
 const LOOK = (() => {
-  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 });
+  const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
   const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [] };
-  const dark = M(0x1a1a1a), skin = M(0xe9b99a), goggle = new THREE.MeshStandardMaterial({ color: 0xff9a1f, metalness: 0.6, roughness: 0.2 });
+  const dark = M(0x1c1f24, { roughness: 0.55 }), boot = M(0x2b3038, { roughness: 0.45 }), steel = M(0xb9c0c8, { metalness: 0.7, roughness: 0.3 });
+  const skin = M(0xe9b99a), goggle = M(0xff9a1f, { metalness: 0.6, roughness: 0.15, emissive: 0x401800 });
   const add = (geo, mat, x, y, z, rx = 0, rz = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
+  // a limb from a to b, radius ra at a and rb at b
+  const _up = new THREE.Vector3(0, 1, 0);
+  const seg = (a, b, ra, rb, mat, n = 10) => {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), dir = B.clone().sub(A), len = dir.length();
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rb, ra, len, n), mat);
+    m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(_up, dir.normalize()); m.castShadow = true; body.add(m); return m;
+  };
+  const ball = (p, r, mat, sx = 1, sy = 1, sz = 1) => add(new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz), mat, ...p);
   for (const s of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.1, 0.04, 1.75), L.skis, s * 0.14, 0.02, -0.1);
-    L.stripes.push(add(new THREE.BoxGeometry(0.04, 0.01, 1.4), L.skiAccent, s * 0.14, 0.045, -0.1));
-    add(new THREE.BoxGeometry(0.1, 0.045, 0.3), L.jacket, s * 0.14, 0.025, -0.9);
-    add(new THREE.BoxGeometry(0.14, 0.7, 0.17), L.pants, s * 0.14, 0.4, 0);
-    add(new THREE.BoxGeometry(0.09, 0.48, 0.1), L.jacket, s * 0.3, 1.08, -0.1, -0.7, s * 0.15);
-    add(new THREE.CylinderGeometry(0.012, 0.012, 1.15), dark, s * 0.38, 0.62, 0.1, 0.45);
+    const x = s * 0.14;
+    // ski: plank with an upturned tip and tail, a top stripe in the accent colour and a binding
+    add(new THREE.BoxGeometry(0.095, 0.035, 1.55), L.skis, x, 0.02, -0.02);
+    add(new THREE.BoxGeometry(0.095, 0.035, 0.28), L.skis, x, 0.075, -0.91, 0.5);
+    add(new THREE.BoxGeometry(0.095, 0.035, 0.18), L.skis, x, 0.04, 0.83, -0.3);
+    L.stripes.push(add(new THREE.BoxGeometry(0.035, 0.008, 1.3), L.skiAccent, x, 0.041, -0.05));
+    add(new THREE.BoxGeometry(0.1, 0.05, 0.38), dark, x, 0.06, 0.02);
+    // boot with a buckle, bent leg (shin forward, thigh back), knee
+    add(new THREE.BoxGeometry(0.13, 0.2, 0.3), boot, x, 0.17, 0.0, -0.12);
+    add(new THREE.BoxGeometry(0.135, 0.025, 0.12), steel, x, 0.22, -0.11, -0.12);
+    const ankle = [x, 0.25, -0.03], knee = [s * 0.15, 0.55, -0.18], hip = [s * 0.12, 0.82, 0.02];
+    seg(ankle, knee, 0.07, 0.08, L.pants); ball(knee, 0.08, L.pants);
+    seg(knee, hip, 0.085, 0.1, L.pants);
+    // arm: shoulder, elbow out a little, glove forward; pole from the glove back to the snow behind the boots
+    const sh = [s * 0.21, 1.29, -0.13], el = [s * 0.31, 1.05, -0.3], hand = [s * 0.3, 0.97, -0.52];
+    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket);
+    ball(hand, 0.06, dark, 1, 1, 1.2);
+    const top = [s * 0.3, 1.06, -0.55], tip = [s * 0.4, 0.0, 0.34];
+    seg(top, [s * 0.302, 0.9, -0.5], 0.022, 0.02, dark, 8); // grip
+    seg([s * 0.302, 0.9, -0.5], tip, 0.012, 0.009, steel, 6);
+    const bk = new THREE.Vector3(...tip).lerp(new THREE.Vector3(...top), 0.1);
+    seg([bk.x, bk.y - 0.004, bk.z], [bk.x, bk.y + 0.004, bk.z], 0.045, 0.045, dark, 10); // basket
   }
-  add(new THREE.CapsuleGeometry(0.22, 0.42, 4, 10), L.jacket, 0, 1.05, -0.04, -0.28);
-  add(new THREE.SphereGeometry(0.15, 14, 10), skin, 0, 1.5, -0.14);
-  add(new THREE.BoxGeometry(0.24, 0.07, 0.06), goggle, 0, 1.52, -0.29);
+  // hips, torso leaning forward, jacket hem, zip, collar, neck
+  ball([0, 0.84, 0.02], 0.13, L.pants, 1.6, 0.9, 1.25);
+  add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14), L.jacket, 0, 1.08, -0.06, -0.35);
+  add(new THREE.CylinderGeometry(0.215, 0.205, 0.09, 14), L.jacket, 0, 0.9, 0.0, -0.35);
+  add(new THREE.BoxGeometry(0.018, 0.4, 0.012), dark, 0, 1.1, -0.255, -0.35);
+  add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0, 1.38, -0.15, -0.2);
+  add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0, 1.42, -0.15);
+  // head with goggles (frame, lens, strap)
+  add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.5, -0.14);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.52, -0.26);
+  add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.52, -0.3);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.53, -0.13, 0.08);
   // head wear: one group per style, only the worn one is visible
   const head = style => { const g = new THREE.Group(); body.add(g); L.heads[style] = g; return g; };
-  add(new THREE.SphereGeometry(0.165, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), L.head, 0, 1.52, -0.13, 0, 0, head('helmet'));
+  const helmet = head('helmet');
+  add(new THREE.SphereGeometry(0.165, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), L.head, 0, 1.52, -0.13, 0, 0, helmet);
+  add(new THREE.BoxGeometry(0.03, 0.02, 0.26), L.headAccent, 0, 1.685, -0.12, 0, 0, helmet); // stripe over the top
   const cap = head('cap');
-  add(new THREE.SphereGeometry(0.158, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), L.head, 0, 1.54, -0.13, 0, 0, cap);
+  add(new THREE.SphereGeometry(0.158, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), L.head, 0, 1.54, -0.13, 0, 0, cap);
   add(new THREE.BoxGeometry(0.22, 0.02, 0.16), L.head, 0, 1.555, -0.3, 0.12, 0, cap);
   const beanie = head('beanie');
-  add(new THREE.SphereGeometry(0.162, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), L.head, 0, 1.55, -0.13, 0, 0, beanie);
-  add(new THREE.CylinderGeometry(0.165, 0.165, 0.05, 14), L.headAccent, 0, 1.56, -0.13, 0, 0, beanie);
+  add(new THREE.SphereGeometry(0.162, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), L.head, 0, 1.55, -0.13, 0, 0, beanie);
+  add(new THREE.CylinderGeometry(0.165, 0.165, 0.05, 16), L.headAccent, 0, 1.56, -0.13, 0, 0, beanie);
   add(new THREE.SphereGeometry(0.07, 10, 8), L.headAccent, 0, 1.74, -0.13, 0, 0, beanie);
   return L;
 })();
@@ -87,21 +126,23 @@ function trailColor() {
 }
 
 
-const TN = 260, trail = [];
-const trPos = new Float32Array(TN * 2 * 3), trIdx = [];
-for (let i = 0; i < TN - 1; i++) { const a = 2 * i; trIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+// ski tracks: two thin grooves, one per ski (0.28 m apart), each sample has 4 vertices (outer/inner edge of both)
+const TN = 260, trail = [], SKI_GAP = 0.14, GROOVE = 0.035; // half distance between the skis, half width of a groove
+const trPos = new Float32Array(TN * 4 * 3), trIdx = [];
+for (let i = 0; i < TN - 1; i++) { const a = 4 * i, b = a + 4; trIdx.push(a, b, a + 1, a + 1, b, b + 1, a + 2, b + 2, a + 3, a + 3, b + 2, b + 3); }
 const trGeo = new THREE.BufferGeometry(); trGeo.setAttribute('position', new THREE.BufferAttribute(trPos, 3)); trGeo.setIndex(trIdx);
-const trailMesh = new THREE.Mesh(trGeo, new THREE.MeshBasicMaterial({ color: 0xb4c4d6, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+const trailMesh = new THREE.Mesh(trGeo, new THREE.MeshBasicMaterial({ color: 0xa3b5ca, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
 trailMesh.frustumCulled = false; scene.add(trailMesh);
 function rebuildTrail() {
   for (let i = 0; i < trail.length; i++) {
     const s = trail[i], n = trail[Math.min(i + 1, trail.length - 1)], p = trail[Math.max(i - 1, 0)];
     let dx = n.x - p.x, dd = n.d - p.d; const l = Math.hypot(dx, dd) || 1; dx /= l; dd /= l;
-    const w = s.w * 0.24, y = height(s.x, s.d) + 0.04;
-    trPos.set([s.x - dd * w, y, -(s.d + dx * w), s.x + dd * w, y, -(s.d - dx * w)], i * 6);
+    const y = height(s.x, s.d) + 0.04, g = GROOVE * s.w; // w = 0: no track (in the air)
+    const off = [-SKI_GAP - g, -SKI_GAP + g, SKI_GAP - g, SKI_GAP + g];
+    for (let k = 0; k < 4; k++) trPos.set([s.x + dd * off[k], y, -(s.d - dx * off[k])], (i * 4 + k) * 3);
   }
   trGeo.attributes.position.needsUpdate = true;
-  trGeo.setDrawRange(0, Math.max(0, trail.length - 1) * 6);
+  trGeo.setDrawRange(0, Math.max(0, trail.length - 1) * 12);
 }
 
 // ---------- avalanche ----------
@@ -602,25 +643,37 @@ async function loadProfile() {
 // ---------- MOCK leaderboard entries ----------
 // Made-up riders with game names so the board lives: a new roster every day (endless: every week), the same for
 // everyone (seeded). They arrive spread over the day and keep improving for a while after they arrive, so the board
-// fills up and gets faster towards the evening. The best final daily time is a clean run along today's speed limits
-// (no crash, no boost), which a real rider only beats with boosts from tricks. Every real result removes the first mock
+// fills up and gets faster towards the evening. The best final daily time is 4.5% under a clean run along today's
+// speed limits (no crash, no boost), and the top is packed close together: becoming the fastest takes tricks and boosts. Every real result removes the first mock
 // it beats, so real riders overwrite them. Client side only, the server only stores real runs.
 const MOCK_N = { daily: 60, endless: 50 };
-const MOCK_ADJ = ['Ice', 'Frost', 'Turbo', 'Hyper', 'Shadow', 'Neon', 'Rapid', 'Silent', 'Crazy', 'Wild', 'Mega', 'Pixel', 'Toxic', 'Lunar', 'Storm',
-  'Blizzard', 'Nitro', 'Sonic', 'Vortex', 'Arctic', 'Feral', 'Cosmic', 'Rogue', 'Polar', 'Drift', 'Crimson', 'Atomic', 'Glitch', 'Laser', 'Rocket'];
-const MOCK_NOUN = ['Viper', 'Shredder', 'Yeti', 'Fox', 'Wolf', 'Carver', 'Ninja', 'Ghost', 'Falcon', 'Bandit', 'Goat', 'Racer', 'Penguin', 'Lynx',
-  'Phantom', 'Raptor', 'Hawk', 'Sloth', 'Badger', 'Kraken', 'Moose', 'Comet', 'Marmot', 'Ibex', 'Owl', 'Gecko', 'Mammoth', 'Panda', 'Walrus', 'Dragon'];
-const MOCK_SOLO = ['SendIt', 'NoBrakes', 'FullSend', 'PowPow', 'Gnarly', 'Faceplant', 'BigAir', 'Sk1Bum', 'Pizza_Pommes', 'Schussfahrt', 'Bombhole', 'Tr33Hugger'];
+// names: adjective / animal / colour word lists from unique-names-generator (MIT, see names.json), dressed up the way
+// players write their tags (CamelCase, xX..Xx, underscores, numbers, leetspeak, tags like Pro or GG)
+const MOCK_TAGS = ['Pro', 'GG', 'Ski', 'Shred', 'X', 'HD', 'Rider', 'Send'];
 const _mockRoster = {};
 function cleanRunTime() { // seconds for today's daily course at the speed limit all the way (start at 12 m/s like a real run)
-  const keep = world; setWorld(makeWorld(TODAY, true));
+  const keep = world; setWorld(makeWorld(MAP_SEED, true));
   let v = 12, d = 0, t = 0; const dt = 1 / 30;
   while (d < FIN && t < 300) { const vm = vmaxAt(d) * slopeSpeed(d) * world.theme.speed; v = clamp(v + clamp((vm - v) * 0.6, -3, 3.5) * dt, 2, vm); d += v * dt; t += dt; }
   setWorld(keep); return t;
 }
 function mockName(r) {
-  const pick = a => a[Math.floor(r() * a.length)], u = r(), A = pick(MOCK_ADJ), N = pick(MOCK_NOUN), num = Math.floor(r() * 99) + 1;
-  return u < 0.35 ? A + N : u < 0.55 ? `${A}${N}${num}` : u < 0.67 ? `${N}_${num}` : u < 0.77 ? `xX${N}Xx` : u < 0.87 ? `${A.toLowerCase()}.${N.toLowerCase()}` : u < 0.94 ? pick(MOCK_SOLO) : `${N}${A}`;
+  const pick = a => a[Math.floor(r() * a.length)], cap = w => w[0].toUpperCase() + w.slice(1);
+  const A = pick(NAMES.adjectives), N = pick(NAMES.animals), C = pick(NAMES.colors), num = Math.floor(r() * 999) + 1, u = r();
+  const leet = w => w.replace(/[aeio]/g, c => r() < 0.6 ? { a: '4', e: '3', i: '1', o: '0' }[c] : c);
+  const year = 1995 + Math.floor(r() * 15);
+  return u < 0.18 ? cap(A) + cap(N)
+    : u < 0.3 ? `${cap(A)}${cap(N)}${num}`
+    : u < 0.4 ? `xX${cap(A)}${cap(N)}Xx`
+    : u < 0.5 ? `${A}_${N}`
+    : u < 0.58 ? `${cap(C)}${cap(N)}`
+    : u < 0.66 ? leet(cap(A) + cap(N))
+    : u < 0.73 ? `${N}${year}`
+    : u < 0.8 ? `${cap(N)}${pick(MOCK_TAGS)}`
+    : u < 0.86 ? `The${cap(A)}${cap(N)}`
+    : u < 0.92 ? `${A}.${N}${num % 100}`
+    : u < 0.96 ? (cap(A) + cap(N)).toUpperCase()
+    : `${N}_${N.length > 4 ? N.slice(0, 3) : C}`;
 }
 // the roster of the day / week: name, final result, arrival (0..1 of the day / week) and how long they keep improving
 function mockRoster(m) {
@@ -628,10 +681,10 @@ function mockRoster(m) {
   if (_mockRoster[m] && _mockRoster[m].key === key) return _mockRoster[m].list;
   const r = rngFor(`mock:${m}:${key}`), n = MOCK_N[m], used = new Set(), list = [], ref = m === 'daily' ? cleanRunTime() : 0;
   for (let k = 0; k < n; k++) {
-    let name; do name = mockName(r); while (used.has(name.toLowerCase()) || name.length > 16);
+    let name; do name = mockName(r); while (used.has(name.toLowerCase()) || name.length > 16 || name.length < 5);
     used.add(name.toLowerCase());
     const q = k / (n - 1), jit = r();
-    const final = m === 'daily' ? (ref * (1.0 + 0.3 * Math.pow(q, 1.4)) + jit * 0.35) * 1000 : 19000 * Math.pow(1 - q, 1.3) + 2200 + jit * 600;
+    const final = m === 'daily' ? (ref * (0.955 + 0.3 * Math.pow(q, 2.2)) + jit * 0.25) * 1000 : 19000 * Math.pow(1 - q, 1.3) + 2200 + jit * 600;
     const arrive = k % 12 === 5 ? r() * 0.04 : r(); // a few early birds: the board is never empty after midnight
     list.push({ name, final, arrive, grow: 0.15 + r() * 0.3 });
   }
@@ -755,7 +808,7 @@ function startRun(m, seed) { // seed only used by tests
   // the intro starts from the current view: keep the camera where it is relative to the skier, no cut
   const sk0 = new THREE.Vector3(st.x, height(st.x, st.d), -st.d), relP = camPos.clone().sub(sk0), relL = camLook.clone().sub(sk0);
   introYaw0 = skier.rotation.y; introFov0 = camera.fov;
-  setupWorld(seed || (mode === 'daily' ? TODAY : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
+  setupWorld(seed || (mode === 'daily' ? MAP_SEED : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
   const runName = profile.name;
   runStartErr = null;
@@ -961,7 +1014,7 @@ $('tutReplay').onclick = () => { LS.set('dd2:tutorial', ''); $('tutReplay').text
 // the start screen flies down today's mountain (same theme and map, but without a finish, so it never ends)
 let flyD = 0;
 function menuWorld() {
-  setupWorld(TODAY, false);
+  setupWorld(MAP_SEED, false);
   flyD = 40; st.d = flyD; st.x = laneX(0, flyD); skier.visible = menuView === 'shop';
   flySnap = true;
 }

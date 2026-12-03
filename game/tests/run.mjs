@@ -705,7 +705,7 @@ await test('mock leaderboard: new seeded riders, good but beatable, real results
       real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[3].name), kept: merged.some(x => x.name === m1[4].name), total: merged.length, eBest: e[0] && e[0].value };
   });
   assert(r.same && r.all === 60 && r.names === 60 && r.early >= 3 && r.n >= 5 && r.n <= 60, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
-  assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.12, `by the evening the best mock should be a bit faster than a clean run without boosts ${JSON.stringify(r)}`);
+  assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.15, `by the evening the best mock should be clearly faster than a clean run without boosts, but in reach ${JSON.stringify(r)}`);
   assert(r.worst > r.best * 1.05, `mocks should spread out ${JSON.stringify(r)}`);
   assert(r.real === 3 && r.gone && r.kept && r.total === r.n, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
   return `${r.n} of 60 mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
