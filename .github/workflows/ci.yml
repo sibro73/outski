@@ -37,3 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t daily-descent .
+      # start game + backend against a real Postgres (tests use H2): Flyway migrations and Hibernate's schema check must pass
+      - run: docker compose up -d --build
+      - run: |
+          for i in $(seq 1 60); do curl -fs localhost:8080/actuator/health && exit 0; sleep 3; done
+          docker compose logs app; exit 1
+      - run: docker compose down -v
+        if: always()

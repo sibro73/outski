@@ -4,6 +4,7 @@ import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.player.Player;
 import ch.silvanbrors.dailydescent.player.PlayerRepository;
 import ch.silvanbrors.dailydescent.player.PlayerService;
+import ch.silvanbrors.dailydescent.trace.TraceService;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -29,15 +30,17 @@ public class RunService {
     private final EndlessBestRepository endless;
     private final RunSessionRepository sessions;
     private final GameClock clock;
+    private final TraceService traces;
 
     public RunService(PlayerService playerService, PlayerRepository players, DailyBestRepository daily,
-                      EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock) {
+                      EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock, TraceService traces) {
         this.playerService = playerService;
         this.players = players;
         this.daily = daily;
         this.endless = endless;
         this.sessions = sessions;
         this.clock = clock;
+        this.traces = traces;
     }
 
     @Transactional
@@ -78,9 +81,10 @@ public class RunService {
         long time = run.value();
         LocalDate day = LocalDate.parse(session.getKey());
         DailyBest best = daily.findByPlayerAndDay(player, day).orElseGet(() -> new DailyBest(player, day, time));
-        best.record(time);
+        boolean improved = best.record(time);
         daily.save(best);
         long rank = daily.countByDayAndBestTimeMsLessThan(day, best.getBestTimeMs()) + 1;
+        traces.onResult(player, session, run, improved, rank);
         return new RunResult(best.getBestTimeMs(), rank, daily.countByDay(day), player.getCoins());
     }
 
@@ -101,9 +105,10 @@ public class RunService {
         }
         String week = session.getKey();
         EndlessBest best = endless.findByPlayerAndWeek(player, week).orElseGet(() -> new EndlessBest(player, week));
-        best.record(run.value(), run.distance());
+        boolean improved = best.record(run.value(), run.distance());
         endless.save(best);
         long rank = endless.countByWeekAndBestScoreGreaterThan(week, best.getBestScore()) + 1;
+        traces.onResult(player, session, run, improved, rank);
         return new RunResult(best.getBestScore(), rank, endless.countByWeek(week), player.getCoins());
     }
 

@@ -30,6 +30,7 @@ One Docker image (`docker build -t daily-descent .`) plus a Postgres database. E
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | Postgres, e.g. `jdbc:postgresql://db:5432/dailydescent` |
 | `FORWARD_HEADERS_STRATEGY=native` | when running behind a reverse proxy / platform load balancer, so rate limits see the real client IP |
 | `PORT` | default 8080 |
+| `VIDEO_API_TOKEN` | optional: turns on `/api/video/**` for the daily video pipeline (long random string, same as its GitHub secret) |
 
 HTTPS comes from the reverse proxy or the hosting platform. Health check: `GET /actuator/health`.
 

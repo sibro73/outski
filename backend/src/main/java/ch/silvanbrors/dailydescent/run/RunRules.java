@@ -19,6 +19,8 @@ public final class RunRules {
     public static final int DAILY_FINISH_M = SHARED.get("dailyFinishM").asInt();
     /** Top speed in m/s. */
     public static final double MAX_SPEED = SHARED.get("maxSpeed").asDouble();
+    /** Daily map seed template from rules.json, {date} = YYYY-MM-DD (the game builds the map from it). */
+    public static final String DAILY_SEED = SHARED.get("dailySeed").asText();
     /** Fastest plausible daily time: whole course at top speed, minus a small margin. */
     public static final long DAILY_MIN_MS = (long) (DAILY_FINISH_M / MAX_SPEED * 1000) - 2_000;
     public static final long DAILY_MAX_MS = 15 * 60 * 1000;
@@ -33,6 +35,11 @@ public final class RunRules {
     public static final long BONUS_SLACK = 20_000;
 
     private RunRules() {
+    }
+
+    /** Seed of the daily map of a day, as the game computes it. */
+    public static String dailySeed(java.time.LocalDate day) {
+        return DAILY_SEED.replace("{date}", day.toString());
     }
 
     /** Roughly 13 coins per 60 m chunk at most, with slack. */

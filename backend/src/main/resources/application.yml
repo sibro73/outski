@@ -27,6 +27,9 @@ server:
     include-message: always
 
 dd:
+  video:
+    # Token for /api/video/** (daily video pipeline, header X-Video-Token); empty = those endpoints are off
+    token: ${VIDEO_API_TOKEN:}
   cors:
     # Comma-separated list of domains the game runs on
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:8000,https://silvanbrors.ch}

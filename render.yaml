@@ -17,6 +17,8 @@ services:
         sync: false
       - key: FORWARD_HEADERS_STRATEGY # behind Render's proxy: rate limits see the real client IP
         value: native
+      - key: VIDEO_API_TOKEN # long random string, the same as the GitHub secret of the video pipeline (empty: /api/video is off)
+        sync: false
       - key: ADS_CLIENT      # ca-pub-… from AdSense (empty: no ads); Render passes it to the Docker build
         sync: false
       - key: ADS_TEST        # 1 = Google test ads while you wait for approval, remove when approved

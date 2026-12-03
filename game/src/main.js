@@ -7,9 +7,11 @@ import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32
 import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
+import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
+import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
 import RULES from '../../rules.json';
-// the daily map comes from the date plus this suffix: change it to roll a new mountain (today and every day after)
-const MAP_SEED = `${TODAY}/2`;
+// the daily map comes from the date and rules.json dailySeed: change its suffix to roll a new mountain (today and every day after)
+const MAP_SEED = dailySeed(TODAY);
 import SHOP from '../../shop.json';
 
 
@@ -264,7 +266,7 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, seen: new Set(), revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
-    gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0] };
+    gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0], tr: newTrace() };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
 function surfaceAt(near, x, d, maxY) {
@@ -276,7 +278,10 @@ function surfaceAt(near, x, d, maxY) {
 const rockAt = (near, x, d) => near.some(c => c.obs.some(o => o.kind === 'rock' && o.top && Math.hypot(o.x - x, o.d - d) < o.rad + 0.35));
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
+// an event in the run trace (trace.js), at the current run time
+const tev = (type, arg) => { if (!st.finished || type === 'end') traceEvent(st.tr, st.t, type, arg); }; // nothing after the finish line
 function award(label, pts, kick, boostT) {
+  tev('award', label);
   st.v = Math.min(vmaxAt(st.d) + BOOST_V, st.v + kick); st.boost = Math.min(4, st.boost + boostT * BOOST_TIME);
   if (mode === 'endless') {
     const p = Math.round(pts * st.mult); st.bonus += p;
@@ -292,9 +297,11 @@ function launch(vy, ramp, vyAbs, soft = false) {
   // drops away (cliff, roller crest) you really fly. vy is relative to the ground you leave, vyA absolute.
   st.yA = height(st.x, st.d) + st.yOff; st.vyA = vyAbs !== undefined ? vyAbs : vy + (st.tgv || 0);
   st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.roll = 0; st.flipArm = false; st.rampAir = ramp;
+  tev('jump', ramp ? 1 : 0);
   const l = trail[trail.length - 1]; if (l) l.w = 0;
 }
 function land() {
+  tev('land');
   st.vy = 0; st.gvy = 0; st.air = false; st.landed = true;
   if (!st.rampAir) { st.spin = st.flip = st.roll = 0; return; } // plain hops never score
   // a little leftover rotation (less than ~100°, e.g. still steering when the ground threw you up) is just straightened
@@ -327,6 +334,7 @@ function land() {
 const SWITCH_PTS = 60, SWITCH_PTS_GROW = 30, SWITCH_PTS_MAX = 250; // points per second, growing per second backwards
 function setSwitch(on, quiet = false) {
   if (on === st.sw) return;
+  tev('switch', on ? 1 : 0);
   if (!on && st.swT > 0) { // back to forward: pay out
     const t = st.swT, pts = Math.round(st.swPts);
     st.swT = 0; st.swPts = 0;
@@ -508,12 +516,15 @@ function step(dt, inp) {
   // creeks: riding into the water stops you hard (bridges or a hop get you across)
   if (st.splash > 0) st.splash -= dt;
   if (!GOD && !st.air && st.yOff < 0.2 && st.splash <= 0 && creekAt(st.x, st.d)) {
-    st.v = Math.max(2, st.v * 0.35); st.stun = 0.6; st.splash = 1.5; st.mult = 1; st.multT = 0; shake = Math.max(shake, 0.35); sfx('bump'); popup('Splash!', 'Use a bridge or hop', true);
+    st.v = Math.max(2, st.v * 0.35); st.stun = 0.6; st.splash = 1.5; st.mult = 1; st.multT = 0; shake = Math.max(shake, 0.35); sfx('bump'); tev('splash'); popup('Splash!', 'Use a bridge or hop', true);
     const y = height(st.x, st.d); for (let k = 0; k < 30; k++) emit(st.x, y + 0.3, -st.d, (Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
   }
 
   if (st.finished) return;
-  if (++st.n % GHOST_EVERY === 0) st.rec.push(+st.x.toFixed(2), +st.d.toFixed(2), +st.yOff.toFixed(2), +(st.th + st.spin - st.swY).toFixed(2));
+  if (++st.n % GHOST_EVERY === 0) {
+    st.rec.push(+st.x.toFixed(2), +st.d.toFixed(2), +st.yOff.toFixed(2), +(st.th + st.spin - st.swY).toFixed(2));
+    traceSample(st.tr, st.x, st.d, st.yOff, st.th + st.spin - st.swY, st.flip, st.roll || 0); // the video trace (same rate)
+  }
   const cfg = AVA[mode];
   st.aV = vmaxAt(st.d) * Math.min(cfg.cap, cfg.f + st.t * cfg.acc);
   st.aD += st.aV * dt;
@@ -591,6 +602,7 @@ function updateFall(dt) {
   body.rotation.set(0, 0, 0); body.position.y = -pivot; body.scale.y = 1;
 }
 function crash(ox, od, label = 'Crash') {
+  tev('crash', label);
   st.swT = 0; st.swPts = 0; // a crash costs the points collected backwards
   st.stun = 0.85; st.inv = 1.6; st.crashN = (st.crashN || 0) + 1; st.v *= 0.3; st.md = st.th = -st.th * 0.5; st.sv = 0; st.mult = 1; st.multT = 0;
   st.air = false; st.yOff = 0; st.spin = 0; st.flip = 0; st.roll = 0;
@@ -639,105 +651,17 @@ async function loadProfile() {
   try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; } catch (e) {}
   if (phase === 'menu' && menuView === 'shop') renderShop(); else applyLoadout(profile.loadout);
 }
-// ---------- MOCK leaderboard entries ----------
-// Made-up riders with game names so the board lives: a new roster every day (endless: every week), the same for
-// everyone (seeded). They arrive spread over the day and keep improving for a while after they arrive, so the board
-// fills up and gets faster towards the evening. The best final daily time is 8% under a clean run along today's
-// speed limits (no crash, no boost), and the top is packed close together: becoming the fastest takes tricks and boosts. Every real result removes the first mock
-// it beats, so real riders overwrite them. Client side only, the server only stores real runs.
-const MOCK_N = { daily: 60, endless: 50 };
-const _mockRoster = {};
-function cleanRunTime() { // seconds for today's daily course at the speed limit all the way (start at 12 m/s like a real run)
-  const keep = world; setWorld(makeWorld(MAP_SEED, true));
-  let v = 12, d = 0, t = 0; const dt = 1 / 30;
-  while (d < FIN && t < 300) { const vm = vmaxAt(d) * slopeSpeed(d) * world.theme.speed; v = clamp(v + clamp((vm - v) * 0.6, -3, 3.5) * dt, 2, vm); d += v * dt; t += dt; }
-  setWorld(keep); return t;
-}
-// names: wild made-up gamer tags that do not have to make sense: Swiss food and places, household things, creatures,
-// weather, sounds and gibberish, dressed up the way players write their tags. mockName returns the tag plus the words
-// and the pattern it used, so the roster can keep every word to once a day and every pattern to a few names.
-const WILD_A = ['Turbo', 'Mega', 'Ultra', 'Quantum', 'Cosmic', 'Nuclear', 'Hyper', 'Mystic', 'Spicy', 'Cursed', 'Holy', 'Epic', 'Chaotic', 'Glitchy',
-  'Sneaky', 'Salty', 'Crispy', 'Soggy', 'Angry', 'Sleepy', 'Galactic', 'Radioactive', 'Wobbly', 'Illegal', 'Forbidden', 'Legendary', 'Funky',
-  'Dizzy', 'Supreme', 'Haunted', 'Electric', 'Fluffy', 'Grumpy', 'Royal', 'Ancient', 'Atomic', 'Sus', 'Feral', 'Bionic', 'Wild', 'Frozen',
-  'Molten', 'Shiny', 'Rusty', 'Sticky', 'Bouncy', 'Lazy', 'Mighty', 'Tiny', 'Giant', 'Invisible', 'Lucky', 'Stinky', 'Silent', 'Loud', 'Neon',
-  'Pixel', 'Retro', 'Polar', 'Toxic', 'Velvet', 'Rogue', 'Savage', 'Crunchy', 'Smooth', 'Wonky', 'Zesty', 'Golden', 'Hairy'];
-const WILD_N = ['Toast', 'Raclette', 'Fondue', 'Schnitzel', 'Bratwurst', 'Rösti', 'Kartoffel', 'Spaghetti', 'Nugget', 'Pancake', 'Burrito',
-  'Pickle', 'Muffin', 'Waffle', 'Noodle', 'Kebab', 'Gipfeli', 'Pretzel', 'Käse', 'Toblerone', 'Ovomaltine', 'Banana', 'Avocado', 'Donut', 'Lasagne',
-  'Llama', 'Yeti', 'Goblin', 'Wizard', 'Pirate', 'Ninja', 'Grandma', 'Opa', 'Toaster', 'Fridge', 'Microwave', 'Kettle', 'Sock', 'Spoon', 'Shovel',
-  'Gondola', 'Snowcat', 'Pinguin', 'Murmeli', 'Steinbock', 'Gnome', 'Duck', 'Taxi', 'Unicorn', 'Dragon', 'Kraken', 'Cactus', 'Doge', 'Moon',
-  'Vortex', 'Älpler', 'Kuhglocke', 'Jodel', 'Zopf', 'Bircher', 'Cervelat', 'Biber', 'Tractor', 'Potato', 'Matterhorn', 'Zermatt', 'Davos',
-  'Grindelwald', 'Eiger', 'Pilatus', 'Säntis', 'Rigi', 'Gotthard', 'Helmet', 'Goggles', 'Skistock', 'Snowboard', 'Sled', 'Tbar', 'Sessellift',
-  'Blizzard', 'Föhn', 'Hagel', 'Thunder', 'Nebel', 'Lawine', 'Glacier', 'Iceberg', 'Snowflake', 'Igloo', 'Mammut', 'Walrus', 'Narwhal', 'Hamster',
-  'Capybara', 'Axolotl', 'Raccoon', 'Possum', 'Goose', 'Seagull', 'Rubberduck', 'Teapot', 'Lampshade', 'Doorknob', 'Sandwich', 'Croissant',
-  'Meringue', 'Tirggel', 'Basler', 'Rivella', 'Aromat', 'Landjäger', 'Bünzli', 'Chuchichäschtli', 'Wurst', 'Brezel', 'Kaktus', 'Robot', 'Cyborg'];
-const WILD_SND = ['Bonk', 'Yeet', 'Boing', 'Zoink', 'Kaboom', 'Splat', 'Woosh', 'Pew', 'Bruh', 'Yodel', 'Brrr', 'Skrrt', 'Blep', 'Honk', 'Vroom'];
-const WILD_END = ['Lord', 'King', 'Queen', 'God', 'Master', 'Boss', 'XD', 'OP', 'HD', 'GG', '9000', '3000', '2k', '_CH', 'Pro', 'TV', 'Max', 'Prime', 'Deluxe', 'Ultra'];
-const WILD_DOOM = ['Doom', 'Chaos', 'Destiny', 'Rage', 'Despair', 'Glory', 'Pain', 'Thunder', 'Shame', 'Wisdom', 'Justice', 'Darkness', 'Vibes'];
-const WILD_PRE = ['Captain', 'Lord', 'Sir', 'Dr', 'Mr', 'Big', 'Lil', 'NoScope', 'Agent', 'Professor', 'Baron', 'Mister', 'Count', 'Madame', 'Chef', 'Uncle', 'Saint', 'General'];
-const WILD_SYL = ['zor', 'blix', 'qua', 'fle', 'mok', 'tru', 'vex', 'zap', 'gnu', 'plo', 'kra', 'wum', 'dex', 'yo', 'ziz', 'bop', 'lu', 'grø', 'snu', 'ix',
-  'fjo', 'büx', 'quo', 'jam', 'rek', 'tsch', 'pf', 'oink', 'mü', 'zz', 'ka', 'vu', 'shn', 'el', 'drö'];
-function mockName(r) {
-  const pick = a => a[Math.floor(r() * a.length)], cap = w => w[0].toUpperCase() + w.slice(1), low = w => w.toLowerCase();
-  const A = pick(WILD_A), N = pick(WILD_N), N2 = pick(WILD_N.filter(w => w !== N)), S = pick(WILD_SND), num = Math.floor(r() * 999) + 1;
-  const leet = w => w.replace(/[aeiost]/gi, c => r() < 0.55 ? { a: '4', e: '3', i: '1', o: '0', s: '5', t: '7' }[c.toLowerCase()] : c);
-  const spongy = w => [...w].map((c, k) => k % 2 ? c.toUpperCase() : c.toLowerCase()).join('');
-  const gib = () => { let w = ''; for (let k = 0, n = 2 + Math.floor(r() * 2); k < n; k++) w += pick(WILD_SYL); return cap(w); };
-  const P = [
-    () => [A + N, [A, N]], () => [N + N2, [N, N2]], () => [`xX_${N}_Xx`, [N]], () => [`${N}Of${pick(WILD_DOOM)}`, [N]],
-    () => [gib() + num, []], () => [gib(), []], () => [`${pick(WILD_PRE)}${N}`, [N]], () => [`${N}zilla`, [N]], () => [`${N}inator`, [N]],
-    () => [`${N}_${pick(WILD_END)}`, [N]], () => [leet(A + N), [A, N]], () => [`${low(A)}.${low(N)}.${num % 100}`, [A, N]], () => [spongy(N + N2), [N, N2]],
-    () => [`${N}li${num % 100}`, [N]], () => [(A + N).toUpperCase(), [A, N]], () => [`${gib()}${N}`, [N]], () => [`${low(N)}_${low(gib())}`, [N]],
-    () => [`not_a_${low(N)}`, [N]], () => [`${N}.exe`, [N]], () => [`iam${N}`, [N]], () => [`the_real_${low(N)}`, [N]], () => [`${N}_on_ice`, [N]],
-    () => [`GG_${N}`, [N]], () => [`${N}vs${N2}`, [N, N2]], () => [`${S}${N}`, [S, N]], () => [`${low(S)}${low(S)}${num % 100}`, [S]],
-    () => [`${A}${S}`, [A, S]], () => [`${N}${1990 + num % 30}`, [N]], () => [`${low(N)}_was_here`, [N]], () => [`${N}Mit${N2}`, [N, N2]],
-  ];
-  const pat = Math.floor(r() * P.length), [name, words] = P[pat]();
-  return { name, words, pat };
-}
-// the roster of the day / week: name, final result, arrival (0..1 of the day / week) and how long they keep improving
-function mockRoster(m) {
-  const key = m === 'daily' ? TODAY : WEEK;
-  if (_mockRoster[m] && _mockRoster[m].key === key) return _mockRoster[m].list;
-  const r = rngFor(`mock:${m}:${key}`), n = MOCK_N[m], used = new Set(), usedWords = new Set(), patCount = [], list = [], ref = m === 'daily' ? cleanRunTime() : 0;
-  for (let k = 0; k < n; k++) {
-    // every word at most once and every pattern at most 3 times per roster, so no two names look alike
-    let name, tries = 0;
-    for (;;) {
-      const g = mockName(r), strict = ++tries < 400;
-      if (g.name.length > 16 || g.name.length < 5 || used.has(g.name.toLowerCase())) continue;
-      if (strict && (g.words.some(w => usedWords.has(w)) || (patCount[g.pat] || 0) >= 3)) continue;
-      name = g.name; g.words.forEach(w => usedWords.add(w)); patCount[g.pat] = (patCount[g.pat] || 0) + 1; break;
-    }
-    used.add(name.toLowerCase());
-    const q = k / (n - 1), jit = r();
-    const final = m === 'daily' ? (ref * (0.92 + 0.24 * Math.pow(q, 2.2)) + jit * 0.2) * 1000 : 26000 * Math.pow(1 - q, 1.3) + 3000 + jit * 600;
-    const arrive = k % 12 === 5 ? r() * 0.04 : r(); // a few early birds: the board is never empty after midnight
-    list.push({ name, final, arrive, grow: 0.15 + r() * 0.3 });
-  }
-  _mockRoster[m] = { key, list };
-  return list;
-}
+// ---------- MOCK leaderboard entries (mocks.js): made-up riders so the board lives, client side only ----------
+const mockRoster = m => mockRosterFor(m, m === 'daily' ? TODAY : WEEK);
 // share of the current day (UTC, like TODAY) or ISO week (from Monday) that has passed
 function periodShare(m) {
   const t = Date.now(), day = 864e5, d0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   if (m === 'daily') return clamp((t - d0) / day, 0, 1);
   return clamp((t - (d0 - ((now.getUTCDay() + 6) % 7) * day)) / (7 * day), 0, 1);
 }
-function mockRows(m) {
-  const f = periodShare(m), rows = [];
-  for (const x of mockRoster(m)) {
-    if (x.arrive > f) continue; // not here yet
-    const left = clamp(1 - (f - x.arrive) / x.grow, 0, 1); // still improving: right after arriving they are 6% / 40% off
-    rows.push({ name: x.name, mock: true, me: false, value: Math.round(m === 'daily' ? x.final * (1 + 0.06 * left) : x.final * (1 - 0.4 * left)) });
-  }
-  return rows.sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value);
-}
-function withMocks(m, real) {
-  const beats = m === 'daily' ? (a, b) => a < b : (a, b) => a > b, names = new Set(real.map(r => r.name.toLowerCase()));
-  const mocks = mockRows(m).filter(x => !names.has(x.name.toLowerCase())); // never twice the same name
-  for (const r of real) { const k = mocks.findIndex(x => beats(r.value, x.value)); if (k >= 0) mocks.splice(k, 1); } // overwritten
-  return [...real, ...mocks].sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value).slice(0, 100);
-}
+const mockRows = m => mockRowsFor(m, m === 'daily' ? TODAY : WEEK, periodShare(m));
+const withMocks = (m, real) => mergeMocks(m, real, mockRows(m));
+const cleanRunTime = () => cleanRunTimeFor(TODAY);
 async function refreshBoards() {
   if (!api) return;
   for (const m of ['daily', 'endless']) {
@@ -813,7 +737,7 @@ function ghostTimeAt(d) {
 function setupWorld(seed, finite) {
   setWorld(makeWorld(seed, finite));
   applyPalette(PALETTES[world.theme.palette]); setNight(world.theme.night);
-  st = newState(); resetChunks(); placeSkier();
+  st = newState(); st.seed = seed; resetChunks(); placeSkier();
 }
 function placeSkier() {
   skier.visible = true; body.rotation.set(0, 0, 0); body.scale.set(1, 1, 1); body.position.y = 0;
@@ -874,6 +798,7 @@ function updateIntro(dt) {
 async function endRun(reason) {
   if (phase !== 'play') return;
   phase = 'over'; overT = 0; overReason = reason;
+  tev('end', reason);
   tutFinish(); // the tutorial only runs in the first run
   const dist = Math.floor(Math.min(st.maxD, mode === 'daily' ? FIN : Infinity));
   const score = Math.floor(st.maxD) + st.bonus;
@@ -924,6 +849,7 @@ $('revive').onclick = watchReviveAd;
 function revive() {
   if (phase !== 'over' || st.settled) return;
   st.revived = true; fall = null;
+  tev('revive');
   const lx = [0, 1].map(k => laneX(k, st.d)).reduce((a, b) => (Math.abs(b - st.x) < Math.abs(a - st.x) ? b : a));
   Object.assign(st, { x: lx, th: 0, md: 0, sv: 0, air: false, yOff: 0, vy: 0, gvy: 0, stun: 0, inv: 2.5, spin: 0, flip: 0, roll: 0, sw: false, swY: 0, swT: 0, swPts: 0, rampAir: false, boost: 0 });
   st.v = Math.max(12, vmaxAt(st.d) * 0.6); st.aD = Math.min(st.aD, st.d - 60);
@@ -946,8 +872,10 @@ async function settleRun() {
   let submitErr = null;
   try {
     if (api) {
+      // the trace of the run (trace.js) goes with every result; the server keeps it if the run makes the top 100
+      const trace = submit ? await encodeTrace(S.tr, { seed: S.seed, mode: m }).catch(() => null) : null;
       const runId = await runReqNow;
-      await api.finishRun(submit ? { ...submit, runId, ...base } : { runId, mode: m, key: TODAY, value: 0, ...base, coinsOnly: true });
+      await api.finishRun(submit ? { ...submit, runId, ...base, trace } : { runId, mode: m, key: TODAY, value: 0, ...base, coinsOnly: true });
       await refreshBoards();
     }
   } catch (e) { submitErr = e; }
@@ -1364,4 +1292,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
