@@ -85,6 +85,10 @@ test('voice timeline: sentences in order inside the video, sped up or shortened 
   const long = timeline({ sentences: ['a', 'b', 'c', 'd'], audio: [sec(5), sec(5), sec(5), sec(3)] }, ['A', 'B', 'C', 'D'], 12);
   assert.ok(long.wav.length / RATE / long.tempo <= 12.01 && long.tempo <= 1.15, `${long.wav.length / RATE} s at ${long.tempo}`);
   assert.equal(long.captions[long.captions.length - 1].text, 'D', 'the call to action stays');
+  const tied = timeline({ sentences: ['a', 'b', 'c'], audio: [sec(1), sec(1), sec(1)] }, ['A', 'B', 'C'], 18, [null, 6.2, 12.2]);
+  assert.deepEqual(tied.captions.map(c => +c.start.toFixed(2)), [0.25, 6.2, 12.2], 'sentences wait for their part');
+  const tooLate = timeline({ sentences: ['a', 'b'], audio: [sec(2), sec(4)] }, ['A', 'B'], 10, [null, 8]);
+  assert.ok(tooLate.captions[1].start < 8, 'no waiting when it would not fit');
   const t = trimSilence(Float32Array.from([0, 0, 0, ...new Array(RATE).fill(0.5), 0, 0]));
   assert.ok(t.length <= RATE + Math.round(0.08 * RATE) + 1);
 });

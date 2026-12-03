@@ -96,7 +96,13 @@ export async function run(o: Options, log = (s: string) => console.log(s)): Prom
     if (o.voice) {
       try {
         const sp = await speak(script.sentences.map(spoken), s => step(s));
-        const tl = timeline(sp, script.sentences, info.duration);
+        // endless: a sentence naming a rider waits for that rider's part of the video
+        const at = script.sentences.map((s, i) => {
+          if (!i || o.type !== 'endless-week') return null;
+          const k = info.shots.findIndex((sh, j) => riders.some(r => r.rank === riders.length - j && s.includes(r.name)));
+          return k >= 0 ? info.shots[k].start + 0.2 : null;
+        });
+        const tl = timeline(sp, script.sentences, info.duration, at);
         voice = path.join(outDir, `${o.type}.voice.wav`); writeWav(voice, tl.wav); tempo = tl.tempo; captions = tl.captions;
       } catch (e) {
         step(`voice failed, the video gets subtitles only: ${(e as Error).message}`);

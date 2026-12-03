@@ -38,7 +38,15 @@ export interface Timeline { wav: Float32Array; captions: { text: string; start: 
  * (up to 1.15x, Kokoro's speed in the next try is better but slower) and as a last resort the sentences before the call
  * to action are dropped from the end. captions[i].text is the written sentence (captionTexts), not the spoken one.
  */
-export function timeline(sp: Spoken, captionTexts: string[], videoS: number): Timeline {
+export function timeline(sp: Spoken, captionTexts: string[], videoS: number, at: (number | null)[] = []): Timeline {
+  // sentences tied to a part of the video (e.g. the rider it shows) wait for it, if everything still fits
+  if (at.some(a => a != null)) {
+    const t = timeline(sp, captionTexts, videoS);
+    let pos = START_S, fits = t.tempo === 1 && t.captions.length === sp.audio.length;
+    const starts = sp.audio.map((a, i) => { const s0 = Math.max(pos, at[i] ?? 0); pos = s0 + a.length / RATE + GAP_S; return s0; });
+    if (fits && pos - GAP_S + END_PAD_S <= videoS) return placed(sp, captionTexts, starts);
+    return t;
+  }
   let keep = sp.audio.map((_, i) => i);
   const len = (idx: number[]) => START_S + idx.reduce((s, i) => s + sp.audio[i].length / RATE, 0) + GAP_S * Math.max(0, idx.length - 1) + END_PAD_S;
   while (len(keep) / 1.15 > videoS && keep.length > 2) keep.splice(keep.length - 2, 1); // drop the sentence before the CTA
@@ -53,6 +61,17 @@ export function timeline(sp: Spoken, captionTexts: string[], videoS: number): Ti
     caps.push({ text: captionTexts[i], start: start / tempo, end: out.length / RATE / tempo + (j === keep.length - 1 ? 0.6 : GAP_S / tempo) });
   });
   return { wav: Float32Array.from(out), captions: caps, tempo };
+}
+
+function placed(sp: Spoken, captionTexts: string[], starts: number[]): Timeline {
+  const end = starts[starts.length - 1] + sp.audio[sp.audio.length - 1].length / RATE;
+  const wav = new Float32Array(Math.ceil(end * RATE) + 1), caps: Timeline['captions'] = [];
+  sp.audio.forEach((a, i) => {
+    const o = Math.round(starts[i] * RATE); wav.set(a, o);
+    const next = i + 1 < starts.length ? starts[i + 1] : end + 0.6;
+    caps.push({ text: captionTexts[i], start: starts[i], end: Math.min(next, starts[i] + a.length / RATE + 0.6) });
+  });
+  return { wav, captions: caps, tempo: 1 };
 }
 
 /** 16-bit mono PCM WAV. */
