@@ -7,6 +7,7 @@ import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32
 import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
+import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
 import RULES from '../../rules.json';
@@ -625,6 +626,7 @@ const V = (x, d, up) => new THREE.Vector3(x, height(x, d) + up, -d);
 
 // ---------- popups / banner ----------
 function popup(title, sub, bad = false) {
+  if (SIM) return;
   const el = document.createElement('div');
   el.className = 'pop' + (bad ? ' bad' : '');
   const b = document.createElement('b'); b.textContent = title; el.appendChild(b);
@@ -797,6 +799,7 @@ function updateIntro(dt) {
 
 async function endRun(reason) {
   if (phase !== 'play') return;
+  if (SIM) { phase = 'over'; overReason = reason; tev('end', reason); st.settled = true; return; } // bot run: no result screen, ghost or upload
   phase = 'over'; overT = 0; overReason = reason;
   tev('end', reason);
   tutFinish(); // the tutorial only runs in the first run
@@ -892,6 +895,30 @@ async function settleRun() {
   }
 }
 addEventListener('pagehide', () => { settleRun(); }); // leaving with an unused revive offer still books the coins
+
+// ---------- simulation: bot riders (bot.js) ride the real physics without the UI, for the videos ----------
+// Moving things (cars, animals, NPC skiers) are switched off: the bots keep to the safe lanes, which are guaranteed free
+// of everything that stands still. The avalanche is held back. Nothing is saved or submitted.
+let SIM = false;
+const simEngine = {
+  G,
+  get st() { return st; },
+  get phase() { return phase; },
+  near: () => nearChunks(),
+  // speed: factor on the day's speed limit, so a bot can match the time it has on the leaderboard
+  start(seed, finite, speed = 1) {
+    SIM = true; MOVERS = false; traffic.on = false; fall = null;
+    mode = finite ? 'daily' : 'endless';
+    setupWorld(seed, finite);
+    world.theme = { ...world.theme, speed: world.theme.speed * speed };
+    Object.assign(st, { v: 12, aD: -60, growth: 1 }); // like the end of the intro
+    trail.length = 0; phase = 'play';
+  },
+  step(inp) { st.aD = Math.min(st.aD, st.d - 40); step(STEP, inp); },
+  ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); },
+  end(reason) { endRun(reason); },
+  stop() { SIM = false; MOVERS = true; traffic.on = true; fall = null; toMenu(); },
+};
 
 // ---------- start screen: home (title, leaderboard, start gates) over a drone flight; the shop next to your skier ----------
 let menuView = 'home', shopSlot = 'jacket', shopSel = null, shopBusy = false, pendingBuy = null;
@@ -1292,4 +1319,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
