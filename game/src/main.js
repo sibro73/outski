@@ -1015,6 +1015,7 @@ $('tutReplay').onclick = () => { LS.set('dd2:tutorial', ''); $('tutReplay').text
 let flyD = 0;
 function menuWorld() {
   setupWorld(MAP_SEED, false);
+  applyPalette(PALETTES[6]); setNight(false); // the start screen always flies at sunrise (the run itself has the light of the day)
   flyD = 40; st.d = flyD; st.x = laneX(0, flyD); skier.visible = menuView === 'shop';
   flySnap = true;
 }

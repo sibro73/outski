@@ -21,7 +21,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#d6e5f4;color:var(--in
 #stage canvas{display:block;width:100%;height:100%;touch-action:none}
 button{font:inherit;color:inherit}
 button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offset:2px}
-.coin{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe58a,#f5c542 45%,#b88400);box-shadow:inset 0 0 0 1.5px rgba(120,80,0,.35);vertical-align:-.05em;margin-right:.3em}
+/* coin icon: gold disc with a bevelled rim and an embossed star, like the coins on the slope */
+.coin{position:relative;display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;margin-right:.3em;background:radial-gradient(circle at 34% 30%,#fff6c4 0 8%,#ffd75a 30%,#e9a91c 62%,#b57a06 100%);box-shadow:inset 0 0 0 .07em #9a6400,inset 0 0 0 .13em #ffd96a,0 .04em .12em rgba(5,12,24,.35)}
+.coin::after{content:'';position:absolute;inset:24%;background:#fff3b0;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);filter:drop-shadow(0 0 0 #a86c00)}
 /* ---------- start screen ----------
    A drone flight down today's mountain fills the screen. Everything on top floats free, set like the type on an
    alpine race poster: one huge italic word, two red ski tracks under it, a results board with dotted leaders and

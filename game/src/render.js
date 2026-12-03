@@ -52,7 +52,8 @@ const STD = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, rough
 const matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, vertexColors: true });
 const matTrunk = STD(0x4a3426, { roughness: 1 }), matFol = STD(0x1f3b2d, { flatShading: true }), matCap = STD(0xf2f6fa, { flatShading: true });
 const matRock = STD(0x7d6650, { roughness: 0.95, flatShading: true }); // brown-grey, stands out under the snow cap
-const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.45, roughness: 0.3, emissive: 0xffaa00, emissiveIntensity: 0.45 }); // glows gold in the shade too
+const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5bd35, metalness: 0.4, roughness: 0.3, emissive: 0xf0a000, emissiveIntensity: 0.55 }); // glows gold in the shade too
+const matCoinStar = new THREE.MeshStandardMaterial({ color: 0xfff0a8, metalness: 0.55, roughness: 0.2, emissive: 0xffc640, emissiveIntensity: 0.55, flatShading: true }); // the embossed star, lighter
 const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
 const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
 const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
@@ -144,7 +145,17 @@ const peaks = new THREE.Group();
 peaks.add(new THREE.Mesh(peakRing(570, 150, 12345, 85), matPeaksFar), new THREE.Mesh(peakRing(500, 110, 777, 70), matPeaksNear));
 peaks.children.forEach((m, k) => { m.renderOrder = -2 + k; m.frustumCulled = false; });
 scene.add(peaks);
-const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 24).rotateX(Math.PI / 2);
+// coin: a disc with a raised, bevelled rim (turned profile) standing upright, and an embossed star on both faces
+const coinGeo = (() => {
+  const prof = [[0, -0.028], [0.33, -0.028], [0.35, -0.046], [0.4, -0.05], [0.425, -0.03], [0.425, 0.03], [0.4, 0.05], [0.35, 0.046], [0.33, 0.028], [0, 0.028]];
+  return new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), 32).rotateX(Math.PI / 2);
+})();
+const coinStarGeo = (() => {
+  const sh = new THREE.Shape();
+  for (let k = 0; k < 10; k++) { const a = Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 0.11 : 0.25; sh[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
+  const one = new THREE.ExtrudeGeometry(sh, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.01, bevelSegments: 1 });
+  return mergeGeometries([one.clone().translate(0, 0, 0.024), one.clone().rotateY(Math.PI).translate(0, 0, -0.024)]);
+})();
 const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6);
 // pole colour per kicker size (small / medium / big); the kicker data itself is in world.js RAMPS
 // jump colours by size (small green, medium orange, big red); they glow a little so jumps stand out on the snow
@@ -185,4 +196,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { matZebra, matKerb, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { coinStarGeo, matCoinStar, matZebra, matKerb, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
-import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
+import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, coinStarGeo, matCoinStar, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
 import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
@@ -644,7 +644,7 @@ function buildChunk(i) {
     a.mesh.scale.setScalar(AS); a.mesh.position.set(a.x, height(a.x, a.d), -a.d); g.add(a.mesh); obs.push(a);
   }
   coins.forEach((c, k) => { c.idx = k; if (c.y === undefined) c.y = height(c.x, c.d) + 1.0; });
-  const coinMeshes = addInstances(g, [{ geo: coinGeo, mat: matCoin }], coins.map(c => ({ x: c.x, d: c.d, y: c.y, ry: c.d, sx: COIN_SCALE })), false);
+  const coinMeshes = addInstances(g, [{ geo: coinGeo, mat: matCoin }, { geo: coinStarGeo, mat: matCoinStar }], coins.map(c => ({ x: c.x, d: c.d, y: c.y, ry: c.d, sx: COIN_SCALE })), false);
   obs.push(...cars);
   const carMeshes = CAR_TYPES.map((T, type) => { // one instanced set per car type
     const mine = cars.filter(cr => cr.type === type); mine.forEach((cr, k) => { cr.idx = k; });
