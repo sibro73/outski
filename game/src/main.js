@@ -7,6 +7,7 @@ import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32
 import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
 import { createApi } from './api.js';
+import './legal.js';
 import RULES from '../../rules.json';
 // the daily map comes from the date plus this suffix: change it to roll a new mountain (today and every day after)
 const MAP_SEED = `${TODAY}/2`;

@@ -8,6 +8,7 @@ RUN npm ci --omit=dev
 COPY rules.json shop.json /app/
 COPY game/build.mjs ./
 COPY game/src ./src
+COPY game/public ./public
 # ads: docker build --build-arg ADS_CLIENT=ca-pub-… (ADS_TEST=1 for Google test ads); empty = no ads
 ARG ADS_CLIENT=
 ARG ADS_TEST=

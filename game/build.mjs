@@ -9,6 +9,8 @@ const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const html = fs.readFileSync('src/template.html', 'utf8').replace('/*BUNDLE*/', () => js);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
+// static files next to the page (self-hosted fonts, see public/fonts/fonts.css)
+fs.cpSync('public', path.dirname(out), { recursive: true });
 // AdSense wants /ads.txt naming the publisher (ADS_CLIENT=ca-pub-123… → pub-123…)
 if (process.env.ADS_CLIENT) fs.writeFileSync(path.join(path.dirname(out), 'ads.txt'), `google.com, ${process.env.ADS_CLIENT.replace(/^ca-/, '')}, DIRECT, f08c47fec0942fa0
 `);
