@@ -11,7 +11,6 @@ import RULES from '../../rules.json';
 // the daily map comes from the date plus this suffix: change it to roll a new mountain (today and every day after)
 const MAP_SEED = `${TODAY}/2`;
 import SHOP from '../../shop.json';
-import NAMES from './names.json';
 
 
 // ---------- skier ----------
@@ -647,9 +646,6 @@ async function loadProfile() {
 // speed limits (no crash, no boost), and the top is packed close together: becoming the fastest takes tricks and boosts. Every real result removes the first mock
 // it beats, so real riders overwrite them. Client side only, the server only stores real runs.
 const MOCK_N = { daily: 60, endless: 50 };
-// names: adjective / animal / colour word lists from unique-names-generator (MIT, see names.json), dressed up the way
-// players write their tags (CamelCase, xX..Xx, underscores, numbers, leetspeak, tags like Pro or GG)
-const MOCK_TAGS = ['Pro', 'GG', 'Ski', 'Shred', 'X', 'HD', 'Rider', 'Send'];
 const _mockRoster = {};
 function cleanRunTime() { // seconds for today's daily course at the speed limit all the way (start at 12 m/s like a real run)
   const keep = world; setWorld(makeWorld(MAP_SEED, true));
@@ -657,23 +653,41 @@ function cleanRunTime() { // seconds for today's daily course at the speed limit
   while (d < FIN && t < 300) { const vm = vmaxAt(d) * slopeSpeed(d) * world.theme.speed; v = clamp(v + clamp((vm - v) * 0.6, -3, 3.5) * dt, 2, vm); d += v * dt; t += dt; }
   setWorld(keep); return t;
 }
+// names: wild made-up gamer tags that do not have to make sense: Swiss food, household things, creatures and
+// gibberish, dressed up the way players write their tags (xX..Xx, leetspeak, -zilla, -inator, Lord, sPoNgE case …)
+const WILD_A = ['Turbo', 'Mega', 'Ultra', 'Quantum', 'Cosmic', 'Nuclear', 'Hyper', 'Mystic', 'Spicy', 'Cursed', 'Holy', 'Epic', 'Chaotic', 'Glitchy',
+  'Sneaky', 'Salty', 'Crispy', 'Soggy', 'Angry', 'Sleepy', 'Galactic', 'Radioactive', 'Wobbly', 'Illegal', 'Forbidden', 'Legendary', 'Funky',
+  'Dizzy', 'Supreme', 'Haunted', 'Electric', 'Fluffy', 'Grumpy', 'Royal', 'Ancient', 'Atomic', 'Sus', 'Feral', 'Bionic', 'Wild'];
+const WILD_N = ['Toast', 'Raclette', 'Fondue', 'Schnitzel', 'Bratwurst', 'Rösti', 'Kartoffel', 'Spaghetti', 'Nugget', 'Pancake', 'Burrito',
+  'Pickle', 'Muffin', 'Waffle', 'Noodle', 'Kebab', 'Gipfeli', 'Pretzel', 'Käse', 'Toblerone', 'Ovomaltine', 'Banana', 'Avocado', 'Donut', 'Lasagne',
+  'Llama', 'Yeti', 'Goblin', 'Wizard', 'Pirate', 'Ninja', 'Grandma', 'Opa', 'Toaster', 'Fridge', 'Microwave', 'Kettle', 'Sock', 'Spoon', 'Shovel',
+  'Gondola', 'Snowcat', 'Pinguin', 'Murmeli', 'Steinbock', 'Gnome', 'Duck', 'Taxi', 'Unicorn', 'Dragon', 'Kraken', 'Cactus', 'Doge', 'Moon',
+  'Vortex', 'Älpler', 'Kuhglocke', 'Jodel', 'Zopf', 'Bircher', 'Cervelat', 'Biber', 'Tractor', 'Potato'];
+const WILD_END = ['Lord', 'King', 'Queen', 'God', 'Master', 'Boss', 'XD', 'OP', 'HD', 'GG', '9000', '3000', '2k', '_CH', 'Pro', 'TV'];
+const WILD_DOOM = ['Doom', 'Chaos', 'Destiny', 'Rage', 'Fondue', 'Despair', 'Glory', 'Snow', 'Pain', 'Cheese'];
+const WILD_PRE = ['Captain', 'Lord', 'Sir', 'Dr', 'Mr', 'Big', 'Lil', 'NoScope', 'Agent', 'Professor', 'Baron', 'Mister'];
+const WILD_SYL = ['zor', 'blix', 'qua', 'fle', 'mok', 'tru', 'vex', 'zap', 'gnu', 'plo', 'kra', 'wum', 'dex', 'yo', 'ziz', 'bop', 'lu', 'grø', 'snu', 'ix', 'fjo', 'büx'];
 function mockName(r) {
-  const pick = a => a[Math.floor(r() * a.length)], cap = w => w[0].toUpperCase() + w.slice(1);
-  const A = pick(NAMES.adjectives), N = pick(NAMES.animals), C = pick(NAMES.colors), num = Math.floor(r() * 999) + 1, u = r();
-  const leet = w => w.replace(/[aeio]/g, c => r() < 0.6 ? { a: '4', e: '3', i: '1', o: '0' }[c] : c);
-  const year = 1995 + Math.floor(r() * 15);
-  return u < 0.18 ? cap(A) + cap(N)
-    : u < 0.3 ? `${cap(A)}${cap(N)}${num}`
-    : u < 0.4 ? `xX${cap(A)}${cap(N)}Xx`
-    : u < 0.5 ? `${A}_${N}`
-    : u < 0.58 ? `${cap(C)}${cap(N)}`
-    : u < 0.66 ? leet(cap(A) + cap(N))
-    : u < 0.73 ? `${N}${year}`
-    : u < 0.8 ? `${cap(N)}${pick(MOCK_TAGS)}`
-    : u < 0.86 ? `The${cap(A)}${cap(N)}`
-    : u < 0.92 ? `${A}.${N}${num % 100}`
-    : u < 0.96 ? (cap(A) + cap(N)).toUpperCase()
-    : `${N}_${N.length > 4 ? N.slice(0, 3) : C}`;
+  const pick = a => a[Math.floor(r() * a.length)], A = pick(WILD_A), N = pick(WILD_N), N2 = pick(WILD_N.filter(w => w !== N)), num = Math.floor(r() * 999) + 1, u = r();
+  const leet = w => w.replace(/[aeiost]/gi, c => r() < 0.55 ? { a: '4', e: '3', i: '1', o: '0', s: '5', t: '7' }[c.toLowerCase()] : c);
+  const spongy = w => [...w].map((c, k) => k % 2 ? c.toUpperCase() : c.toLowerCase()).join('');
+  const gib = () => { let w = ''; for (let k = 0, n = 2 + Math.floor(r() * 2); k < n; k++) w += pick(WILD_SYL); return w[0].toUpperCase() + w.slice(1); };
+  return u < 0.12 ? A + N
+    : u < 0.2 ? `${N}${N2}`
+    : u < 0.28 ? `xX_${N}_Xx`
+    : u < 0.35 ? `${N}Of${pick(WILD_DOOM)}`
+    : u < 0.43 ? gib() + (r() < 0.6 ? num : '')
+    : u < 0.5 ? `${pick(WILD_PRE)}${N}`
+    : u < 0.57 ? `${N}${r() < 0.5 ? 'zilla' : 'inator'}`
+    : u < 0.64 ? `${N}_${pick(WILD_END)}`
+    : u < 0.7 ? leet(A + N)
+    : u < 0.76 ? `${A.toLowerCase()}.${N.toLowerCase()}.${num % 100}`
+    : u < 0.81 ? spongy(N + N2)
+    : u < 0.86 ? `${N}li${num % 100}`
+    : u < 0.9 ? (A + N).toUpperCase()
+    : u < 0.94 ? `${gib()}${N}`
+    : u < 0.97 ? `${N.toLowerCase()}_${gib().toLowerCase()}`
+    : `${A}${gib()}`;
 }
 // the roster of the day / week: name, final result, arrival (0..1 of the day / week) and how long they keep improving
 function mockRoster(m) {
