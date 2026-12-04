@@ -17,6 +17,8 @@ services:
         sync: false
       - key: FORWARD_HEADERS_STRATEGY # behind Render's proxy: rate limits see the real client IP
         value: native
+      - key: VIDEO_API_TOKEN # long random string, the same as the GitHub secret of the video pipeline (empty: /api/video is off)
+        sync: false
       - key: ADMIN_TOKEN     # long random secret for /api/admin/players (data-protection requests), e.g. openssl rand -hex 32
         sync: false
       - key: DAILY_MIN_MS    # optional: fastest accepted daily time in ms (default 38000), see application.yml dd.anticheat

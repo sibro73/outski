@@ -19,8 +19,15 @@ public final class RunRules {
     public static final int DAILY_FINISH_M = SHARED.get("dailyFinishM").asInt();
     /** Top speed in m/s. Limits for submitted runs: application.yml, dd.anticheat (AntiCheatProperties). */
     public static final double MAX_SPEED = SHARED.get("maxSpeed").asDouble();
+    /** Daily map seed template from rules.json, {date} = YYYY-MM-DD (the game builds the map from it). */
+    public static final String DAILY_SEED = SHARED.get("dailySeed").asText();
 
     private RunRules() {
+    }
+
+    /** Seed of the daily map of a day, as the game computes it. */
+    public static String dailySeed(java.time.LocalDate day) {
+        return DAILY_SEED.replace("{date}", day.toString());
     }
 
     private static JsonNode load() {

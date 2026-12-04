@@ -7,7 +7,7 @@
 //   kind, outdated, profile() -> {name, coins, owned: [itemId], loadout: {slot: itemId}}, setName(name),
 //   buy(itemId) -> profile, equip({slot: itemId}) -> profile   (shop items from shop.json)
 //   startRun(mode, key, name) -> runId | null,
-//   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly}),
+//   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly, trace}),   trace: trace.js, base64
 //   list(mode, key) -> [{name, value, me}]   (sorted best first)
 // Errors from the server carry .status and the server's message.
 import RULES from '../../rules.json';
@@ -96,7 +96,7 @@ function restApi(base, outdated) {
     },
     async finishRun(r) {
       if (!r.runId) throw new Error('Run was not registered with the server');
-      await call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs) });
+      await call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs), trace: r.trace || undefined });
     },
     async list(mode, key) {
       const j = await call('GET', `/api/leaderboard/${mode}?key=${encodeURIComponent(key)}`);

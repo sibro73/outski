@@ -27,6 +27,9 @@ server:
     include-message: always
 
 dd:
+  video:
+    # Token for /api/video/** (daily video pipeline, header X-Video-Token); empty = those endpoints are off
+    token: ${VIDEO_API_TOKEN:}
   anticheat:
     # Fastest accepted daily time. A clean run at the speed limit takes 44.8-49.5 s depending on the map,
     # the best real players are ~10 % under that with boosts. Lower it if real runs get rejected.

@@ -152,6 +152,12 @@ class ApiTest {
     }
 
     @Test
+    void videoDataDoesNotExistWithoutVideoToken() throws Exception {
+        mvc.perform(get("/api/video/daily/" + clock.today()).header("X-Video-Token", "")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/video/endless/" + clock.currentWeek())).andExpect(status().isNotFound());
+    }
+
+    @Test
     void missingTokenIsUnauthorized() throws Exception {
         mvc.perform(get("/api/players/me")).andExpect(status().isUnauthorized());
     }

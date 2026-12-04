@@ -6,7 +6,7 @@ import { execFileSync } from 'child_process';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIN = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8')).dailyFinishM; // daily course length
@@ -700,15 +700,121 @@ await test('mock leaderboard: new seeded riders, good but beatable, real results
     for (let n = 0; n < 60 * 120 && !s.finished && __dd.phase === 'play'; n++) { if (n % 30 === 0) __dd.ensure(); s.aD = Math.min(s.aD, s.d - 40); __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); }
     __dd.ungod(); __dd.movers(true);
     const run = s.finishMs;
-    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m1[3].value - 10, me: false }]);
+    // a real result just ahead of a mock (from the 4th on, where it is clearly faster than the mock above): the top
+    // mocks can be packed within milliseconds at this time of day
+    // (mocks taken right before merging: just after midnight UTC they arrive and improve within seconds)
+    const m3 = __dd.mocks('daily');
+    let k = 3; while (k < m3.length - 2 && m3[k].value - m3[k - 1].value < 3) k++;
+    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m3[k].value - 1, me: false }]);
     return { n: m1.length, all: roster.length, early: roster.filter(x => x.arrive < 0.05).length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(roster.map(x => x.name)).size, best: m1[0].value, finalBest: Math.round(finalBest), worst: m1[m1.length - 1].value, run,
-      real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[3].name), kept: merged.some(x => x.name === m1[4].name), total: merged.length, eBest: e[0] && e[0].value };
+      k, real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m3[k].name), kept: merged.some(x => x.name === m3[k + 1].name), total: merged.length, n3: m3.length, eBest: e[0] && e[0].value };
   });
   assert(r.same && r.all === 60 && r.names === 60 && r.early >= 3 && r.n >= 5 && r.n <= 60, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
   assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.2, `by the evening the best mock should be clearly faster than a clean run without boosts, but in reach ${JSON.stringify(r)}`);
   assert(r.worst > r.best * 1.05, `mocks should spread out ${JSON.stringify(r)}`);
-  assert(r.real === 3 && r.gone && r.kept && r.total === r.n, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
+  assert(r.real === r.k && r.gone && r.kept && r.total === r.n3, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
   return `${r.n} of 60 mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
+});
+
+await test('run trace: 20 Hz positions and events, small, decodes back to the run', async () => {
+  await ev(() => T.start('daily'));
+  const r = await ev(async FIN => {
+    const D = __dd, s = D.st; D.god();
+    for (let k = 0; k < 60 * 240 && !s.finished; k++) { if (k % 30 === 0) D.ensure(); s.aD = Math.min(s.aD, s.d - 40); D.step(1); if (k === 600) D.drive(1, () => ({ steer: 0, jump: true, flip: 0 })); }
+    const b64 = await D.encodeTrace(), tr = await D.decodeTrace(b64), n = tr.n, last = n - 1, rec = s.rec;
+    // the trace and the ghost record the same positions at the same rate (the ghost has one extra sample at t = 0)
+    const g = rec.length / 4 - 1, dx = Math.abs(tr.s[0][last] - rec[g * 4]), dd = Math.abs(tr.s[1][last] - rec[g * 4 + 1]);
+    return { bytes: Math.round(b64.length * 0.75), n, hz: tr.hz, seed: tr.seed, version: tr.version, mode: tr.mode, finishMs: s.finishMs, lastD: tr.s[1][last], dx, dd,
+      types: [...new Set(tr.ev.map(e => e[1]))], end: tr.ev[tr.ev.length - 1], chans: tr.s.map(c => c.length) };
+  }, FIN);
+  assert(r.hz === 20 && r.mode === 'daily' && /^\d{4}-\d\d-\d\d\/\d+$/.test(r.seed) && r.chans.every(c => c === r.n), `trace header wrong ${JSON.stringify(r)}`);
+  assert(Math.abs(r.n / 20 - r.finishMs / 1000) < 0.1, `trace length ${r.n / 20} s does not match the time ${r.finishMs} ms`);
+  assert(r.lastD > FIN - 3 && r.dx < 0.011 && r.dd < 0.011, `trace does not end at the finish or differs from the ghost ${JSON.stringify(r)}`);
+  assert(r.types.includes('jump') && r.types.includes('land') && r.end[1] === 'end' && r.end[2] === 'finish', `events missing ${JSON.stringify(r)}`);
+  assert(r.bytes < 64 * 1024, `trace too big: ${r.bytes} bytes`);
+  // a very long endless run still fits: 60 min of wobbly riding is sent at a lower rate
+  const long = await ev(async () => {
+    const L = __dd.traceLib, tr = L.newTrace(); let a = 1; const rnd = () => (a = (a * 16807) % 2147483647) / 2147483647;
+    for (let j = 0; j < 60 * 60 * 20; j++) L.traceSample(tr, Math.sin(j / 37) * 20 + rnd() * 0.2, j * 1.4, (j % 90) / 30, Math.sin(j / 50) + rnd() * 0.05, 0, 0);
+    const b64 = await L.encodeTrace(tr, { seed: 'endless-1', mode: 'endless' });
+    return { bytes: b64 && Math.round(b64.length * 0.75), hz: b64 && (await L.decodeTrace(b64)).hz };
+  });
+  assert(long.bytes && long.bytes <= 64 * 1024 && long.hz < 20, `long trace not downsampled ${JSON.stringify(long)}`);
+  return `${r.n} samples (${(r.n / 20).toFixed(1)} s), ${(r.bytes / 1024).toFixed(1)} KB, events: ${r.types.join(' ')}; 60-min endless trace at ${long.hz} Hz, ${(long.bytes / 1024).toFixed(0)} KB`;
+});
+
+await test('mocks.js runs in Node (no DOM, no three.js) and gives the same board as the game', async () => {
+  const { build } = await import('esbuild');
+  const outFile = path.join(root, 'tests', '.out', 'mocks.mjs');
+  await build({ stdin: { contents: "export * from './src/mocks.js'; export { TODAY, WEEK } from './src/util.js';", resolveDir: root }, bundle: true, platform: 'node', format: 'esm', outfile: outFile, logLevel: 'error' });
+  const M = await import(pathToFileURL(outFile).href + '?' + Date.now());
+  const inGame = await ev(() => ({ daily: __dd.roster('daily'), endless: __dd.roster('endless'), clean: __dd.cleanRunTime() }));
+  const daily = M.mockRoster('daily', M.TODAY), endless = M.mockRoster('endless', M.WEEK);
+  // Node and Chrome are both V8 but may differ in the last bit of Math.pow: compare the board values (whole ms / points)
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x.name === b[i].name && x.arrive === b[i].arrive && x.grow === b[i].grow && Math.round(x.final) === Math.round(b[i].final));
+  assert(same(daily, inGame.daily) && same(endless, inGame.endless) && Math.abs(M.cleanRunTime(M.TODAY) - inGame.clean) < 1e-9, 'Node and game disagree about the mock riders');
+  // the board at the end of the day: every mock is there (late ones may still be a little off their final time)
+  const final = M.mockRows('daily', M.TODAY, 1);
+  assert(final.length === 60 && final.every((r, i) => r.value >= Math.round(daily.find(x => x.name === r.name).final) && (!i || r.value >= final[i - 1].value)), 'end-of-day board incomplete or unsorted');
+  return `same 60 daily / 50 endless riders in Node, final best ${(final[0].value / 1000).toFixed(2)} s`;
+});
+
+await test('a finished run is submitted with its trace (REST backend)', async () => {
+  // this page again, with a fake backend (a second page would render next to this one and slow both down a lot)
+  let body = null;
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const fake = route => {
+    const u = new URL(route.request().url()), m = route.request().method(), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players' && m === 'POST') return json({ token: 'tok', playerId: 'pid' });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/runs/start') return json({ runId: '00000000-0000-0000-0000-000000000001' });
+    if (u.pathname === '/api/runs/daily') { body = JSON.parse(route.request().postData()); return json({ bestValue: body.value, rank: 1, total: 1, coins: 0 }); }
+    if (u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && document.getElementById('backendNote').textContent === 'Leaderboard live');
+    await ev(() => __dd.start('daily'));
+    await page.waitForFunction(() => __dd.phase === 'play');
+    await ev(() => { const D = __dd, s = D.st; D.god(); for (let k = 0; k < 60 * 240 && !s.finished; k++) { if (k % 30 === 0) D.ensure(); s.aD = Math.min(s.aD, s.d - 40); D.step(1); } });
+    for (let k = 0; k < 100 && !body; k++) await page.waitForTimeout(100);
+    assert(body && typeof body.trace === 'string', `no trace in the submitted result ${JSON.stringify(body && { ...body, trace: typeof body.trace })}`);
+    const tr = await ev(b64 => __dd.decodeTrace(b64).then(t => ({ n: t.n, hz: t.hz, seed: t.seed })), body.trace);
+    assert(Math.abs(tr.n / tr.hz - body.value / 1000) < 0.1, `submitted trace does not match the time ${JSON.stringify(tr)} ${body.value}`);
+    return `POST /api/runs/daily with ${(body.trace.length / 1024).toFixed(1)} KB trace (${tr.n} samples, map ${tr.seed})`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await page.reload(); await page.waitForFunction(() => window.__dd); // offline again for the tests below
+  }
+});
+
+await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {
+  const r = await ev(FIN => {
+    const D = __dd, ro = D.roster('daily').slice().sort((a, b) => a.final - b.final), map = D.dailySeed;
+    const out = [];
+    for (const x of [ro[0], ro[30], ro[59]]) {
+      const t = D.simulateRider({ seed: 'test:' + x.name, mapSeed: map, mode: 'daily', target: x.final / 1000 });
+      out.push({ name: x.name, target: x.final / 1000, n: t.n, hz: t.hz, lastD: t.s[1][t.n - 1], bad: t.ev.filter(e => e[1] === 'crash' || (e[1] === 'end' && e[2] !== 'finish')).length,
+        end: t.ev[t.ev.length - 1], tricks: t.info.tricks.filter(k => /flip|°/.test(k)).length, speed: t.info.speed, rides: t.info.rides, ms: t.info.ms, simS: t.info.simS });
+    }
+    const a = D.simulateRider({ seed: 'test:' + ro[0].name, mapSeed: map, mode: 'daily', target: ro[0].final / 1000 });
+    const b = D.simulateRider({ seed: 'test:' + ro[0].name, mapSeed: map, mode: 'daily', target: ro[0].final / 1000 });
+    const same = JSON.stringify([a.s, a.ev]) === JSON.stringify([b.s, b.ev]);
+    const e = D.simulateRider({ seed: 'test:endless', mapSeed: D.botEndlessSeed('Testbot', '2026-W49'), mode: 'endless', target: 4000 });
+    return { out, same, endless: { score: e.score, seed: e.seed, bad: e.ev.filter(q => q[1] === 'crash' || (q[1] === 'end' && q[2] !== 'lawine')).length, end: e.ev[e.ev.length - 1] }, phase: D.phase };
+  }, FIN);
+  assert(r.same, 'the same bot seed rode differently');
+  for (const o of r.out) {
+    assert(o.hz === 20 && Math.abs(o.n / 20 - o.target) < 0.06 && o.lastD > FIN - 3, `bot not on time or not at the finish ${JSON.stringify(o)}`);
+    assert(o.bad === 0 && o.end[1] === 'end' && o.end[2] === 'finish', `bot crashed ${JSON.stringify(o)}`);
+    assert(Math.abs(o.simS - o.target) < 1.6 && o.speed > 0.75 && o.speed < 1.35, `speed factor did not converge ${JSON.stringify(o)}`);
+  }
+  assert(r.endless.score >= 4000 && r.endless.bad === 0 && r.endless.end[2] === 'lawine' && /^endless-\d+$/.test(r.endless.seed), `endless bot ${JSON.stringify(r.endless)}`);
+  assert(r.phase === 'menu', `the game is not back in the menu after simulating (${r.phase})`);
+  return r.out.map(o => `${o.name} ${o.target.toFixed(2)} s (x${o.speed}, ${o.rides} rides, ${o.tricks} tricks, ${o.ms} ms)`).join('; ') + `; endless ${r.endless.score} pts`;
 });
 
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
@@ -744,6 +850,50 @@ await test('about, imprint and privacy links: start screen, settings and shop; h
   await page.waitForFunction(() => window.__dd);
   const shown = await ev(() => [...document.querySelectorAll('.legal')].some(el => getComputedStyle(el).display !== 'none'));
   assert(!shown, 'legal links visible in the replay view');
+});
+
+// ---------- replay / render mode for the videos (?replay=1): the last tests, they reload the page in that mode ----------
+await test('replay mode: no game loop, plans all three videos, renders the same frames on every page load', async () => {
+  const replayUrl = url.replace('/#debug', '/?replay=1#debug');
+  // one video per page load (the chunk instance pools live on between inits): a fresh page, 6 bots, a 2 s excerpt
+  let loads = 0;
+  const excerpt = async () => {
+    await page.goto(replayUrl.replace('#', `&load=${++loads}#`)); // a new URL: the same one with a hash would not reload
+    await page.waitForFunction(() => window.__outskiRender && window.__dd);
+    return ev(async () => {
+      const R = __outskiRender, D = __dd, map = D.dailySeed;
+      const ro = D.roster('daily').slice().sort((a, b) => a.final - b.final).slice(0, 6);
+      window.riders = ro.map((x, i) => ({ rank: i + 1, name: x.name, value: Math.round(x.final), trace: R.simulateRider({ seed: 't:' + x.name, mapSeed: map, mode: 'daily', target: Math.round(x.final) / 1000 }) }));
+      const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
+      const info = await R.init({ video: 'daily-result', seed: 'test', mapSeed: map, dayNum: 3, riders });
+      const out = [];
+      while (R.getFrame().t < info.shots[2].start - 0.3) R.step(250); // fast forward (still a frame per step)
+      for (let f = 0; f < 60; f++) { R.step(); if (f % 15 === 0) out.push(hash(D.renderer.domElement.toDataURL('image/png'))); }
+      return { info, out, menuHidden: document.getElementById('menu').hidden, phase: D.phase };
+    });
+  };
+  const a = await excerpt(), b = await excerpt();
+  assert(a.menuHidden && a.phase === 'replay', `replay mode shows the menu or runs the game (${a.phase})`);
+  assert(a.out.length === 4 && a.out.join() === b.out.join(), `frames differ between two page loads: ${a.out.join()} vs ${b.out.join()}`);
+  // the same page goes on: the rest of the daily-result, then the teaser and the endless week
+  const r = await ev(async () => {
+    const R = __outskiRender, D = __dd, info = R.getFrame();
+    while (!R.getFrame().done) R.step(250);
+    const podium = document.getElementById('rv').textContent, names = window.riders.slice(0, 3).map(x => x.name);
+    const teaser = await R.init({ video: 'daily-teaser', seed: 'test', mapSeed: D.dailySeed, dayNum: 4, best: { name: names[0], value: window.riders[0].value } });
+    const ero = D.roster('endless').slice(0, 3);
+    const eriders = ero.map((x, i) => ({ rank: i + 1, name: x.name, value: 3000 + 500 * (3 - i), trace: R.simulateRider({ seed: 'te:' + x.name, mapSeed: R.botEndlessSeed(x.name, '2026-W49'), mode: 'endless', target: 3000 + 500 * (3 - i) }) }));
+    const endless = await R.init({ video: 'endless-week', seed: 'test', week: '2026-W49', riders: eriders });
+    for (let f = 0; f < 30; f++) R.step();
+    return { podium, names, teaser, endless, endlessCard: document.getElementById('rv').textContent };
+  });
+  const types = a.info.shots.map(s => s.type);
+  assert(a.info.duration >= 14 && a.info.duration <= 18 && types[0] === 'start' && types.includes('finish'), `daily-result plan ${JSON.stringify(a.info.shots)}`);
+  assert(r.names.every(n => r.podium.toUpperCase().includes(n.toUpperCase())) && /outski\.ch/.test(r.podium), `podium card ${r.podium}`);
+  assert(a.info.facts.winner === r.names[0] && a.info.facts.podium.length === 3, `facts ${JSON.stringify(a.info.facts)}`);
+  assert(r.teaser.duration === 12 && r.teaser.shots.every(s => s.type === 'drone'), `teaser plan ${JSON.stringify(r.teaser)}`);
+  assert(r.endless.duration === 18 && r.endless.shots.length === 3 && /#3/.test(r.endlessCard), `endless plan ${JSON.stringify(r.endless.shots)} ${r.endlessCard}`);
+  return `daily ${a.info.duration} s (${types.join(' ')}), highlights: ${a.info.facts.highlights.join(', ') || '–'}; same frames on two page loads (${a.out.join(' ')})`;
 });
 
 await test('no JavaScript errors', async () => { assert(pageErrors.length === 0, pageErrors.join('\n')); });

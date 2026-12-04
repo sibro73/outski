@@ -4,6 +4,7 @@ import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.player.Player;
 import ch.silvanbrors.dailydescent.player.PlayerRepository;
 import ch.silvanbrors.dailydescent.player.PlayerService;
+import ch.silvanbrors.dailydescent.trace.TraceService;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -38,9 +39,11 @@ public class RunService {
     private final RunSessionRepository sessions;
     private final GameClock clock;
     private final AntiCheatProperties limits;
+    private final TraceService traces;
 
     public RunService(PlayerService playerService, PlayerRepository players, DailyBestRepository daily,
-                      EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock, AntiCheatProperties limits) {
+                      EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock, AntiCheatProperties limits,
+                      TraceService traces) {
         this.playerService = playerService;
         this.players = players;
         this.daily = daily;
@@ -48,6 +51,7 @@ public class RunService {
         this.sessions = sessions;
         this.clock = clock;
         this.limits = limits;
+        this.traces = traces;
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
@@ -98,9 +102,10 @@ public class RunService {
         long time = run.value();
         LocalDate day = LocalDate.parse(c.session.getKey());
         DailyBest best = daily.findByPlayerAndDay(player, day).orElseGet(() -> new DailyBest(player, day, time));
-        best.record(time, c.session.getStartedAt(), c.now, run.durationMs());
+        boolean improved = best.record(time, c.session.getStartedAt(), c.now, run.durationMs());
         daily.save(best);
         long rank = daily.countByDayAndPlayerBannedFalseAndBestTimeMsLessThan(day, best.getBestTimeMs()) + 1;
+        traces.onResult(player, c.session, run, improved, rank);
         return new RunResult(best.getBestTimeMs(), rank, daily.countByDayAndPlayerBannedFalse(day), player.getCoins());
     }
 
@@ -120,9 +125,10 @@ public class RunService {
         }
         String week = c.session.getKey();
         EndlessBest best = endless.findByPlayerAndWeek(player, week).orElseGet(() -> new EndlessBest(player, week));
-        best.record(run.value(), run.distance(), c.session.getStartedAt(), c.now, run.durationMs());
+        boolean improved = best.record(run.value(), run.distance(), c.session.getStartedAt(), c.now, run.durationMs());
         endless.save(best);
         long rank = endless.countByWeekAndPlayerBannedFalseAndBestScoreGreaterThan(week, best.getBestScore()) + 1;
+        traces.onResult(player, c.session, run, improved, rank);
         return new RunResult(best.getBestScore(), rank, endless.countByWeekAndPlayerBannedFalse(week), player.getCoins());
     }
 

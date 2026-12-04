@@ -32,8 +32,33 @@ jobs:
       - run: npm test
         working-directory: game
 
+  video-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            game/package-lock.json
+            video-pipeline/package-lock.json
+      - run: npm ci --omit=dev
+        working-directory: game
+      - run: npm ci
+        working-directory: video-pipeline
+      - run: npm run typecheck && npm test
+        working-directory: video-pipeline
+
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t daily-descent .
+      # start game + backend against a real Postgres (tests use H2): Flyway migrations and Hibernate's schema check must pass
+      - run: docker compose up -d --build
+      - run: |
+          for i in $(seq 1 60); do curl -fs localhost:8080/actuator/health && exit 0; sleep 3; done
+          docker compose logs app; exit 1
+      - run: docker compose down -v
+        if: always()
