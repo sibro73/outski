@@ -16,7 +16,7 @@ Du brauchst einmalig etwa 15 Minuten für die Einrichtung.
 1. [aistudio.google.com](https://aistudio.google.com) → mit Google-Konto anmelden → **Get API key** → **Create API key**.
 2. Den Key kopieren. Das ist `GEMINI_API_KEY`.
    Ohne Key (oder wenn die API streikt) nimmt die Pipeline die festen Vorlagen. Die Videos entstehen trotzdem.
-   Modell: `gemini-2.5-flash`. Mit der Variable `GEMINI_MODEL` lässt sich ein anderes wählen.
+   Modell: `gemini-3.5-flash-lite` (mit Ausweichmodellen). Mit der Variable `GEMINI_MODEL` lässt sich ein anderes wählen.
 
 ## 3. Video-Token
 
