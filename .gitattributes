@@ -1,3 +1,5 @@
 # Shell scripts must keep Unix line endings, also on Windows checkouts (Docker builds run them on Linux)
 mvnw text eol=lf
 *.sh text eol=lf
+# ads.txt is read by ad crawlers byte for byte: always LF
+backend/src/main/resources/static/ads.txt text eol=lf

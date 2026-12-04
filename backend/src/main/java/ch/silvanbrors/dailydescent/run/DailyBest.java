@@ -39,6 +39,16 @@ public class DailyBest {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** The best run: when it was started and submitted (server time) and its reported duration. */
+    @Column(name = "best_started_at")
+    private Instant bestStartedAt;
+
+    @Column(name = "best_finished_at")
+    private Instant bestFinishedAt;
+
+    @Column(name = "best_duration_ms")
+    private Long bestDurationMs;
+
     protected DailyBest() {
     }
 
@@ -51,11 +61,14 @@ public class DailyBest {
     }
 
     /** Records an attempt; returns true when it is a new personal best. */
-    public boolean record(long timeMs) {
+    public boolean record(long timeMs, Instant startedAt, Instant finishedAt, long durationMs) {
         attempts++;
-        updatedAt = Instant.now();
+        updatedAt = finishedAt;
         if (attempts == 1 || timeMs < bestTimeMs) {
             bestTimeMs = timeMs;
+            bestStartedAt = startedAt;
+            bestFinishedAt = finishedAt;
+            bestDurationMs = durationMs;
             return true;
         }
         return false;
@@ -65,4 +78,9 @@ public class DailyBest {
     public LocalDate getDay() { return day; }
     public long getBestTimeMs() { return bestTimeMs; }
     public int getAttempts() { return attempts; }
+    public Long getId() { return id; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getBestStartedAt() { return bestStartedAt; }
+    public Instant getBestFinishedAt() { return bestFinishedAt; }
+    public Long getBestDurationMs() { return bestDurationMs; }
 }
