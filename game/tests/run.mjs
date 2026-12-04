@@ -702,15 +702,17 @@ await test('mock leaderboard: new seeded riders, good but beatable, real results
     const run = s.finishMs;
     // a real result just ahead of a mock (from the 4th on, where it is clearly faster than the mock above): the top
     // mocks can be packed within milliseconds at this time of day
-    let k = 3; while (k < m1.length - 2 && m1[k].value - m1[k - 1].value < 3) k++;
-    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m1[k].value - 1, me: false }]);
+    // (mocks taken right before merging: just after midnight UTC they arrive and improve within seconds)
+    const m3 = __dd.mocks('daily');
+    let k = 3; while (k < m3.length - 2 && m3[k].value - m3[k - 1].value < 3) k++;
+    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m3[k].value - 1, me: false }]);
     return { n: m1.length, all: roster.length, early: roster.filter(x => x.arrive < 0.05).length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(roster.map(x => x.name)).size, best: m1[0].value, finalBest: Math.round(finalBest), worst: m1[m1.length - 1].value, run,
-      k, real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[k].name), kept: merged.some(x => x.name === m1[k + 1].name), total: merged.length, eBest: e[0] && e[0].value };
+      k, real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m3[k].name), kept: merged.some(x => x.name === m3[k + 1].name), total: merged.length, n3: m3.length, eBest: e[0] && e[0].value };
   });
   assert(r.same && r.all === 60 && r.names === 60 && r.early >= 3 && r.n >= 5 && r.n <= 60, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
   assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.2, `by the evening the best mock should be clearly faster than a clean run without boosts, but in reach ${JSON.stringify(r)}`);
   assert(r.worst > r.best * 1.05, `mocks should spread out ${JSON.stringify(r)}`);
-  assert(r.real === r.k && r.gone && r.kept && r.total === r.n, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
+  assert(r.real === r.k && r.gone && r.kept && r.total === r.n3, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
   return `${r.n} of 60 mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
 });
 

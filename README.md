@@ -2,7 +2,8 @@
 
 - `game/`      – the game (Three.js), bundled into a single `dist/index.html`
 - `backend/`   – Spring Boot API for players, coins and leaderboards; also serves the game (see backend/README.md)
-- `rules.json` – game constants shared by game and server (version, course length, top speed)
+- `rules.json` – game constants shared by game and server (version, course length, top speed, daily map seed)
+- `video-pipeline/` – daily short videos for TikTok / Instagram, rendered by GitHub Actions and sent via Telegram (setup: `docs/video-pipeline/SETUP.md`)
 
 ## Run everything (like production)
 

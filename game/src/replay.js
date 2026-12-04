@@ -3,6 +3,7 @@
 // the page frame by frame through window.__outskiRender:
 //   simulateRider(o), botEndlessSeed(name, week), dailySeed(date)  – bot rides for the mock riders (bot.js)
 //   init(config) -> {duration, fps, shots, highlights, facts}       – load map(s) and riders, plan the camera
+//   overlay({hook, captions})                                         – set the voice-over texts after init
 //   step(dtMs) -> frame info                                         – advance the video clock, update, render
 //   getFrame() -> {t, rt, shot, done}
 // The frames themselves are grabbed by the pipeline (screenshot of the page: canvas plus the HTML overlays).
@@ -13,7 +14,9 @@
 //   daily-result: mapSeed, dayNum, riders: [{rank, name, value (ms), trace}]  (trace: trace.js unpacked, metres)
 //   daily-teaser: mapSeed, dayNum, best: {name, value}  (yesterday's winner)
 //   endless-week: week, riders: [{rank, name, value (points), trace}]  (the top 3; each trace has its own map seed)
-//   cta: 'outski.ch' }
+//   cta: 'outski.ch',
+//   hook: {text, end}            – big text at the top for the first seconds (the hook of the voice-over)
+//   captions: [{text, start, end}] – subtitles, video seconds (the voice-over, sentence by sentence) }
 import * as THREE from 'three';
 import { clamp, ease, fmt, fmtTime, lerp, mulberry32, xmur3 } from './util.js';
 import { FIN, height, laneHalf, laneX, makeWorld, piecesIn, setWorld, slopeAt, world } from './world.js';
@@ -98,7 +101,11 @@ function mergeAll(geos) { // non-indexed geometries with position + normal
 // Safe zones of the apps (at 1080x1920): top 220 px, bottom 420 px, right 140 px stay free of text.
 const CSS = `
 #rv{position:fixed;inset:0;pointer-events:none;font-family:Barlow,system-ui,sans-serif;color:#fff;--u:calc(100vh/1920)}
-#rv .safe{position:absolute;left:calc(60*var(--u));right:calc(140*var(--u));top:calc(220*var(--u));bottom:calc(420*var(--u));display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+#rv .safe{position:absolute;left:calc(60*var(--u));right:calc(140*var(--u));top:calc(220*var(--u));bottom:calc(420*var(--u));display:flex;flex-direction:column;justify-content:space-between;align-items:stretch}
+#rv .box{display:flex;flex-direction:column;align-items:center}
+#rv .hook{font:italic 800 calc(96*var(--u))/1 'Barlow Condensed',sans-serif;text-align:center;text-transform:uppercase;letter-spacing:-.01em;text-shadow:0 calc(4*var(--u)) calc(26*var(--u)) rgba(5,12,24,.7),0 0 calc(4*var(--u)) rgba(5,12,24,.8);margin-bottom:calc(30*var(--u))}
+#rv .cap{margin-top:calc(30*var(--u));font:800 calc(62*var(--u))/1.15 Barlow,sans-serif;text-align:center;--o:calc(4*var(--u));--c:rgba(10,18,30,.95);
+  text-shadow:var(--o) 0 0 var(--c),calc(-1*var(--o)) 0 0 var(--c),0 var(--o) 0 var(--c),0 calc(-1*var(--o)) 0 var(--c),var(--o) var(--o) 0 var(--c),calc(-1*var(--o)) var(--o) 0 var(--c),var(--o) calc(-1*var(--o)) 0 var(--c),calc(-1*var(--o)) calc(-1*var(--o)) 0 var(--c),0 calc(6*var(--u)) calc(18*var(--u)) rgba(5,12,24,.6)}
 #rv .time{font:italic 800 calc(190*var(--u))/0.9 'Barlow Condensed',sans-serif;letter-spacing:-.02em;text-shadow:0 calc(6*var(--u)) calc(30*var(--u)) rgba(5,12,24,.55);margin-bottom:calc(40*var(--u))}
 #rv .who{font:800 calc(64*var(--u))/1 'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 2px 14px rgba(5,12,24,.6)}
 #rv .card{width:100%;background:rgba(16,32,47,.84);border-radius:calc(28*var(--u));padding:calc(46*var(--u)) calc(50*var(--u));box-shadow:0 calc(18*var(--u)) calc(60*var(--u)) rgba(5,12,24,.4)}
@@ -112,7 +119,6 @@ const CSS = `
 #rv .sub{font:600 calc(40*var(--u))/1.25 Barlow,sans-serif;opacity:.92;text-align:center}
 #rv .big{font:italic 800 calc(120*var(--u))/0.95 'Barlow Condensed',sans-serif;text-align:center;text-shadow:0 4px 24px rgba(5,12,24,.55)}
 #rv .trick{font:italic 800 calc(78*var(--u))/1 'Barlow Condensed',sans-serif;color:#ffd24a;text-shadow:0 4px 20px rgba(5,12,24,.6);margin-bottom:calc(30*var(--u));text-align:center}
-#rv .safe.top{justify-content:flex-start}
 #rv .fade{animation:rvIn .35s ease-out both}
 @keyframes rvIn{from{opacity:0;transform:translateY(calc(30*var(--u)))}}
 `;
@@ -120,7 +126,9 @@ function overlayRoot() {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const root = document.createElement('div'); root.id = 'rv'; document.body.appendChild(root);
   const safe = document.createElement('div'); safe.className = 'safe'; root.appendChild(safe);
-  return safe;
+  const el = (parent, cls) => { const e = document.createElement('div'); e.className = cls; parent.appendChild(e); return e; };
+  const top = el(safe, 'box'), bottom = el(safe, 'box');
+  return { hook: el(top, 'hookBox'), top: el(top, 'mainTop'), main: el(bottom, 'mainBottom'), cap: el(bottom, 'capBox') };
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -261,7 +269,8 @@ function initReplay(env) {
       Math.random = mulberry32(xmur3('replay:' + (config.seed || config.mapSeed || config.week || ''))()); // same frames every time
       for (const id of ['menu', 'hud', 'speedlines', 'dust', 'flash', 'banner', 'pops', 'tut', 'skipHint', 'over', 'namePanel']) { const el = document.getElementById(id); if (el) el.hidden = true; }
       if (!safe) safe = overlayRoot();
-      R = { env, config, video: config.video, riders: (config.riders || []).slice().sort((a, b) => a.rank - b.rank), tv: 0, shot: -1, models: [], ghosts: null, worldKey: null, overlayKey: '' };
+      if (safe) for (const k of ['hook', 'top', 'main', 'cap']) safe[k].innerHTML = '';
+      R = { env, config, video: config.video, hookText: '', capText: '', riders: (config.riders || []).slice().sort((a, b) => a.rank - b.rank), tv: 0, shot: -1, models: [], ghosts: null, worldKey: null, overlayKey: '' };
       R.mapSeed = config.mapSeed;
       if (R.video !== 'endless-week') loadWorld(R.mapSeed, true);
       const plan = R.video === 'daily-result' ? planDailyResult(R) : R.video === 'daily-teaser' ? planDailyTeaser(R) : planEndless(R);
@@ -289,10 +298,11 @@ function initReplay(env) {
       avalanche(rt);
       overlays(sh, rt, u);
       const focus = focusOf(sh, rt);
-      env.frame(dt * (sh.rate || 1), focus.x, focus.d, rt);
+      env.frame(dt * (sh.rate || 1), focus.x, focus.d, rt, !!focus.rider);
       R.tv += dt;
       return api.getFrame();
     },
+    overlay({ hook, captions } = {}) { if (!R) throw new Error('call init first'); R.config = { ...R.config, hook, captions }; },
     getFrame() { if (!R) return null; const sh = R.shots[Math.max(0, R.shot)]; return { t: +R.tv.toFixed(4), shot: R.shot, type: sh && sh.type, done: R.tv >= R.duration - 1e-6 }; },
   };
 
@@ -344,7 +354,7 @@ function initReplay(env) {
     st.aV = 14;
   }
   function focusOf(sh, rt) {
-    if (sh.target != null && R.view) { const v = R.view.find(q => q.idx === sh.target) || R.view[0]; const P = poseAt(v.rd.trace, rt); return { x: P.x, d: P.d }; }
+    if (sh.target != null && R.view) { const v = R.view.find(q => q.idx === sh.target) || R.view[0]; const P = poseAt(v.rd.trace, rt); return { x: P.x, d: P.d, rider: true }; }
     if (sh.type === 'drone') { const d = lerp(sh.d0, sh.d1, clamp((R.tv - sh.start) / sh.dur, 0, 1)); return { x: laneX(sh.lane || 0, d), d }; }
     if (sh.type === 'front') return { x: laneX(sh.lane, sh.camD), d: sh.camD - 20 };
     return { x: 0, d: 10 };
@@ -389,7 +399,16 @@ function initReplay(env) {
         html = `<div class="card fade"><h2>Week ${esc(String(cfg.week || '').split('-W')[1] || '')} · #${rd.rank}</h2><div class="row r${rd.rank}"><span class="rk">${rd.rank}</span><span class="nm">${esc(rd.name)}</span><span class="vl">${fmt(rd.value)}</span></div><div class="sub">${fmt(dist)} m${rd.rank === 1 ? ` · Beat it → <b>${cta}</b>` : ''}</div></div>${sh.trick && rt >= sh.trickAt ? `<div class="trick fade" style="margin-top:calc(40*var(--u))">${esc(sh.trick)}</div>` : ''}`;
       }
     }
-    if (key !== R.overlayKey) { R.overlayKey = key; safe.innerHTML = html; safe.classList.toggle('top', R.video === 'endless-week'); }
+    if (key !== R.overlayKey) { // cards: at the top in the endless video (the rider is in the middle), else at the bottom
+      R.overlayKey = key;
+      const into = R.video === 'endless-week' ? safe.top : safe.main;
+      safe.top.innerHTML = safe.main.innerHTML = ''; into.innerHTML = html;
+    }
+    // the hook at the start and the subtitles of the voice-over
+    const hk = cfg.hook && R.tv < cfg.hook.end ? cfg.hook.text : '';
+    if (hk !== R.hookText) { R.hookText = hk; safe.hook.innerHTML = hk ? `<div class="hook fade">${esc(hk)}</div>` : ''; }
+    const c = (cfg.captions || []).find(q => R.tv >= q.start && R.tv < q.end), ct = c ? c.text : '';
+    if (ct !== R.capText) { R.capText = ct; safe.cap.innerHTML = ct ? `<div class="cap">${esc(ct)}</div>` : ''; }
   }
   window.__outskiRender = api;
   return api;

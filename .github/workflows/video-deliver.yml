@@ -1,0 +1,58 @@
+# Sends the videos of the last render run (video-render.yml) to Telegram in the morning.
+# Cron 06:00 UTC = 07:00 Zurich in winter (08:00 in summer).
+name: Video deliver
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Render run to send (empty = the newest one of the last 20 hours)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: video-pipeline/package-lock.json
+      - run: npm ci --omit=dev
+        working-directory: video-pipeline
+      - name: Download the videos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          if [ -z "$RUN_ID" ]; then
+            # the newest finished render run; also a partly failed one (the videos that worked are sent, failures were reported)
+            since=$(date -u -d '20 hours ago' +%FT%TZ)
+            RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow video-render.yml --status completed --limit 10 --json databaseId,createdAt \
+              -q "[.[] | select(.createdAt > \"$since\")][0].databaseId")
+          fi
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then echo "no render run in the last 20 hours" >&2; exit 1; fi
+          echo "render run $RUN_ID"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir videos --pattern 'video-*'
+          find videos -type f
+      - name: Send
+        working-directory: video-pipeline
+        run: npm run deliver -- ../videos
+      - name: Report the failure
+        if: failure() && env.TELEGRAM_BOT_TOKEN != ''
+        working-directory: video-pipeline
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: npm run deliver -- --fail "delivery – $URL"

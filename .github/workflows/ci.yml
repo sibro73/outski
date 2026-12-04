@@ -32,6 +32,24 @@ jobs:
       - run: npm test
         working-directory: game
 
+  video-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            game/package-lock.json
+            video-pipeline/package-lock.json
+      - run: npm ci --omit=dev
+        working-directory: game
+      - run: npm ci
+        working-directory: video-pipeline
+      - run: npm run typecheck && npm test
+        working-directory: video-pipeline
+
   docker:
     runs-on: ubuntu-latest
     steps:
