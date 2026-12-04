@@ -1,6 +1,7 @@
 package ch.silvanbrors.dailydescent.run;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -9,12 +10,20 @@ import org.springframework.data.repository.query.Param;
 
 public interface RunSessionRepository extends JpaRepository<RunSession, UUID> {
 
-    /** Deletes the session; returns 0 when it was already used (or never existed). */
+    /** Marks an open session as finished; returns 0 when it was already used (or never existed). Atomic, so two parallel submits cannot both pass. */
     @Modifying
-    @Query("delete from RunSession s where s.id = :id")
-    int consume(@Param("id") UUID id);
+    @Query("update RunSession s set s.status = 'FINISHED', s.finishedAt = :now where s.id = :id and s.status = 'OPEN'")
+    int finish(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** Open runs of a player, oldest first. */
+    @Query("select s from RunSession s where s.player.id = :playerId and s.status = 'OPEN' order by s.startedAt")
+    List<RunSession> findOpen(@Param("playerId") UUID playerId);
 
     @Modifying
     @Query("delete from RunSession s where s.startedAt < :cutoff")
     int deleteStartedBefore(@Param("cutoff") Instant cutoff);
+
+    @Modifying
+    @Query("delete from RunSession s where s.player.id = :playerId")
+    int deleteByPlayer(@Param("playerId") UUID playerId);
 }

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy policy – Outski</title>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/legal.css">
+<link rel="alternate" hreflang="de" href="/de/datenschutz">
+</head>
+<body>
+<header class="top"><div class="in">
+  <div class="bar"><a class="brand" href="/">Outski</a><nav class="lang" aria-label="Language"><a href="/datenschutz" aria-current="page">EN</a><a href="/de/datenschutz" lang="de">DE</a></nav></div>
+  <h1>Privacy policy</h1>
+  <p>Last updated: 3 December 2026 · Applies to outski.ch · Swiss Federal Act on Data Protection (FADP) and EU General Data Protection Regulation (GDPR)</p>
+</div></header>
+<main>
+  <div class="box">In short: you play with a nickname, no e-mail and no password. We store your nickname, your coins and shop items and your best results. Nicknames and results are public on the leaderboard and can appear in our videos on TikTok and Instagram, so <strong>don't use your real name as your nickname</strong>. Ad cookies are only used with your consent. Write to us and we'll show you or delete your data.</div>
+
+  <h2>1. Who is responsible</h2>
+  <p>Silvan Brors, Im Hegi 11, 8045 Zürich, Switzerland<br>
+  E-mail: <a href="mailto:silvan.brors@icloud.com">silvan.brors@icloud.com</a></p>
+  <p>Questions about privacy and requests about your data: please use this e-mail address.</p>
+
+  <h2>2. What data we process</h2>
+  <h3>Your player profile (on our server)</h3>
+  <ul>
+    <li><strong>Nickname</strong> (2–16 characters), which you choose before your first run.</li>
+    <li>A random <strong>player ID</strong> and a secret <strong>player token</strong>. The token stays in your browser and works like a password for your profile; our server only stores a fingerprint of it (SHA-256 hash), never the token itself.</li>
+    <li><strong>Coins</strong>, the <strong>shop items</strong> you bought and the items you wear. Items are paid with coins from the game only; there are no real-money purchases and no payment data.</li>
+    <li>When the profile was created.</li>
+  </ul>
+  <p>We don't ask for your real name, e-mail address, age or location.</p>
+
+  <h3>Your results (on our server)</h3>
+  <ul>
+    <li><strong>Daily:</strong> your best time per day, the number of attempts, when you last played and, for your best run, when it was started and submitted and how long it took.</li>
+    <li><strong>Endless:</strong> your best score and distance per week, the number of attempts, when you last played and, for your best run, when it was started and submitted and how long it took.</li>
+    <li><strong>Run sessions:</strong> when a run starts, the server notes the start time, the mode and the day or week, so it can check the result you send at the end (protection against cheating). If a result is rejected, the reason is written to the server log together with your player ID and nickname.</li>
+  </ul>
+
+  <h3>Run traces (on our server)</h3>
+  <p>During a run the game records where your skier goes: 20 times per second the position on the slope, the height above the snow and the skier's direction and flip and roll angles, plus events such as jumps, tricks, crashes and the finish. The trace is sent together with your result. The server keeps traces only for runs in the top 100 of a day or week. We use them to check results for plausibility and to replay runs in our videos (section 4). A trace contains only movements in the game, nothing about you or your device.</p>
+
+  <h3>Technical data</h3>
+  <ul>
+    <li><strong>IP address:</strong> our game server uses your IP address only in memory to limit the number of requests per address (protection against abuse and spam). It is not written to our database or logs and is forgotten after one hour at the latest; for IPv6 addresses only the first half (the network part) is used.</li>
+    <li><strong>Server logs at our host:</strong> like any web server, the hosting platform Render receives your IP address, the address of the requested page, the time and technical details of your browser (user agent) and may keep them in its logs. We don't analyse these logs for anything other than operation and error finding.</li>
+  </ul>
+
+  <h3>Stored in your browser (localStorage)</h3>
+  <p>The game stores the following on your device. It is needed for the game and is not sent to anyone, except the player token, which goes to our server with each request so it knows your profile.</p>
+  <table>
+    <thead><tr><th>Key</th><th>What for</th></tr></thead>
+    <tbody>
+      <tr><td><code>dd2:token</code>, <code>dd2:pid</code></td><td>Your player token and player ID (sign-in to our server).</td></tr>
+      <tr><td><code>dd2:name</code></td><td>Your nickname.</td></tr>
+      <tr><td><code>dd2:ghost:…</code></td><td>The ghost: your own best run of the day, raced against you on the next try. Stays on your device; older ghosts are removed automatically.</td></tr>
+      <tr><td><code>dd2:quality</code>, <code>dd2:tutorial</code></td><td>Graphics level and whether you have seen the tutorial.</td></tr>
+      <tr><td><code>dd2:coins</code>, <code>dd2:owned</code>, <code>dd2:loadout</code>, <code>dd2:daily:…</code>, <code>dd2:endless:…</code></td><td>Only if our server can't be reached: coins, shop items and best results kept locally instead.</td></tr>
+    </tbody>
+  </table>
+  <p>You can delete this data at any time in your browser settings (site data for outski.ch). Without the token you can no longer use your profile; you start with a new one.</p>
+  <p>The fonts are served from our own server; the game itself doesn't load anything from other services, except the ads described in section 6.</p>
+
+  <h2>3. Why we process data</h2>
+  <ul>
+    <li><strong>Running the game</strong> – your profile, coins, shop items and results (GDPR Art. 6(1)(b): providing the game you use).</li>
+    <li><strong>Leaderboards</strong> – showing nicknames with times and scores (Art. 6(1)(b)).</li>
+    <li><strong>Fair play and security</strong> – run sessions, plausibility checks of results and traces, hiding players who cheat from the leaderboards, request limits per IP address (Art. 6(1)(f): our legitimate interest in fair leaderboards and a working service).</li>
+    <li><strong>Advertising</strong> – ads that pay for the game (Art. 6(1)(a): your consent, see section 6).</li>
+    <li><strong>Promotion</strong> – short videos of the daily and weekly leaderboard on TikTok and Instagram (Art. 6(1)(f): our legitimate interest in making the game known).</li>
+  </ul>
+
+  <h2>4. What is public</h2>
+  <p>Your <strong>nickname</strong>, your <strong>rank</strong> and your <strong>time or score</strong> are shown publicly on the leaderboard (the top 100 of each day and week, also for past days and weeks). Your nickname, rank, result and the <strong>replay of your run</strong> (from the trace) can appear in our videos on <strong>TikTok</strong> and <strong>Instagram</strong>.</p>
+  <p>Please <strong>choose a nickname that is not your real name</strong>. If you want your nickname or results removed, write to us (section 8). We will delete them and take down our own posts that show you; we can't control copies that others have made.</p>
+
+  <h2>5. Who receives data</h2>
+  <ul>
+    <li><strong>Render</strong> (Render Services, Inc., USA) – hosts the game and the game server; servers in Frankfurt, Germany.</li>
+    <li><strong>Neon</strong> – hosts our database; servers in Frankfurt, Germany (AWS eu-central-1).</li>
+    <li><strong>Hostpoint AG</strong> (Switzerland) – domain and DNS for outski.ch. Hostpoint receives no player data.</li>
+    <li><strong>Google</strong> (Google Ireland Ltd., Ireland, and Google LLC, USA) – ads via Google AdSense, see section 6. Google processes data under its own responsibility: <a href="https://policies.google.com/privacy">Google privacy policy</a>, <a href="https://policies.google.com/technologies/partner-sites">how Google uses data from sites that use its services</a>.</li>
+    <li><strong>Telegram</strong> – only internally: the finished videos are sent to the operator via a Telegram bot before they are posted. No other player data goes to Telegram.</li>
+    <li><strong>TikTok and Instagram</strong> – receive the videos we publish (section 4).</li>
+  </ul>
+  <p>Render and Google are US companies, so data may be accessed from the USA. Such transfers are based on the EU–U.S. and Swiss–U.S. Data Privacy Framework where the provider is certified, otherwise on the EU standard contractual clauses. <!-- TODO: check DPF certification of Render and Google; DPA with Render and Neon accepted? --></p>
+  <p>We don't sell your data.</p>
+
+  <h2>6. Cookies, ads and consent</h2>
+  <p>Outski itself sets no cookies. It only uses the browser storage described in section 2, which the game needs to work.</p>
+  <p>Outski can show ads from <strong>Google AdSense</strong>, for example an optional ad you can watch after a crash to keep going. For this the page loads Google's ad script. Google may then use cookies or similar technologies, for example to show ads, limit how often you see them, measure them and, if you agree, personalise them. Google receives your IP address and information about your browser.</p>
+  <p>In the EU/EEA, the UK and Switzerland, ad cookies are only used <strong>after you have agreed</strong> in the consent banner. You can change or withdraw your choice at any time with <strong>“Privacy settings”</strong> at the bottom of the start screen, in the settings menu (gear) or in the shop. You can also manage personalised ads in Google’s <a href="https://myadcenter.google.com/">My Ad Center</a>.</p>
+
+  <h2>7. How long we keep data</h2>
+  <table>
+    <thead><tr><th>Data</th><th>Kept for</th></tr></thead>
+    <tbody>
+      <tr><td>Player profile (nickname, coins, shop items)</td><td>Until you ask us to delete it.</td></tr>
+      <tr><td>Results and leaderboards</td><td>As long as they are shown on the leaderboard; currently unlimited, until you ask us to delete them.</td></tr>
+      <tr><td>Run sessions</td><td>2 hours, then deleted automatically.</td></tr>
+      <tr><td>Run traces</td><td>14 days at most, then deleted automatically.</td></tr>
+      <tr><td>IP address for request limits</td><td>Only in memory, 1 hour at most.</td></tr>
+      <tr><td>Server logs at Render</td><td>According to Render's retention period. <!-- TODO: check log retention in the Render dashboard --></td></tr>
+      <tr><td>Data in your browser</td><td>Until you delete it in your browser.</td></tr>
+      <tr><td>Published videos</td><td>Until we delete the post.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>8. Your rights</h2>
+  <p>You can ask us at any time to:</p>
+  <ul>
+    <li>tell you which data we have about you (access),</li>
+    <li>correct it (rectification) – you can change your nickname yourself in the settings,</li>
+    <li>delete it (erasure),</li>
+    <li>stop using it (objection, e.g. against appearing in videos),</li>
+    <li>give it to you in a common format (data portability),</li>
+    <li>withdraw your consent to ads (“Privacy settings”); this doesn't affect what happened before.</li>
+  </ul>
+  <p>Write to <a href="mailto:silvan.brors@icloud.com">silvan.brors@icloud.com</a>. Please tell us your nickname and, if possible, your <strong>player ID</strong> (shown in the settings menu under the gear), so we can find your profile – several players can have the same nickname. We may ask you to prove that the profile is yours.</p>
+  <p>You can also complain to a supervisory authority: in Switzerland the <a href="https://www.edoeb.admin.ch/">Federal Data Protection and Information Commissioner (FDPIC)</a>, in the EU the data protection authority of your country.</p>
+
+  <h2>9. Children and young people</h2>
+  <p>Outski can be played without giving any personal details. We don't knowingly collect more data from children and young people than the game needs to work. Young players in particular should not use their real name as a nickname.</p>
+
+  <h2>10. Changes</h2>
+  <p>We update this policy when the game or the services we use change. The current version is always on this page; the date at the top shows when it was last changed.</p>
+</main>
+<footer><a href="/">Play Outski</a><a href="/about">About</a><a href="/impressum">Imprint</a><a href="/datenschutz">Privacy policy</a></footer>
+</body>
+</html>

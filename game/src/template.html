@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Outski</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,800;1,800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="/fonts/fonts.css" rel="stylesheet"><!-- self-hosted, no request to Google -->
 <style>
 /* VOICE: alpine race broadcast, crisp and fast
    IDEA: a ski-race timing board laid over a live mountain
@@ -120,6 +118,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
   .shopv{top:auto;height:60vh;width:100vw;padding:46px 18px 14px;background:linear-gradient(0deg,rgba(7,15,30,.85),rgba(7,15,30,.65) 75%,rgba(7,15,30,0))}
   .shopv .back{top:10px;left:18px}.shoph{font-size:44px}
 }
+/* imprint / privacy links: small, but readable on snow and at night */
+.legal{margin:10px 0 0;font:500 12.5px/1.6 Barlow,sans-serif;opacity:.8;text-align:center;pointer-events:auto}
+.legal a,.legal button{color:#fff;text-decoration:underline;text-underline-offset:2px;border:0;background:none;padding:0;cursor:pointer;font:inherit;text-shadow:inherit}
+.legal a:hover,.legal button:hover{color:#ffb9bc}
+#settings .legal{text-align:right;margin-top:auto}
+.shopv .legal{margin:0;text-align:left}
+.nolegal .legal{display:none!important}
 body:not([data-mode]) #mute{display:none} /* start screen: sound is in the settings */
 .err{color:var(--red);font-size:14px;margin:0 0 6px}
 #fakeAd{position:fixed;inset:0;z-index:50;background:#10202f;color:#fff;display:grid;place-content:center;justify-items:center;gap:14px;font:700 22px Barlow,sans-serif}
@@ -252,6 +257,8 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
     <button class="lnk" id="tutReplay">Replay tutorial</button>
     <p class="controls" id="controls">← → steer (direction holds) · Space = hop · Space + ↓ = ride backwards for points (view and steering reversed, Space turns you back) · after a jump or off a hill: ← → spin (180 = land backwards), ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
     <p class="note" id="backendNote"></p>
+    <p class="note" id="playerId" hidden></p>
+    <p class="legal" id="legalSettings"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
   </div>
   <div class="home" id="home">
     <p class="kick" id="dayLabel">Mountain #1</p>
@@ -270,6 +277,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
       <button id="endlessBtn"><b>Endless</b><small id="endlessBest">New map every run</small></button>
       <button id="shopBtn"><b>Shop</b><small><i class="coin"></i><span id="shopCoins">0</span></small></button>
     </nav>
+    <p class="legal" id="legalHome"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
   </div>
   <div class="shopv" id="shopView" hidden>
     <button class="lnk back" id="shopBack">← Back</button>
@@ -277,6 +285,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
     <div class="slots" id="shopSlots" role="group" aria-label="Category"></div>
     <div class="grid" id="shopGrid"></div>
     <div class="shopbar"><div><b id="shopName">Pick an item</b><span id="shopMsg">Tap an item to try it on.</span></div><button class="slant" id="shopAction" disabled>Equip</button></div>
+    <p class="legal" id="legalShop"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
   </div>
 </section>
 
