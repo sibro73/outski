@@ -17,7 +17,7 @@ export interface Facts {
 interface Hook { id: number; text: string; types: VideoType[]; needs: (keyof Facts)[] }
 export const HOOKS: Hook[] = [
   { id: 1, text: '{riderCount} skiers. 1 avalanche. Only one wins.', types: ['daily-result'], needs: ['riderCount', 'winner'] },
-  { id: 2, text: "Yesterday's winner did this mountain in {time}.", types: ['daily-result', 'daily-teaser'], needs: ['winnerTime'] },
+  { id: 2, text: "Yesterday's winner did this mountain in {time}.", types: ['daily-result'], needs: ['winnerTime'] }, // the teaser shows another mountain
   { id: 3, text: '{winner} beat everyone by {gap}. Watch how.', types: ['daily-result', 'endless-week'], needs: ['winner', 'gap'] },
   { id: 4, text: 'Most people crash right here.', types: [], needs: [] }, // needs a cut to the hardest spot: not planned yet
   { id: 5, text: "This is today's mountain. You get one shot.", types: ['daily-teaser'], needs: [] },
@@ -80,13 +80,14 @@ const fmtInt = (n: number) => Math.round(n).toLocaleString('en-US');
 export function templateScript(f: Facts, hook: string): string[] {
   if (f.video === 'daily-result') {
     const p = f.podium || [];
-    return [hook, f.second ? `${f.winner} took Mountain ${f.dayNum} in ${f.winnerTime}, ${f.gap} ahead of ${f.second}.` : `${f.winner} took Mountain ${f.dayNum} in ${f.winnerTime}.`,
+    const t = hook.includes(f.winnerTime || '-') ? '' : ` in ${f.winnerTime}`; // the hook may already say the time
+    return [hook, f.second ? `${f.winner} took Mountain ${f.dayNum}${t}, ${f.gap} ahead of ${f.second}.` : `${f.winner} took Mountain ${f.dayNum}${t}.`,
       p[2] ? `${p[2].name} grabbed third.` : '', 'Your turn on outski.ch.'].filter(Boolean);
   }
   if (f.video === 'daily-teaser') {
     const h = (f.highlights || []).slice(0, 2);
     return [hook, `${f.theme}${h.length ? `, with a ${h.join(' and a ')}` : ''}.`,
-      f.yesterdayBest ? `Yesterday's best was ${f.yesterdayBest.time}. Beat it on outski.ch.` : 'Ride it on outski.ch.'];
+      f.yesterdayBest && !hook.includes(f.yesterdayBest.time) ? `Yesterday's best was ${f.yesterdayBest.time}. Beat it on outski.ch.` : 'Your turn on outski.ch.'];
   }
   const t = f.top3 || [];
   return [hook, ...(t[2] ? [`Third: ${t[2].name}.`] : []), ...(t[1] ? [`Second: ${t[1].name}.`] : []),
@@ -134,7 +135,21 @@ export function checkScript(sentences: string[], f: Facts): string | null {
 }
 
 /** Asks Gemini (free tier). Returns sentences or throws. */
-export async function geminiScript(f: Facts, hook: string, apiKey: string, model = process.env.GEMINI_MODEL || 'gemini-2.5-flash'): Promise<string[]> {
+export const GEMINI_MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(Boolean) as string[])];
+
+/** Tries the models in order: a model that is gone (404) or not allowed for the key (403) moves on to the next. */
+export async function geminiScript(f: Facts, hook: string, apiKey: string): Promise<string[]> {
+  let last: Error = new Error('no Gemini model');
+  for (const model of GEMINI_MODELS) {
+    try { return await geminiScriptWith(model, f, hook, apiKey); } catch (e) {
+      last = e as Error;
+      if (!/Gemini (403|404)/.test(last.message)) throw last;
+    }
+  }
+  throw last;
+}
+
+async function geminiScriptWith(model: string, f: Facts, hook: string, apiKey: string): Promise<string[]> {
   const prompt = `You write the English voice-over for a ${f.video === 'endless-week' ? '18' : f.video === 'daily-teaser' ? '12' : '16'}-second vertical video about Outski, a free browser ski game: one mountain per day, everyone races it, an avalanche chases you.
 Video: ${f.video}. Facts (use ONLY these, never invent numbers, never say how many people play):
 ${JSON.stringify(f)}
