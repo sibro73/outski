@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { $ } from './util.js';
+import { $, mulberry32 } from './util.js';
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -61,7 +61,8 @@ const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
 // a dashed yellow centre line and a bit of snow blown onto the edges
 const roadTex = canvasTex(256, 128, (g, w, h) => {
   g.fillStyle = '#4f545b'; g.fillRect(0, 0, w, h);
-  for (let k = 0; k < 2600; k++) { const c = 60 + Math.random() * 50; g.fillStyle = `rgba(${c},${c + 3},${c + 8},.55)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  const r = mulberry32(5); // seeded: the same grain on every page load (the video frames must not change)
+  for (let k = 0; k < 2600; k++) { const c = 60 + r() * 50; g.fillStyle = `rgba(${c},${c + 3},${c + 8},.55)`; g.fillRect(r() * w, r() * h, 2, 2); }
   g.fillStyle = '#3e4349'; g.fillRect(0, h * 0.30, w, h * 0.06); g.fillRect(0, h * 0.64, w, h * 0.06); // darker tyre tracks
   g.fillStyle = '#eef2f5'; g.fillRect(0, h * 0.08, w, h * 0.035); g.fillRect(0, h * 0.885, w, h * 0.035); // edge lines
   g.fillStyle = '#f2c21b'; g.fillRect(0, h * 0.485, w * 0.4, h * 0.03); // dashed centre line, 3.2 m dash per 8 m
@@ -191,7 +192,7 @@ const PALETTES = [
 
 // snowfall (shown for snowy palettes)
 const SFN = 1400, sfPos = new Float32Array(SFN * 3);
-for (let k = 0; k < SFN * 3; k++) sfPos[k] = (Math.random() - 0.5) * 60;
+{ const r = mulberry32(9); for (let k = 0; k < SFN * 3; k++) sfPos[k] = (r() - 0.5) * 60; } // seeded, like the road grain
 const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THREE.BufferAttribute(sfPos, 3));
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);

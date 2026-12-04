@@ -700,14 +700,19 @@ await test('mock leaderboard: new seeded riders, good but beatable, real results
     for (let n = 0; n < 60 * 120 && !s.finished && __dd.phase === 'play'; n++) { if (n % 30 === 0) __dd.ensure(); s.aD = Math.min(s.aD, s.d - 40); __dd.drive(1, st => ({ steer: Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4)), jump: false, flip: 0 })); }
     __dd.ungod(); __dd.movers(true);
     const run = s.finishMs;
-    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m1[3].value - 10, me: false }]);
+    // a real result just ahead of a mock (from the 4th on, where it is clearly faster than the mock above): the top
+    // mocks can be packed within milliseconds at this time of day
+    // (mocks taken right before merging: just after midnight UTC they arrive and improve within seconds)
+    const m3 = __dd.mocks('daily');
+    let k = 3; while (k < m3.length - 2 && m3[k].value - m3[k - 1].value < 3) k++;
+    const merged = __dd.withMocks('daily', [{ name: 'RealRider', value: m3[k].value - 1, me: false }]);
     return { n: m1.length, all: roster.length, early: roster.filter(x => x.arrive < 0.05).length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(roster.map(x => x.name)).size, best: m1[0].value, finalBest: Math.round(finalBest), worst: m1[m1.length - 1].value, run,
-      real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m1[3].name), kept: merged.some(x => x.name === m1[4].name), total: merged.length, eBest: e[0] && e[0].value };
+      k, real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m3[k].name), kept: merged.some(x => x.name === m3[k + 1].name), total: merged.length, n3: m3.length, eBest: e[0] && e[0].value };
   });
   assert(r.same && r.all === 60 && r.names === 60 && r.early >= 3 && r.n >= 5 && r.n <= 60, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
   assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.2, `by the evening the best mock should be clearly faster than a clean run without boosts, but in reach ${JSON.stringify(r)}`);
   assert(r.worst > r.best * 1.05, `mocks should spread out ${JSON.stringify(r)}`);
-  assert(r.real === 3 && r.gone && r.kept && r.total === r.n, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
+  assert(r.real === r.k && r.gone && r.kept && r.total === r.n3, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
   return `${r.n} of 60 mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
 });
 
@@ -845,6 +850,50 @@ await test('about, imprint and privacy links: start screen, settings and shop; h
   await page.waitForFunction(() => window.__dd);
   const shown = await ev(() => [...document.querySelectorAll('.legal')].some(el => getComputedStyle(el).display !== 'none'));
   assert(!shown, 'legal links visible in the replay view');
+});
+
+// ---------- replay / render mode for the videos (?replay=1): the last tests, they reload the page in that mode ----------
+await test('replay mode: no game loop, plans all three videos, renders the same frames on every page load', async () => {
+  const replayUrl = url.replace('/#debug', '/?replay=1#debug');
+  // one video per page load (the chunk instance pools live on between inits): a fresh page, 6 bots, a 2 s excerpt
+  let loads = 0;
+  const excerpt = async () => {
+    await page.goto(replayUrl.replace('#', `&load=${++loads}#`)); // a new URL: the same one with a hash would not reload
+    await page.waitForFunction(() => window.__outskiRender && window.__dd);
+    return ev(async () => {
+      const R = __outskiRender, D = __dd, map = D.dailySeed;
+      const ro = D.roster('daily').slice().sort((a, b) => a.final - b.final).slice(0, 6);
+      window.riders = ro.map((x, i) => ({ rank: i + 1, name: x.name, value: Math.round(x.final), trace: R.simulateRider({ seed: 't:' + x.name, mapSeed: map, mode: 'daily', target: Math.round(x.final) / 1000 }) }));
+      const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
+      const info = await R.init({ video: 'daily-result', seed: 'test', mapSeed: map, dayNum: 3, riders });
+      const out = [];
+      while (R.getFrame().t < info.shots[2].start - 0.3) R.step(250); // fast forward (still a frame per step)
+      for (let f = 0; f < 60; f++) { R.step(); if (f % 15 === 0) out.push(hash(D.renderer.domElement.toDataURL('image/png'))); }
+      return { info, out, menuHidden: document.getElementById('menu').hidden, phase: D.phase };
+    });
+  };
+  const a = await excerpt(), b = await excerpt();
+  assert(a.menuHidden && a.phase === 'replay', `replay mode shows the menu or runs the game (${a.phase})`);
+  assert(a.out.length === 4 && a.out.join() === b.out.join(), `frames differ between two page loads: ${a.out.join()} vs ${b.out.join()}`);
+  // the same page goes on: the rest of the daily-result, then the teaser and the endless week
+  const r = await ev(async () => {
+    const R = __outskiRender, D = __dd, info = R.getFrame();
+    while (!R.getFrame().done) R.step(250);
+    const podium = document.getElementById('rv').textContent, names = window.riders.slice(0, 3).map(x => x.name);
+    const teaser = await R.init({ video: 'daily-teaser', seed: 'test', mapSeed: D.dailySeed, dayNum: 4, best: { name: names[0], value: window.riders[0].value } });
+    const ero = D.roster('endless').slice(0, 3);
+    const eriders = ero.map((x, i) => ({ rank: i + 1, name: x.name, value: 3000 + 500 * (3 - i), trace: R.simulateRider({ seed: 'te:' + x.name, mapSeed: R.botEndlessSeed(x.name, '2026-W49'), mode: 'endless', target: 3000 + 500 * (3 - i) }) }));
+    const endless = await R.init({ video: 'endless-week', seed: 'test', week: '2026-W49', riders: eriders });
+    for (let f = 0; f < 30; f++) R.step();
+    return { podium, names, teaser, endless, endlessCard: document.getElementById('rv').textContent };
+  });
+  const types = a.info.shots.map(s => s.type);
+  assert(a.info.duration >= 14 && a.info.duration <= 18 && types[0] === 'start' && types.includes('finish'), `daily-result plan ${JSON.stringify(a.info.shots)}`);
+  assert(r.names.every(n => r.podium.toUpperCase().includes(n.toUpperCase())) && /outski\.ch/.test(r.podium), `podium card ${r.podium}`);
+  assert(a.info.facts.winner === r.names[0] && a.info.facts.podium.length === 3, `facts ${JSON.stringify(a.info.facts)}`);
+  assert(r.teaser.duration === 12 && r.teaser.shots.every(s => s.type === 'drone'), `teaser plan ${JSON.stringify(r.teaser)}`);
+  assert(r.endless.duration === 18 && r.endless.shots.length === 3 && /#3/.test(r.endlessCard), `endless plan ${JSON.stringify(r.endless.shots)} ${r.endlessCard}`);
+  return `daily ${a.info.duration} s (${types.join(' ')}), highlights: ${a.info.facts.highlights.join(', ') || '–'}; same frames on two page loads (${a.out.join(' ')})`;
 });
 
 await test('no JavaScript errors', async () => { assert(pageErrors.length === 0, pageErrors.join('\n')); });

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { createApi } from './api.js';
 import './legal.js';
 import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
+import { initReplay } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
 import RULES from '../../rules.json';
@@ -918,7 +919,7 @@ const simEngine = {
   step(inp) { st.aD = Math.min(st.aD, st.d - 40); step(STEP, inp); },
   ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); },
   end(reason) { endRun(reason); },
-  stop() { SIM = false; MOVERS = true; traffic.on = true; fall = null; toMenu(); },
+  stop() { SIM = false; MOVERS = true; traffic.on = true; fall = null; if (REPLAY) phase = 'replay'; else toMenu(); },
 };
 
 // ---------- start screen: home (title, leaderboard, start gates) over a drone flight; the shop next to your skier ----------
@@ -1315,9 +1316,59 @@ for (let k = 0; k <= TACHO_MAX; k += 20) {
   for (const [n, v] of [['x1', 60 + c * 38], ['y1', 60 + s * 38], ['x2', 60 + c * 43], ['y2', 60 + s * 43]]) t.setAttribute(n, v.toFixed(1));
   $('tachoTicks').appendChild(t);
 }
+// ---------- replay / render mode for the videos (replay.js): ?replay=1, no game loop, the pipeline steps the frames ----------
+const REPLAY = /[?&]replay=1(&|$)/.test(location.search);
+const replayEnv = {
+  scene, camera, renderer, skier, LOOK, emit,
+  get st() { return st; },
+  // nothing that stands (trees, rocks, houses …) within r metres of (x, d): a camera can go there
+  clearAt(x, d, r) {
+    const ci = Math.floor(d / L);
+    for (let i = ci - 1; i <= ci + 1; i++) { const c = chunks.get(i); if (c) for (const o of c.obs) if (Math.hypot(o.x - x, o.d - d) < r + (o.rad || 1)) return false; }
+    return true;
+  },
+  simulateRider: o => simulateRider(simEngine, o),
+  botEndlessSeed,
+  dailySeed,
+  // a map with its theme (light, weather, night), nobody on it: the replay places the riders itself
+  world(seed, finite) {
+    traffic.on = false; // the bots rode without cars and animals: none in the video either
+    setupWorld(seed, finite); phase = 'replay'; fall = null; clock = 0; avaX = 0; shake = 0;
+    for (const q of dust) q.life = 0;
+    skier.visible = false; ghost.visible = false; trail.length = 0; rebuildTrail();
+    for (const p of sp) p.life = 0;
+    spIdx = 0; spPos.fill(-1e4); spCol.fill(1);
+  },
+  // everything around the riders for one frame: terrain near the camera's subject, avalanche, snow, light, then render
+  frame(dt, fx, fd, runT, rider = true) {
+    clock += dt;
+    ensureChunks(fd - 90, fd + Math.min(320, pal.ff + 40), fd);
+    for (const c of chunks.values()) for (const an of c.animals) an.mesh.visible = false;
+    updateChunkAnims(clock, runT);
+    st.x = fx; st.d = fd; // the avalanche follows the camera's subject sideways
+    updateAvalanche(dt, 99);
+    for (let k = 0; k < SPN; k++) {
+      const q = sp[k];
+      if (q.life > 0) { q.life -= dt; q.vy -= 9 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; spPos[k * 3] = q.x; spPos[k * 3 + 1] = q.y; spPos[k * 3 + 2] = q.z; }
+      else spPos[k * 3 + 1] = -1e4;
+    }
+    spGeo.attributes.position.needsUpdate = true;
+    const gy = height(fx, fd);
+    headlamp.intensity = night && rider ? 90 : 0; // the headlamp of the rider the camera follows (none in drone shots)
+    if (night) { headlamp.position.set(fx, gy + 2.2, -fd); headlamp.target.position.set(fx, height(fx, fd + 18) + 0.5, -(fd + 18)); }
+    sun.position.set(fx + pal.sp[0], gy + pal.sp[1], -fd + pal.sp[2]); sun.target.position.set(fx, gy, -fd - 10);
+    if (snowfall.visible) {
+      for (let k = 0; k < SFN; k++) { let y = sfPos[k * 3 + 1] - dt * 3; if (y < -30) y += 60; sfPos[k * 3 + 1] = y; sfPos[k * 3] += Math.sin(clock + k) * dt * 0.6; }
+      snowfall.position.copy(camera.position); sfGeo.attributes.position.needsUpdate = true;
+    }
+    peaks.position.set(camera.position.x, camera.position.y - 45, camera.position.z);
+    renderer.render(scene, camera);
+  },
+};
+
 menuWorld();
 applyLoadout(profile.loadout);
 renderMenu();
-requestAnimationFrame(frame);
+if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); skipIntro = true; }, simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
