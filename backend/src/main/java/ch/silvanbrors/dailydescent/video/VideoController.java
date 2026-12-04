@@ -68,7 +68,7 @@ public class VideoController {
         }
         Map<UUID, RunTrace> byPlayer = tracesOf("daily", day.toString());
         List<Entry> entries = new ArrayList<>();
-        for (var b : daily.findByDayOrderByBestTimeMsAsc(day, PageRequest.of(0, TraceService.TOP))) {
+        for (var b : daily.findByDayAndPlayerBannedFalseOrderByBestTimeMsAsc(day, PageRequest.of(0, TraceService.TOP))) {
             entries.add(entry(entries.size() + 1, b.getPlayer(), b.getBestTimeMs(), byPlayer));
         }
         return new Board("daily", day.toString(), RunRules.dailySeed(day), RunRules.VERSION, RunRules.DAILY_FINISH_M, entries);
@@ -82,7 +82,7 @@ public class VideoController {
         if (!WEEK.matcher(week).matches()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid week");
         Map<UUID, RunTrace> byPlayer = tracesOf("endless", week);
         List<Entry> entries = new ArrayList<>();
-        for (var b : endless.findByWeekOrderByBestScoreDesc(week, PageRequest.of(0, TraceService.TOP))) {
+        for (var b : endless.findByWeekAndPlayerBannedFalseOrderByBestScoreDesc(week, PageRequest.of(0, TraceService.TOP))) {
             entries.add(entry(entries.size() + 1, b.getPlayer(), b.getBestScore(), byPlayer));
         }
         return new Board("endless", week, null, RunRules.VERSION, null, entries);

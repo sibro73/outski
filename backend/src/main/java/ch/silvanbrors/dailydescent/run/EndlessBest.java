@@ -41,6 +41,16 @@ public class EndlessBest {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** The best run: when it was started and submitted (server time) and its reported duration. */
+    @Column(name = "best_started_at")
+    private Instant bestStartedAt;
+
+    @Column(name = "best_finished_at")
+    private Instant bestFinishedAt;
+
+    @Column(name = "best_duration_ms")
+    private Long bestDurationMs;
+
     protected EndlessBest() {
     }
 
@@ -50,12 +60,15 @@ public class EndlessBest {
         this.updatedAt = Instant.now();
     }
 
-    public boolean record(long score, long distance) {
+    public boolean record(long score, long distance, Instant startedAt, Instant finishedAt, long durationMs) {
         attempts++;
-        updatedAt = Instant.now();
+        updatedAt = finishedAt;
         if (attempts == 1 || score > bestScore) {
             bestScore = score;
             bestDistance = distance;
+            bestStartedAt = startedAt;
+            bestFinishedAt = finishedAt;
+            bestDurationMs = durationMs;
             return true;
         }
         return false;
@@ -66,4 +79,9 @@ public class EndlessBest {
     public long getBestScore() { return bestScore; }
     public long getBestDistance() { return bestDistance; }
     public int getAttempts() { return attempts; }
+    public Long getId() { return id; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getBestStartedAt() { return bestStartedAt; }
+    public Instant getBestFinishedAt() { return bestFinishedAt; }
+    public Long getBestDurationMs() { return bestDurationMs; }
 }

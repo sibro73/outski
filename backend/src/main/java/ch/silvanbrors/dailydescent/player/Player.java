@@ -35,6 +35,10 @@ public class Player {
     @Column(nullable = false, length = 400)
     private String loadout = "";
 
+    /** Banned players are hidden from the leaderboards and cannot start runs. */
+    @Column(nullable = false)
+    private boolean banned;
+
     protected Player() {
     }
 
@@ -56,4 +60,6 @@ public class Player {
     public String getOwned() { return owned; }
     public String getLoadout() { return loadout; }
     public void setLoadout(String loadout) { this.loadout = loadout; }
+    public boolean isBanned() { return banned; }
+    public void setBanned(boolean banned) { this.banned = banned; }
 }

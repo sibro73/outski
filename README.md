@@ -35,7 +35,7 @@ One Docker image (`docker build -t daily-descent .`) plus a Postgres database. E
 
 HTTPS comes from the reverse proxy or the hosting platform. Health check: `GET /actuator/health`.
 
-Build args: `ADS_CLIENT=ca-pub-…` turns on Google H5 game ads (rewarded "watch an ad and keep going" after a crash, once per run) and writes `/ads.txt`; `ADS_TEST=1` asks Google for test ads. Without `ADS_CLIENT` there are no ads (on localhost a fake 3 s test ad is shown instead).
+Build args: `ADS_CLIENT=ca-pub-…` turns on Google H5 game ads (rewarded "watch an ad and keep going" after a crash, once per run); `ADS_TEST=1` asks Google for test ads. Without `ADS_CLIENT` there are no ads (on localhost a fake 3 s test ad is shown instead). `/ads.txt` is a fixed file in `backend/src/main/resources/static/ads.txt`; keep its publisher ID in line with `ADS_CLIENT`.
 
 ### Free hosting: Render + Neon
 

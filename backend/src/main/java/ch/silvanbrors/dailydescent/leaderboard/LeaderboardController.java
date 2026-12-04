@@ -42,7 +42,7 @@ public class LeaderboardController {
         } catch (DateTimeParseException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date");
         }
-        return daily.findByDayOrderByBestTimeMsAsc(day, PageRequest.of(0, LIMIT)).stream()
+        return daily.findByDayAndPlayerBannedFalseOrderByBestTimeMsAsc(day, PageRequest.of(0, LIMIT)).stream()
                 .map(b -> new Entry(b.getPlayer().getId(), b.getPlayer().getName(), b.getBestTimeMs()))
                 .toList();
     }
@@ -52,7 +52,7 @@ public class LeaderboardController {
     @Transactional(readOnly = true)
     public List<Entry> endless(@RequestParam(required = false) String key) {
         String week = key == null ? clock.currentWeek() : key;
-        return endless.findByWeekOrderByBestScoreDesc(week, PageRequest.of(0, LIMIT)).stream()
+        return endless.findByWeekAndPlayerBannedFalseOrderByBestScoreDesc(week, PageRequest.of(0, LIMIT)).stream()
                 .map(b -> new Entry(b.getPlayer().getId(), b.getPlayer().getName(), b.getBestScore()))
                 .toList();
     }
