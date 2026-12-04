@@ -49,6 +49,11 @@ Nach etwa 15–20 Minuten sind die drei Videos in Telegram. Danach läuft alles 
 
 Einzelne Videos oder andere Tage: Typ und Datum im selben Formular wählen. Die Videos eines Laufs bleiben 3 Tage als Artefakt beim Lauf (*Summary* → *Artifacts*).
 
+## Spieler des Tages (20:00)
+
+Jeden Abend um 20:00 (Zürcher Zeit, Sommer wie Winter) schickt derselbe Bot, wie viele **echte Personen** heute gespielt haben (Mitternacht bis jetzt, ohne Fake-Fahrer und gesperrte Spieler), dazu wie viele davon neu sind und wie viele Daily / Endless gefahren sind. Gezählt wird, wer mindestens einen Run abgeschickt hat.
+Workflow: **Daily players** (`.github/workflows/daily-players.yml`), braucht keine neuen Secrets. Von Hand: *Actions* → **Daily players** → *Run workflow* (optional mit Datum).
+
 ## Gut zu wissen
 
 - **Fehler** kommen als Telegram-Nachricht «Video failed: …» mit Link zum Lauf.

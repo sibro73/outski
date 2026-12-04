@@ -6,6 +6,7 @@
   "scripts": {
     "video": "tsx src/cli.ts",
     "deliver": "tsx src/deliver-cli.ts",
+    "stats": "tsx src/stats-cli.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

@@ -30,6 +30,7 @@ The day (`YYYY-MM-DD`) and ISO week (`YYYY-Www`) are UTC for everyone.
 | GET | `/api/leaderboard/endless?key=2026-W49` | Top 100, highest score first |
 | GET | `/api/video/daily/2026-12-01` | Video pipeline only (header `X-Video-Token` = `VIDEO_API_TOKEN`, otherwise 404 / 401): top 100 real riders with the traces of their best runs |
 | GET | `/api/video/endless/2026-W49` | The same for an endless week |
+| GET | `/api/video/players/2026-12-04?zone=Europe/Zurich` | Same token: how many real people (not banned) submitted a run that day in that zone, midnight until now (`players`, `newPlayers`, `dailyPlayers`, `endlessPlayers`); used for the 20:00 Telegram message |
 | GET | `/actuator/health` | Health check for the hosting platform |
 
 `value: null` = DNF, only the coins are credited.
