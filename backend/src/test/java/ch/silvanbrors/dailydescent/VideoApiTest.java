@@ -117,7 +117,41 @@ class VideoApiTest {
         assertNull(entry(board("daily", today), "Oldie").get("trace"));
     }
 
+    @Test
+    void countsRealPeopleWhoPlayedOnADay() throws Exception {
+        String today = clock.today().toString(), week = clock.week(clock.today());
+        mvc.perform(get("/api/video/players/" + today)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/video/players/" + today + "?zone=Mars/Base").header("X-Video-Token", TOKEN)).andExpect(status().isBadRequest());
+        String before = stats(today);
+
+        String both = createPlayer("Allday"), endlessOnly = createPlayer("Loop");
+        createPlayer("Lurker"); // never plays: not counted
+        submitDaily(both, today, 45_000, null).andExpect(status().isOk());
+        submitDaily(both, today, 44_000, null).andExpect(status().isOk()); // twice: still one person
+        for (String p : List.of(both, endlessOnly)) {
+            String runId = startRun(p, "endless", week);
+            secondsLater(65);
+            submit(p, "endless", runId, 5000, 1200, 60_000, null).andExpect(status().isOk());
+        }
+
+        String after = stats(today);
+        assertEquals(2, delta(before, after, "players"));
+        assertEquals(2, delta(before, after, "newPlayers"));
+        assertEquals(1, delta(before, after, "dailyPlayers"));
+        assertEquals(2, delta(before, after, "endlessPlayers"));
+        assertEquals(0, ((Number) JsonPath.read(stats("2000-01-01"), "$.players")).intValue());
+    }
+
     // ---------- helpers ----------
+
+    private String stats(String day) throws Exception {
+        return mvc.perform(get("/api/video/players/" + day + "?zone=UTC").header("X-Video-Token", TOKEN))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private static int delta(String before, String after, String field) {
+        return ((Number) JsonPath.read(after, "$." + field)).intValue() - ((Number) JsonPath.read(before, "$." + field)).intValue();
+    }
 
     private String dailyTrace(String day, double seconds) {
         return TestTraces.encode(TestTraces.straight("daily", RunRules.dailySeed(java.time.LocalDate.parse(day)), RunRules.VERSION, seconds, FIN, "finish"));

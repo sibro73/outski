@@ -1,5 +1,6 @@
 package ch.silvanbrors.dailydescent.video;
 
+import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.player.Player;
 import ch.silvanbrors.dailydescent.run.DailyBestRepository;
 import ch.silvanbrors.dailydescent.run.EndlessBestRepository;
@@ -9,7 +10,11 @@ import ch.silvanbrors.dailydescent.trace.RunTraceRepository;
 import ch.silvanbrors.dailydescent.trace.TraceService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -22,11 +27,13 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -45,13 +52,17 @@ public class VideoController {
     private final DailyBestRepository daily;
     private final EndlessBestRepository endless;
     private final RunTraceRepository traces;
+    private final JdbcTemplate jdbc;
+    private final GameClock clock;
     private final byte[] token;
 
     public VideoController(DailyBestRepository daily, EndlessBestRepository endless, RunTraceRepository traces,
-                           @Value("${dd.video.token:}") String token) {
+                           JdbcTemplate jdbc, GameClock clock, @Value("${dd.video.token:}") String token) {
         this.daily = daily;
         this.endless = endless;
         this.traces = traces;
+        this.jdbc = jdbc;
+        this.clock = clock;
         this.token = token.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -88,6 +99,44 @@ public class VideoController {
         return new Board("endless", week, null, RunRules.VERSION, null, entries);
     }
 
+    /**
+     * How many real people played on a calendar day in the given zone (default Europe/Zurich), from midnight until
+     * now / the end of that day: players (not banned) who submitted at least one run. Mock riders are not on the server.
+     * Run sessions are deleted after 2 h, so this uses updated_at of the best rows (= time of a player's latest run).
+     */
+    @GetMapping("/players/{date}")
+    @Transactional(readOnly = true)
+    public PlayerStats players(@RequestHeader(value = TOKEN_HEADER, required = false) String auth, @PathVariable String date,
+                               @RequestParam(defaultValue = "Europe/Zurich") String zone) {
+        authorize(auth);
+        LocalDate day;
+        ZoneId z;
+        try {
+            day = LocalDate.parse(date);
+            z = ZoneId.of(zone);
+        } catch (DateTimeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date or zone");
+        }
+        Instant from = day.atStartOfDay(z).toInstant(), end = day.plusDays(1).atStartOfDay(z).toInstant();
+        Instant now = clock.now(), to = now.isBefore(end) ? now : end;
+        Timestamp f = Timestamp.from(from), t = Timestamp.from(end);
+        String played = "SELECT player_id FROM daily_best WHERE updated_at >= ? AND updated_at < ? "
+                + "UNION SELECT player_id FROM endless_best WHERE updated_at >= ? AND updated_at < ?";
+        long players = count("SELECT COUNT(*) FROM players p WHERE p.banned = FALSE AND p.id IN (" + played + ")", f, t, f, t);
+        long newPlayers = count("SELECT COUNT(*) FROM players p WHERE p.banned = FALSE AND p.created_at >= ? AND p.created_at < ? "
+                + "AND p.id IN (" + played + ")", f, t, f, t, f, t);
+        long dailyPlayers = count("SELECT COUNT(DISTINCT d.player_id) FROM daily_best d JOIN players p ON p.id = d.player_id "
+                + "WHERE p.banned = FALSE AND d.updated_at >= ? AND d.updated_at < ?", f, t);
+        long endlessPlayers = count("SELECT COUNT(DISTINCT e.player_id) FROM endless_best e JOIN players p ON p.id = e.player_id "
+                + "WHERE p.banned = FALSE AND e.updated_at >= ? AND e.updated_at < ?", f, t);
+        return new PlayerStats(day.toString(), z.getId(), from, to, players, newPlayers, dailyPlayers, endlessPlayers);
+    }
+
+    private long count(String sql, Object... args) {
+        Long n = jdbc.queryForObject(sql, Long.class, args);
+        return n == null ? 0 : n;
+    }
+
     private Map<UUID, RunTrace> tracesOf(String mode, String key) {
         return traces.findByModeAndRaceKey(mode, key).stream()
                 .collect(Collectors.toMap(t -> t.getPlayer().getId(), Function.identity()));
@@ -106,6 +155,11 @@ public class VideoController {
         if (auth == null || !MessageDigest.isEqual(token, auth.getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Video token required");
         }
+    }
+
+    /** players: distinct real people who played (daily or endless); newPlayers: of those, created that day. */
+    public record PlayerStats(String date, String zone, Instant from, Instant to, long players, long newPlayers,
+                              long dailyPlayers, long endlessPlayers) {
     }
 
     /** seed: the daily map (null for endless: see each trace); finishM: daily course length. */
