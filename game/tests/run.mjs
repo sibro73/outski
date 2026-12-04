@@ -786,6 +786,32 @@ await test('a finished run is submitted with its trace (REST backend)', async ()
   }
 });
 
+await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {
+  const r = await ev(FIN => {
+    const D = __dd, ro = D.roster('daily').slice().sort((a, b) => a.final - b.final), map = D.dailySeed;
+    const out = [];
+    for (const x of [ro[0], ro[30], ro[59]]) {
+      const t = D.simulateRider({ seed: 'test:' + x.name, mapSeed: map, mode: 'daily', target: x.final / 1000 });
+      out.push({ name: x.name, target: x.final / 1000, n: t.n, hz: t.hz, lastD: t.s[1][t.n - 1], bad: t.ev.filter(e => e[1] === 'crash' || (e[1] === 'end' && e[2] !== 'finish')).length,
+        end: t.ev[t.ev.length - 1], tricks: t.info.tricks.filter(k => /flip|°/.test(k)).length, speed: t.info.speed, rides: t.info.rides, ms: t.info.ms, simS: t.info.simS });
+    }
+    const a = D.simulateRider({ seed: 'test:' + ro[0].name, mapSeed: map, mode: 'daily', target: ro[0].final / 1000 });
+    const b = D.simulateRider({ seed: 'test:' + ro[0].name, mapSeed: map, mode: 'daily', target: ro[0].final / 1000 });
+    const same = JSON.stringify([a.s, a.ev]) === JSON.stringify([b.s, b.ev]);
+    const e = D.simulateRider({ seed: 'test:endless', mapSeed: D.botEndlessSeed('Testbot', '2026-W49'), mode: 'endless', target: 4000 });
+    return { out, same, endless: { score: e.score, seed: e.seed, bad: e.ev.filter(q => q[1] === 'crash' || (q[1] === 'end' && q[2] !== 'lawine')).length, end: e.ev[e.ev.length - 1] }, phase: D.phase };
+  }, FIN);
+  assert(r.same, 'the same bot seed rode differently');
+  for (const o of r.out) {
+    assert(o.hz === 20 && Math.abs(o.n / 20 - o.target) < 0.06 && o.lastD > FIN - 3, `bot not on time or not at the finish ${JSON.stringify(o)}`);
+    assert(o.bad === 0 && o.end[1] === 'end' && o.end[2] === 'finish', `bot crashed ${JSON.stringify(o)}`);
+    assert(Math.abs(o.simS - o.target) < 1.6 && o.speed > 0.75 && o.speed < 1.35, `speed factor did not converge ${JSON.stringify(o)}`);
+  }
+  assert(r.endless.score >= 4000 && r.endless.bad === 0 && r.endless.end[2] === 'lawine' && /^endless-\d+$/.test(r.endless.seed), `endless bot ${JSON.stringify(r.endless)}`);
+  assert(r.phase === 'menu', `the game is not back in the menu after simulating (${r.phase})`);
+  return r.out.map(o => `${o.name} ${o.target.toFixed(2)} s (x${o.speed}, ${o.rides} rides, ${o.tricks} tricks, ${o.ms} ms)`).join('; ') + `; endless ${r.endless.score} pts`;
+});
+
 await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await ev(() => document.getElementById('menuBtn').click()); await page.waitForTimeout(300); // book the last run before resetting the coins
   await ev(() => { localStorage.clear(); localStorage.setItem('dd2:name', 'Tester'); localStorage.setItem('dd2:coins', '500'); });
