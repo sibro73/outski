@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A run the server has seen start; its result can be submitted once. */
+/** A run the server has seen start; its result can be submitted once. Deleted when older than the session TTL. */
 @Entity
 @Table(name = "run_sessions")
 public class RunSession {
@@ -34,6 +34,15 @@ public class RunSession {
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
 
+    /** OPEN until the result is submitted (accepted or rejected), then FINISHED: a run counts once. */
+    @Column(nullable = false, length = 8)
+    private String status = OPEN;
+
+    @Column(name = "finished_at")
+    private Instant finishedAt;
+
+    public static final String OPEN = "OPEN", FINISHED = "FINISHED";
+
     protected RunSession() {
     }
 
@@ -50,4 +59,6 @@ public class RunSession {
     public String getMode() { return mode; }
     public String getKey() { return key; }
     public Instant getStartedAt() { return startedAt; }
+    public String getStatus() { return status; }
+    public Instant getFinishedAt() { return finishedAt; }
 }
