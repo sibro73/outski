@@ -42,7 +42,15 @@ export interface GamePage { page: Page; cdp: CDPSession; close(): Promise<void>;
 
 /** Opens the game in replay mode at width x height (the video is scaled up afterwards). */
 export async function openReplay(html: string, width: number, height: number): Promise<GamePage> {
-  const server = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(fs.readFileSync(html)); });
+  // the page plus the files next to it (self-hosted fonts from game/public)
+  const dir = path.dirname(html), types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.woff2': 'font/woff2', '.js': 'text/javascript', '.txt': 'text/plain' };
+  const server = http.createServer((req, res) => {
+    const rel = decodeURIComponent(new URL(req.url || '/', 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
+    const file = path.resolve(dir, rel);
+    if (!file.startsWith(path.resolve(dir)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.statusCode = 404; res.end(); return; }
+    res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
+    res.end(fs.readFileSync(file));
+  });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   // no GPU on CI runners: SwiftShader (GPU=1 uses the real one)
