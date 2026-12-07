@@ -1,14 +1,12 @@
-# Daily videos (docs/VIDEO_PIPELINE_PLAN.md): renders in the evening, video-deliver.yml sends them in the morning.
-# Cron 21:30 UTC (22:30 Zurich in winter, 23:30 in summer; GitHub cron can be a few minutes late):
-#   daily-result for today (the board is nearly final), daily-teaser for tomorrow's mountain,
+# Daily videos (docs/VIDEO_PIPELINE_PLAN.md): rendered at 06:00 Zurich time, video-deliver.yml sends them at 07:00.
+# Started by the Cloudflare Worker in scheduler/ (GitHub's own cron was hours late), with morning=true:
+#   daily-result for yesterday (the board is final), daily-teaser for today's mountain,
 #   on Mondays also the endless-week video of the week before.
 # One job per video (in parallel): a video renders in ~10-20 min without a GPU, all of them in one job would not fit.
 # Secrets: BACKEND_URL, VIDEO_API_TOKEN, GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (see docs/video-pipeline/SETUP.md)
 name: Video render
 
 on:
-  schedule:
-    - cron: '30 21 * * *'
   workflow_dispatch:
     inputs:
       type:
@@ -22,6 +20,10 @@ on:
         default: ''
       deliver:
         description: Send to Telegram right away
+        type: boolean
+        default: false
+      morning:
+        description: 'Morning run (the scheduler): result of yesterday, teaser of today, endless on Mondays'
         type: boolean
         default: false
 
@@ -43,15 +45,22 @@ jobs:
           EVENT: ${{ github.event_name }}
           TYPE: ${{ inputs.type }}
           DATE: ${{ inputs.date }}
+          MORNING: ${{ inputs.morning }}
         run: |
+          if [ "$MORNING" = "true" ]; then
+            # the UTC game day: yesterday's result is final, today's mountain is the teaser
+            videos=$(jq -cn --arg y "$(date -u -d yesterday +%F)" --arg t "$(date -u +%F)" '[{type: "daily-result", date: $y}, {type: "daily-teaser", date: $t}]')
+            if [ "$(date -u +%u)" = "1" ]; then videos=$(echo "$videos" | jq -c '. + [{type: "endless-week", date: ""}]'); fi
+            echo "videos=$videos" >> "$GITHUB_OUTPUT"; echo "$videos"; exit 0
+          fi
           if [ -n "$DATE" ] && ! [[ "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then echo "date must be YYYY-MM-DD" >&2; exit 1; fi
           next=""; [ -n "$DATE" ] && next=$(date -u -d "$DATE + 1 day" +%F)
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$TYPE" != "all" ]; then
             videos=$(jq -cn --arg t "$TYPE" --arg d "$DATE" '[{type: $t, date: $d}]')
           else
             videos=$(jq -cn --arg d "$DATE" --arg n "$next" '[{type: "daily-result", date: $d}, {type: "daily-teaser", date: $n}]')
-            # Mondays (and a manual "all"): the endless week before
-            if [ "$(date -u +%u)" = "1" ] || [ "$EVENT" != "schedule" ]; then
+            # a manual "all": also the endless week before
+            if [ "$EVENT" != "schedule" ]; then
               videos=$(echo "$videos" | jq -c --arg d "$DATE" '. + [{type: "endless-week", date: $d}]')
             fi
           fi

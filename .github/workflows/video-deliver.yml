@@ -1,10 +1,8 @@
-# Sends the videos of the last render run (video-render.yml) to Telegram in the morning.
-# Cron 06:00 UTC = 07:00 Zurich in winter (08:00 in summer).
+# Sends the videos of the last render run (video-render.yml) to Telegram at 07:00 Zurich time.
+# Started by the Cloudflare Worker in scheduler/ (GitHub's own cron was hours late).
 name: Video deliver
 
 on:
-  schedule:
-    - cron: '0 6 * * *'
   workflow_dispatch:
     inputs:
       run_id:
@@ -19,7 +17,7 @@ permissions:
 jobs:
   deliver:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -38,6 +36,10 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: |
           if [ -z "$RUN_ID" ]; then
+            # a render run that is still going (started at 06:00, a slow runner): wait for it, up to the job timeout
+            busy=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow video-render.yml --limit 5 --json databaseId,status \
+              -q '[.[] | select(.status != "completed")][0].databaseId')
+            if [ -n "$busy" ] && [ "$busy" != "null" ]; then echo "waiting for render run $busy"; gh run watch "$busy" --repo "$GITHUB_REPOSITORY" > /dev/null || true; fi
             # the newest finished render run; also a partly failed one (the videos that worked are sent, failures were reported)
             since=$(date -u -d '20 hours ago' +%FT%TZ)
             RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow video-render.yml --status completed --limit 10 --json databaseId,createdAt \

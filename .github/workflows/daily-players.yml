@@ -1,17 +1,13 @@
-# Every evening at 20:00 Zurich time: how many real people played today (Zurich day, midnight until now) → Telegram.
-# GitHub cron is UTC only: 19:00 UTC in winter (CET), 18:00 UTC in summer (CEST). Both are scheduled, the step
-# below skips the one that is not 20:00 in Zurich. GitHub cron can be a few minutes late.
+# Every morning at 07:00 Zurich time: how many real people played yesterday (the whole Zurich day) → Telegram.
+# Started by the Cloudflare Worker in scheduler/ (GitHub's own cron was hours late).
 # Secrets: BACKEND_URL, VIDEO_API_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (the same as the video pipeline)
 name: Daily players
 
 on:
-  schedule:
-    - cron: '0 18 * * *'
-    - cron: '0 19 * * *'
   workflow_dispatch:
     inputs:
       date:
-        description: 'YYYY-MM-DD (empty = today in Zurich)'
+        description: 'YYYY-MM-DD (empty = yesterday in Zurich)'
         required: false
         default: ''
 
@@ -28,34 +24,15 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
-      - name: Only the cron that is 20:00 in Zurich
-        id: when
-        env:
-          EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
-        run: |
-          go=true
-          if [ "$EVENT" = "schedule" ]; then
-            # +0100 in winter → the 19:00 UTC cron, +0200 in summer → the 18:00 UTC cron
-            offset=$(TZ=Europe/Zurich date +%z)
-            want='0 19 * * *'; [ "$offset" = "+0200" ] && want='0 18 * * *'
-            [ "$SCHEDULE" = "$want" ] || go=false
-          fi
-          echo "go=$go" >> "$GITHUB_OUTPUT"
-          echo "event=$EVENT schedule=$SCHEDULE go=$go"
       - uses: actions/checkout@v4
-        if: steps.when.outputs.go == 'true'
       - uses: actions/setup-node@v4
-        if: steps.when.outputs.go == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: video-pipeline/package-lock.json
       - run: npm ci --omit=dev
-        if: steps.when.outputs.go == 'true'
         working-directory: video-pipeline
       - name: Send
-        if: steps.when.outputs.go == 'true'
         working-directory: video-pipeline
         env:
           DATE: ${{ inputs.date }}

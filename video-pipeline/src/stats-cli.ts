@@ -1,16 +1,16 @@
 // npm run stats [-- --date YYYY-MM-DD] [--dry-run]
-//   Sends "how many real people played today" (Zurich day, midnight until now) to the Telegram chat.
-//   Used by .github/workflows/daily-players.yml every evening at 20:00 Zurich time.
+//   Sends "how many real people played" on a Zurich calendar day (default yesterday, the whole day) to Telegram.
+//   Used by .github/workflows/daily-players.yml every morning at 07:00 Zurich time (started by scheduler/).
 //   --dry-run: only print the message.
 import { wakeBackend } from './board.ts';
-import { type PlayerStats, statsMessage, zurichToday, ZONE } from './stats.ts';
+import { type PlayerStats, statsMessage, zurichYesterday, ZONE } from './stats.ts';
 import { sendMessage } from './telegram.ts';
 
 const env = (k: string) => (process.env[k] || '').trim();
 
 async function main(argv: string[]) {
   const dry = argv.includes('--dry-run');
-  const di = argv.indexOf('--date'), date = di >= 0 ? argv[di + 1] : zurichToday();
+  const di = argv.indexOf('--date'), date = di >= 0 ? argv[di + 1] : zurichYesterday();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('--date must be YYYY-MM-DD');
   const base = env('BACKEND_URL').replace(/\/$/, ''), token = env('VIDEO_API_TOKEN');
   if (!base || !token) throw new Error('BACKEND_URL and VIDEO_API_TOKEN are needed');

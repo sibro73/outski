@@ -1,6 +1,6 @@
 # Tägliche Videos – Einrichtung
 
-Die Pipeline rendert jeden Abend um 21:30 UTC die Videos (Daily-Resultat von heute, Teaser für morgen, montags das Endless-Video der Vorwoche) und schickt sie am Morgen um 06:00 UTC per Telegram. Du postest sie auf TikTok/Instagram und wählst dort die Musik.
+Die Pipeline rendert jeden Morgen um 06:00 (Zürcher Zeit) die Videos (Daily-Resultat von gestern, Teaser für heute, montags das Endless-Video der Vorwoche) und schickt sie um 07:00 per Telegram. Gestartet werden die Läufe vom Cloudflare Worker in `scheduler/` (GitHubs eigener Zeitplan war Stunden zu spät). Du postest sie auf TikTok/Instagram und wählst dort die Musik.
 
 Du brauchst einmalig etwa 15 Minuten für die Einrichtung.
 
@@ -49,10 +49,10 @@ Nach etwa 15–20 Minuten sind die drei Videos in Telegram. Danach läuft alles 
 
 Einzelne Videos oder andere Tage: Typ und Datum im selben Formular wählen. Die Videos eines Laufs bleiben 3 Tage als Artefakt beim Lauf (*Summary* → *Artifacts*).
 
-## Spieler des Tages (20:00)
+## Spieler des Tages (07:00)
 
-Jeden Abend um 20:00 (Zürcher Zeit, Sommer wie Winter) schickt derselbe Bot, wie viele **echte Personen** heute gespielt haben (Mitternacht bis jetzt, ohne Fake-Fahrer und gesperrte Spieler), dazu wie viele davon neu sind und wie viele Daily / Endless gefahren sind. Gezählt wird, wer mindestens einen Run abgeschickt hat.
-Workflow: **Daily players** (`.github/workflows/daily-players.yml`), braucht keine neuen Secrets. Von Hand: *Actions* → **Daily players** → *Run workflow* (optional mit Datum).
+Jeden Morgen um 07:00 (Zürcher Zeit) schickt derselbe Bot, wie viele **echte Personen** gestern gespielt haben (ganzer Tag, ohne Fake-Fahrer und gesperrte Spieler), dazu wie viele davon neu sind und wie viele Daily / Endless gefahren sind. Gezählt wird, wer mindestens einen Run abgeschickt hat.
+Workflow: **Daily players** (`.github/workflows/daily-players.yml`). Von Hand: *Actions* → **Daily players** → *Run workflow* (leer = gestern, mit heutigem Datum = bis jetzt).
 
 ## Gut zu wissen
 
