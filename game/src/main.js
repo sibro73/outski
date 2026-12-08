@@ -20,22 +20,29 @@ import SHOP from '../../shop.json';
 
 
 // ---------- skier ----------
-// The look comes from the shop (shop.json): jacket, pants, head (helmet / cap / bobble hat), skis and the snow trail.
+// The look comes from the shop (shop.json): what you ride (skis, snowboard or sled: looks only, the physics is the same
+// for everybody), jacket, pants, head (helmet / cap / bobble hat), the colour of the skis / board / sled and the trail.
+// Each ride is its own figure (a group under body, only the worn one visible); the head wear sits in headWrap, which
+// moves to where the head of the worn figure is.
 const skier = new THREE.Group(), body = new THREE.Group();
 skier.add(body);
 const SHOP_ITEMS = new Map(SHOP.items.map(i => [i.id, i]));
 const LOOK = (() => {
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
-  const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [] };
+  const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [], rides: {}, mirrors: [] };
+  const headWrap = new THREE.Group(); headWrap.name = 'headWrap'; body.add(headWrap);
+  const HEAD_AT = { ski: [0, 0, 0], snowboard: [0, 0, 0.1], sled: [0, -0.4, 0.52] }; // head wear offset per figure
+  const ride = name => { const g = new THREE.Group(); g.name = 'ride-' + name; g.visible = name === 'ski'; body.add(g); L.rides[name] = g; return g; };
+  let T = ride('ski'); // the figure being built
   const dark = M(0x1c1f24, { roughness: 0.55 }), boot = M(0x2b3038, { roughness: 0.45 }), steel = M(0xb9c0c8, { metalness: 0.7, roughness: 0.3 });
   const skin = M(0xe9b99a), goggle = M(0xff9a1f, { metalness: 0.6, roughness: 0.15, emissive: 0x401800 });
-  const add = (geo, mat, x, y, z, rx = 0, rz = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
+  const add = (geo, mat, x, y, z, rx = 0, rz = 0, parent = T) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
   // a limb from a to b, radius ra at a and rb at b
   const _up = new THREE.Vector3(0, 1, 0);
   const seg = (a, b, ra, rb, mat, n = 10) => {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), dir = B.clone().sub(A), len = dir.length();
     const m = new THREE.Mesh(new THREE.CylinderGeometry(rb, ra, len, n), mat);
-    m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(_up, dir.normalize()); m.castShadow = true; body.add(m); return m;
+    m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(_up, dir.normalize()); m.castShadow = true; T.add(m); return m;
   };
   const ball = (p, r, mat, sx = 1, sy = 1, sz = 1) => add(new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz), mat, ...p);
   for (const s of [-1, 1]) {
@@ -75,7 +82,7 @@ const LOOK = (() => {
   add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.52, -0.3);
   add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.53, -0.13, 0.08);
   // head wear: one group per style, only the worn one is visible
-  const head = style => { const g = new THREE.Group(); body.add(g); L.heads[style] = g; return g; };
+  const head = style => { const g = new THREE.Group(); headWrap.add(g); L.heads[style] = g; return g; };
   const helmet = head('helmet');
   add(new THREE.SphereGeometry(0.165, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), L.head, 0, 1.52, -0.13, 0, 0, helmet);
   add(new THREE.BoxGeometry(0.03, 0.02, 0.26), L.headAccent, 0, 1.685, -0.12, 0, 0, helmet); // stripe over the top
@@ -86,15 +93,76 @@ const LOOK = (() => {
   add(new THREE.SphereGeometry(0.162, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), L.head, 0, 1.55, -0.13, 0, 0, beanie);
   add(new THREE.CylinderGeometry(0.165, 0.165, 0.05, 16), L.headAccent, 0, 1.56, -0.13, 0, 0, beanie);
   add(new THREE.SphereGeometry(0.07, 10, 8), L.headAccent, 0, 1.74, -0.13, 0, 0, beanie);
-  // fewer draw calls: the body never bends, so all its parts with the same material become one mesh (about 50 meshes
-  // -> 10, each drawn twice with the shadow). The head wear stays in its groups and the ski stripes stay apart: they are
-  // switched on and off with the shop items.
-  const bake = list => { const geos = list.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); }); for (const m of list) { body.remove(m); m.geometry.dispose(); } return mergeGeometries(geos); };
-  const byMat = new Map();
-  for (const m of body.children) if (m.isMesh && !L.stripes.includes(m)) { if (!byMat.has(m.material)) byMat.set(m.material, []); byMat.get(m.material).push(m); }
-  const one = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; body.add(m); return m; };
-  for (const [mat, list] of byMat) one(bake(list), mat);
-  L.stripes = [one(bake(L.stripes), L.skiAccent)];
+  // snowboarder: standing sideways on the board (front foot downhill), knees bent, looking down the slope
+  T = ride('snowboard');
+  add(new THREE.BoxGeometry(0.28, 0.03, 1.2), L.skis, 0, 0.035, 0);
+  for (const z of [-0.6, 0.6]) add(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 18).scale(1, 1, 0.8), L.skis, 0, 0.045 + Math.abs(z) * 0.03, z); // round nose and tail
+  L.stripes.push(add(new THREE.BoxGeometry(0.05, 0.008, 1.05), L.skiAccent, 0, 0.054, 0));
+  for (const s of [-1, 1]) {
+    const z = s * 0.24;
+    add(new THREE.BoxGeometry(0.27, 0.05, 0.15), dark, 0, 0.07, z);                    // binding
+    add(new THREE.BoxGeometry(0.06, 0.2, 0.15), dark, -0.12, 0.17, z);                 // highback
+    add(new THREE.BoxGeometry(0.26, 0.17, 0.13), boot, 0.01, 0.17, z);                 // boot
+    const ankle = [0.03, 0.26, z], knee = [0.14, 0.55, s * 0.2], hip = [0.0, 0.84, s * 0.12];
+    seg(ankle, knee, 0.07, 0.08, L.pants); ball(knee, 0.08, L.pants); seg(knee, hip, 0.085, 0.1, L.pants);
+  }
+  ball([0, 0.86, 0], 0.13, L.pants, 1.25, 0.9, 1.6);
+  add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14).scale(0.85, 1, 1.1), L.jacket, 0.02, 1.1, 0, 0, -0.12);
+  add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0.04, 1.38, -0.04);
+  for (const [s, el, hand] of [[-1, [0.12, 1.08, -0.42], [0.14, 0.98, -0.62]], [1, [0.12, 1.06, 0.36], [0.2, 0.92, 0.42]]]) { // front arm out downhill, back arm low
+    const sh = [0.03, 1.3, s * 0.21];
+    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, dark, 1, 1, 1.2);
+  }
+  add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0.03, 1.42, -0.05);
+  add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.5, -0.04);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.52, -0.16);
+  add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.52, -0.2);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.53, -0.03, 0.08);
+  // sled: sitting on a Davos sledge (wooden slats in the skis colour on curled steel runners), feet forward, hands on the frame
+  T = ride('sled');
+  for (const s of [-1, 1]) {
+    const x = s * 0.22;
+    add(new THREE.BoxGeometry(0.035, 0.04, 1.05), dark, x, 0.03, 0.06);              // runner
+    seg([x, 0.03, -0.46], [x, 0.2, -0.64], 0.02, 0.02, dark, 6); seg([x, 0.2, -0.64], [x, 0.31, -0.5], 0.02, 0.02, dark, 6); // curled front
+    for (const z of [-0.36, 0.06, 0.46]) seg([x, 0.05, z], [x * 0.95, 0.27, z], 0.025, 0.025, L.skis, 6); // posts
+    add(new THREE.BoxGeometry(0.05, 0.05, 1.08), L.skis, x * 0.95, 0.29, 0.05);       // side rail
+  }
+  for (const x of [-0.12, 0, 0.12]) add(new THREE.BoxGeometry(0.09, 0.025, 0.96), L.skis, x, 0.31, 0.05); // slats
+  L.stripes.push(add(new THREE.BoxGeometry(0.03, 0.008, 0.9), L.skiAccent, 0, 0.327, 0.05));
+  for (const z of [-0.36, 0.46]) add(new THREE.BoxGeometry(0.5, 0.03, 0.06), L.skis, 0, 0.28, z); // cross bars
+  for (const s of [-1, 1]) {
+    const hip = [s * 0.11, 0.44, 0.28], knee = [s * 0.14, 0.6, -0.06], ankle = [s * 0.16, 0.42, -0.4];
+    seg(hip, knee, 0.1, 0.085, L.pants); ball(knee, 0.08, L.pants); seg(knee, ankle, 0.08, 0.07, L.pants);
+    add(new THREE.BoxGeometry(0.13, 0.26, 0.2), boot, s * 0.16, 0.36, -0.5, 0.5);
+    const sh = [s * 0.21, 0.94, 0.38], el = [s * 0.31, 0.68, 0.32], hand = [s * 0.25, 0.4, 0.14];
+    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, dark, 1, 1, 1.2);
+  }
+  ball([0, 0.45, 0.32], 0.13, L.pants, 1.6, 0.9, 1.25);
+  add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14), L.jacket, 0, 0.72, 0.32, 0.25);
+  add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0, 0.98, 0.39, 0.2);
+  add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0, 1.02, 0.38);
+  add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.1, 0.38);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.12, 0.26);
+  add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.12, 0.22);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.13, 0.39, 0.08);
+  // fewer draw calls: the body never bends, so all parts of a figure with the same material become one mesh (about 50
+  // meshes -> 10, each drawn twice with the shadow). The head wear stays in its groups and the stripes stay apart: they
+  // are switched on and off with the shop items.
+  const bake = (g, list) => { const geos = list.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); }); for (const m of list) { g.remove(m); m.geometry.dispose(); } return mergeGeometries(geos); };
+  const one = (g, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; };
+  const stripes = [];
+  for (const g of Object.values(L.rides)) {
+    const byMat = new Map(), mine = g.children.filter(m => L.stripes.includes(m));
+    for (const m of g.children) if (m.isMesh && !mine.includes(m)) { if (!byMat.has(m.material)) byMat.set(m.material, []); byMat.get(m.material).push(m); }
+    for (const [mat, list] of byMat) one(g, bake(g, list), mat);
+    if (mine.length) stripes.push(one(g, bake(g, mine), L.skiAccent));
+  }
+  L.stripes = stripes;
+  // shows one figure on the skier or a copy of it (the ghost, the video podium) and puts the head wear on its head
+  L.showRide = (root, name) => root.traverse(o => {
+    if (o.name && o.name.startsWith('ride-')) o.visible = o.name === 'ride-' + name;
+    if (o.name === 'headWrap') o.position.set(...HEAD_AT[name]);
+  });
   return L;
 })();
 // trail effect of the worn trail item, read by the spray emitter in the frame loop
@@ -107,6 +175,8 @@ function applyLoadout(lo) {
   for (const [style, g] of Object.entries(LOOK.heads)) g.visible = style === (h.style || 'helmet');
   const sk = it('skis'); paint(LOOK.skis, sk); paint(LOOK.skiAccent, sk, true);
   for (const m of LOOK.stripes) m.visible = !!sk.accent;
+  const rd = it('ride').ride || 'ski';
+  for (const root of [skier, ...LOOK.mirrors]) LOOK.showRide(root, rd);
   const tr = it('trail');
   trailLook = { color: new THREE.Color(tr.color), accent: tr.accent ? new THREE.Color(tr.accent) : null, sparkle: !!tr.sparkle, rainbow: !!tr.rainbow };
 }
@@ -783,7 +853,7 @@ let ghostData = null;
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.62, depthWrite: false });
 const ghost = skier.clone(true);
 ghost.traverse(o => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; } });
-ghost.visible = false; scene.add(ghost);
+ghost.visible = false; scene.add(ghost); LOOK.mirrors.push(ghost); // the ghost rides what you ride
 function loadGhost() {
   try { const g = JSON.parse(LS.get(GHOST_KEY)); return g && Array.isArray(g.r) && g.r.length >= 8 ? g : null; } catch (e) { return null; }
 }
@@ -988,8 +1058,9 @@ const simEngine = {
 };
 
 // ---------- start screen: home (title, leaderboard, start gates) over a drone flight; the shop next to your skier ----------
-let menuView = 'home', shopSlot = 'jacket', shopSel = null, shopBusy = false, pendingBuy = null;
-const SLOT_NAMES = { jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail' };
+let menuView = 'home', shopSlot = 'ride', shopSel = null, shopBusy = false, pendingBuy = null;
+const SLOT_NAMES = { ride: 'Ride', jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail' };
+const GEAR_NAMES = { ski: 'Skis', snowboard: 'Board', sled: 'Sled' }; // the skis slot colours whatever you ride
 const owns = item => item.price === 0 || profile.owned.includes(item.id);
 function showView(v) {
   menuView = v; showSettings(false);
@@ -1009,14 +1080,16 @@ function swatch(item) {
   el.style.background = item.rainbow ? 'linear-gradient(90deg,#ff3fa4,#f2c21b,#3bb273,#1f5fd0,#8e44ad)'
     : item.metal ? `linear-gradient(135deg,#fff6c8,${item.color} 45%,#8a6a10)`
     : item.accent ? `linear-gradient(90deg,${item.color} 60%,${item.accent} 60%)` : item.color;
-  if (item.style === 'beanie') el.textContent = '🧶'; else if (item.style === 'cap') el.textContent = '🧢';
+  if (item.ride) el.textContent = { ski: '⛷️', snowboard: '🏂', sled: '🛷' }[item.ride];
+  else if (item.style === 'beanie') el.textContent = '🧶'; else if (item.style === 'cap') el.textContent = '🧢';
   else if (item.slot === 'trail') el.textContent = item.sparkle ? '✨' : '❄';
   return el;
 }
 function renderShop() {
   const slots = $('shopSlots'); slots.textContent = '';
   for (const slot of SHOP.slots) {
-    const b = document.createElement('button'); b.textContent = SLOT_NAMES[slot] || slot; b.setAttribute('aria-pressed', String(slot === shopSlot));
+    const rideId = shopSlot === 'ride' && shopSel ? shopSel : profile.loadout.ride, rideNow = (SHOP_ITEMS.get(rideId) || {}).ride || 'ski';
+    const b = document.createElement('button'); b.textContent = slot === 'skis' ? GEAR_NAMES[rideNow] : SLOT_NAMES[slot] || slot; b.setAttribute('aria-pressed', String(slot === shopSlot));
     b.onclick = () => { shopSlot = slot; shopSel = null; renderShop(); }; slots.appendChild(b);
   }
   const grid = $('shopGrid'); grid.textContent = '';
