@@ -1,0 +1,107 @@
+{
+  "_comment": "Season pass and packs, shared by the game (game/src) and the server (SeasonCatalog.java). A season is a calendar month (UTC). Every tier pays freeCoins / premiumCoins; items: tier -> {free, premium} item ids from shop.json (season items have \"pass\": true and are not for sale). Months without an entry are plain coin seasons. Packs: items also for sale one by one, cheaper together (coins) or for CHF.",
+  "xpPerTier": 200,
+  "tiers": 30,
+  "freeCoins": 40,
+  "premiumCoins": 80,
+  "passChfCents": 290,
+  "seasons": {
+    "2026-12": {
+      "name": "Winter Lights",
+      "items": {
+        "1": {
+          "premium": "jacket-aurora"
+        },
+        "6": {
+          "free": "beanie-frost"
+        },
+        "8": {
+          "premium": "helmet-aurora"
+        },
+        "14": {
+          "free": "pants-frost"
+        },
+        "15": {
+          "premium": "skis-aurora"
+        },
+        "22": {
+          "premium": "pants-aurora"
+        },
+        "25": {
+          "free": "trail-frost"
+        },
+        "30": {
+          "premium": "trail-aurora"
+        }
+      }
+    },
+    "2027-01": {
+      "name": "Ice Age",
+      "items": {
+        "1": {
+          "premium": "jacket-glacier"
+        },
+        "6": {
+          "free": "beanie-ice"
+        },
+        "8": {
+          "premium": "helmet-ice"
+        },
+        "15": {
+          "premium": "skis-ice"
+        },
+        "20": {
+          "free": "pants-ice"
+        },
+        "22": {
+          "premium": "pants-glacier"
+        },
+        "25": {
+          "free": "trail-icicle"
+        },
+        "30": {
+          "premium": "trail-glacier"
+        }
+      }
+    }
+  },
+  "packs": [
+    {
+      "id": "pack-neon",
+      "name": "Neon",
+      "items": [
+        "jacket-neon",
+        "pants-neon",
+        "cap-neon",
+        "skis-neon",
+        "trail-neon"
+      ],
+      "coins": 1400,
+      "chfCents": 190
+    },
+    {
+      "id": "pack-retro",
+      "name": "Retro 80s",
+      "items": [
+        "jacket-retro",
+        "pants-retro",
+        "beanie-retro",
+        "skis-retro"
+      ],
+      "coins": 800,
+      "chfCents": 190
+    },
+    {
+      "id": "pack-gold",
+      "name": "Gold",
+      "items": [
+        "jacket-gold",
+        "helmet-gold",
+        "skis-gold",
+        "trail-gold"
+      ],
+      "coins": 2200,
+      "chfCents": 290
+    }
+  ]
+}

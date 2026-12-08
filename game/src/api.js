@@ -110,7 +110,12 @@ function restApi(base, outdated) {
     addFriend: code => call('POST', '/api/friends', { code }),
     addFriendById: id => call('POST', `/api/friends/player/${encodeURIComponent(id)}`),
     friendStats: id => call('GET', `/api/friends/${encodeURIComponent(id)}/stats`),
-    quests: () => call('GET', '/api/quests'), // {day, endsInMs, quests: [{id, text, target, progress, reward, done}], bonus, bonusDone}
+    quests: () => call('GET', '/api/quests'),
+    // season pass (SeasonController): the pass, claim all reached tiers, a pack for coins, a Stripe payment page {url}
+    season: () => call('GET', '/api/season'),
+    claimSeason: () => call('POST', '/api/season/claim'),
+    buyPack: id => call('POST', `/api/season/packs/${encodeURIComponent(id)}`),
+    checkout: (kind, id) => call('POST', '/api/pay/checkout', { kind, id }), // {day, endsInMs, quests: [{id, text, target, progress, reward, done}], bonus, bonusDone}
     invites: () => call('GET', '/api/invites'),
     dismissInvite: code => call('DELETE', `/api/invites/${encodeURIComponent(code)}`),
     acceptFriend: id => call('POST', `/api/friends/${encodeURIComponent(id)}/accept`),

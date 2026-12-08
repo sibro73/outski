@@ -70,7 +70,7 @@ const findOn = (pick, maxD = 2200) => ev(async ([pickSrc, maxD]) => {
 
 let failed = 0;
 async function test(name, fn) {
-  if (process.env.ONLY && !name.includes(process.env.ONLY)) return; // ONLY=part-of-name runs just the matching tests
+  if (process.env.ONLY && !process.env.ONLY.split("|").some(o => name.includes(o))) return; // ONLY=part-of-name runs just the matching tests
   const t0 = Date.now();
   try { const info = await fn(); console.log(`  ok   ${name}${info ? '  ' + info : ''}  (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
   catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.message}`); }
@@ -1273,6 +1273,52 @@ await test('new highlights: funpark rails to grind, couloir walls, frozen falls;
   return `old daily unchanged; found ${Object.entries(found).map(([t, p]) => `${t} (${p.seed})`).join(', ')}; walls ${wall.toFixed(1)} m; ${grind.ev.find(l => /Rail/.test(l))}`;
 });
 
+await test('season pass: the line, the tiers, claiming, packs, paying and coming back from the payment page (fake server)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const posts = [];
+  const tiers = [...Array(30)].map((_, i) => ({ n: i + 1, free: { coins: 40, item: i === 5 ? 'beanie-frost' : null }, premium: { coins: 80, item: i === 0 ? 'jacket-aurora' : null } }));
+  let claimed = 0;
+  const season = () => ({ season: '2026-12', name: 'Winter Lights', endsInMs: 3 * 86400000, xp: 1250, xpPerTier: 200, tier: 6, premium: false, claimedFree: claimed, claimedPremium: 0, tiers,
+    buyEnabled: true, passChfCents: 290, packs: [{ id: 'pack-retro', name: 'Retro 80s', items: ['jacket-retro', 'pants-retro'], coins: 800, chfCents: 190, owned: false }] });
+  const fake = route => {
+    const u = new URL(route.request().url()), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 900, owned: claimed ? ['beanie-frost'] : [], loadout: {} });
+    if (u.pathname === '/api/friends') return json({ code: 'ABC234', friends: [], incoming: [], outgoing: [] });
+    if (u.pathname === '/api/season') return json(season());
+    if (u.pathname === '/api/season/claim') { posts.push('claim'); claimed = 6; return json({ ...season(), got: [] }); }
+    if (u.pathname === '/api/pay/checkout') { posts.push(JSON.parse(route.request().postData())); return json({ url: new URL('/?pay=ok#debug', route.request().frame().url()).href }); } // Stripe would send the player back here
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && !document.getElementById('seasonBtn').hidden);
+    assert(await ev(() => document.getElementById('seasonTier').textContent) === '6 to claim', 'season line');
+    await ev(() => document.getElementById('seasonBtn').click());
+    await page.waitForFunction(() => document.getElementById('seasonTrack').children.length === 30);
+    const panel = await ev(() => ({ claim: document.getElementById('seasonClaim').textContent, buy: document.getElementById('seasonBuy').textContent, buyHidden: document.getElementById('seasonBuy').hidden,
+      xp: document.getElementById('seasonXp').textContent, packs: document.getElementById('packList').textContent, first: document.getElementById('seasonTrack').children[0].textContent }));
+    assert(panel.claim === 'Claim 6 rewards' && !panel.buyHidden && panel.buy === 'Premium · CHF 2.90' && /Tier 6 · 50 \/ 200/.test(panel.xp) && /Retro 80s.*800 coins.*CHF 1\.90/.test(panel.packs) && /Aurora/.test(panel.first), `panel ${JSON.stringify(panel)}`);
+    await ev(() => document.getElementById('seasonClaim').click());
+    await page.waitForFunction(() => document.getElementById('seasonClaim').textContent === 'Nothing to claim');
+    // the shop shows a season item only once you have it
+    assert(posts.includes('claim'), 'no claim sent');
+    // premium: off to the payment page (here: straight back, as after paying)
+    await Promise.all([page.waitForNavigation(), ev(() => document.getElementById('seasonBuy').click())]);
+    await page.waitForFunction(() => window.__dd && !document.getElementById('seasonPanel').hidden && /Thank you/.test(document.getElementById('seasonMsg').textContent));
+    assert(posts.some(p => p.kind === 'pass'), 'no checkout for the pass');
+    assert(await ev(() => !/pay=/.test(location.search)), 'the pay parameter stays in the address');
+    return `line "6 to claim", 30 tiers, claimed, packs, checkout, back with a thank-you`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
+    await page.goto(url); await page.waitForFunction(() => window.__dd);
+  }
+});
+
 await test('pause: Esc freezes the run, P / Resume go on, the II button, Main menu ends the run', async () => {
   await ev(() => __dd.start('daily'));
   await page.waitForFunction(() => __dd.phase === 'play');
@@ -1434,7 +1480,7 @@ await test('about, imprint and privacy links: start screen, settings and shop; h
     const el = document.getElementById(id);
     return el && [...el.querySelectorAll('a')].map(a => a.getAttribute('href')).join(' ') + (el.querySelector('.privacySettings') ? ' +settings' : '');
   }));
-  for (const l of links) assert(l === '/about /impressum /datenschutz +settings', `legal links missing: ${JSON.stringify(links)}`);
+  for (const l of links) assert(l === '/about /impressum /datenschutz /terms +settings', `legal links missing: ${JSON.stringify(links)}`);
   assert(await ev(() => getComputedStyle(document.getElementById('legalHome')).display !== 'none'), 'legal links hidden on the start screen');
   // last test that uses the game page: reload it as the replay view for the videos
   await page.goto(url.replace('/#debug', '/?replay=1#debug'));
