@@ -1,7 +1,9 @@
 # Daily videos (docs/VIDEO_PIPELINE_PLAN.md): rendered at 06:00 Zurich time, video-deliver.yml sends them at 07:00.
 # Started by the Cloudflare Worker in scheduler/ (GitHub's own cron was hours late), with morning=true:
-#   daily-result for yesterday (the board is final), daily-teaser for today's mountain,
-#   on Mondays also the endless-week video of the week before.
+#   race-recap for yesterday (the board is final), mountain-pov for today's mountain, a race room video (multiplayer:
+#   room-race, room-duel or room-photo, taking turns by the date) on today's mountain,
+#   on Mondays also endless-tricks of the week before.
+# Stashed (since 2026-12-08, by hand only): daily-result, daily-teaser, endless-week.
 # One job per video (in parallel): a video renders in ~10-20 min without a GPU, all of them in one job would not fit.
 # Secrets: BACKEND_URL, VIDEO_API_TOKEN, GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (see docs/video-pipeline/SETUP.md)
 name: Video render
@@ -12,10 +14,10 @@ on:
       type:
         description: Which video
         type: choice
-        options: [all, daily-result, daily-teaser, endless-week]
+        options: [all, race-recap, mountain-pov, room, room-race, room-duel, room-photo, endless-tricks, daily-result, daily-teaser, endless-week]
         default: all
       date:
-        description: 'YYYY-MM-DD (empty = default: result today, teaser tomorrow, endless the week of yesterday)'
+        description: 'YYYY-MM-DD (empty = default: recap today, pov and room tomorrow, endless the week of yesterday)'
         required: false
         default: ''
       deliver:
@@ -23,7 +25,7 @@ on:
         type: boolean
         default: false
       morning:
-        description: 'Morning run (the scheduler): result of yesterday, teaser of today, endless on Mondays'
+        description: 'Morning run (the scheduler): recap of yesterday, pov and room of today, endless on Mondays'
         type: boolean
         default: false
 
@@ -49,8 +51,8 @@ jobs:
         run: |
           if [ "$MORNING" = "true" ]; then
             # the UTC game day: yesterday's result is final, today's mountain is the teaser
-            videos=$(jq -cn --arg y "$(date -u -d yesterday +%F)" --arg t "$(date -u +%F)" '[{type: "daily-result", date: $y}, {type: "daily-teaser", date: $t}]')
-            if [ "$(date -u +%u)" = "1" ]; then videos=$(echo "$videos" | jq -c '. + [{type: "endless-week", date: ""}]'); fi
+            videos=$(jq -cn --arg y "$(date -u -d yesterday +%F)" --arg t "$(date -u +%F)" '[{type: "race-recap", date: $y}, {type: "mountain-pov", date: $t}, {type: "room", date: $t}]')
+            if [ "$(date -u +%u)" = "1" ]; then videos=$(echo "$videos" | jq -c '. + [{type: "endless-tricks", date: ""}]'); fi
             echo "videos=$videos" >> "$GITHUB_OUTPUT"; echo "$videos"; exit 0
           fi
           if [ -n "$DATE" ] && ! [[ "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then echo "date must be YYYY-MM-DD" >&2; exit 1; fi
@@ -58,11 +60,8 @@ jobs:
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$TYPE" != "all" ]; then
             videos=$(jq -cn --arg t "$TYPE" --arg d "$DATE" '[{type: $t, date: $d}]')
           else
-            videos=$(jq -cn --arg d "$DATE" --arg n "$next" '[{type: "daily-result", date: $d}, {type: "daily-teaser", date: $n}]')
-            # a manual "all": also the endless week before
-            if [ "$EVENT" != "schedule" ]; then
-              videos=$(echo "$videos" | jq -c --arg d "$DATE" '. + [{type: "endless-week", date: $d}]')
-            fi
+            # a manual "all": the morning set for that day, and the endless week before
+            videos=$(jq -cn --arg d "$DATE" --arg n "$next" '[{type: "race-recap", date: $d}, {type: "mountain-pov", date: $n}, {type: "room", date: $n}, {type: "endless-tricks", date: $d}]')
           fi
           echo "videos=$videos" >> "$GITHUB_OUTPUT"
           echo "$videos"
