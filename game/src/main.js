@@ -11,6 +11,7 @@ import { createApi } from './api.js';
 import './legal.js';
 import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
 import { roomLink } from './room.js';
+import { badgeTiers, TIER_NAMES } from './badges.js';
 import { initReplay } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
@@ -851,6 +852,7 @@ async function refreshBoards() {
       try { lbFriends[m] = await api.listFriends(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbFriends[m] = lbFriends[m] || []; }
     }
     try { friendsData = await api.friends(); } catch (e) {}
+    loadQuests();
   }
   updateFriendBadge();
   renderBoard();
@@ -883,6 +885,62 @@ function renderBoard() {
     li.append(a, n, ld, v); list.appendChild(li);
   });
   if (lonely) note('Compare your times with friends:', 'Add friends →');
+}
+// ---------- daily quests (QuestService) and badges (badges.js) ----------
+let questsData = null;
+async function loadQuests() {
+  if (!api || api.kind !== 'rest' || !LS.get('dd2:token') || !api.quests) { questsData = null; renderQuestLine(); return; }
+  try { questsData = await api.quests(); } catch (e) { /* keep what we had */ }
+  renderQuestLine(); if (!$('questPanel').hidden) renderQuests();
+}
+function renderQuestLine() {
+  const q = questsData, b = $('questBtn'); b.hidden = !q;
+  if (!q) return;
+  const n = q.quests.filter(x => x.done).length;
+  $('questCount').textContent = n === 3 ? '✓ all done' : `${n} / 3`; b.classList.toggle('all', n === 3);
+}
+function renderQuests() {
+  const q = questsData, ul = $('questList'); ul.textContent = '';
+  if (!q) { $('questMsg').textContent = 'Quests need the online leaderboard.'; return; }
+  $('questMsg').textContent = '';
+  const li = (cls, text, reward, pct, note) => {
+    const l = document.createElement('li'); l.className = cls;
+    const t = document.createElement('span'); t.className = 'qt'; t.textContent = text;
+    const r = document.createElement('span'); r.className = 'qr'; r.textContent = `+${reward} coins`;
+    const bar = document.createElement('span'); bar.className = 'qbar'; const i = document.createElement('i'); i.style.width = `${Math.round(pct * 100)}%`; bar.appendChild(i);
+    const n = document.createElement('span'); n.className = 'qn'; n.textContent = note;
+    l.append(t, r, bar, n); ul.appendChild(l);
+  };
+  for (const x of q.quests) li(x.done ? 'done' : '', x.text, x.reward, x.done ? 1 : x.progress / x.target, x.done ? 'Done – coins paid' : `${fmt(x.progress)} / ${fmt(x.target)}`);
+  const n = q.quests.filter(x => x.done).length;
+  li('bonus' + (q.bonusDone ? ' done' : ''), 'Bonus: all three', q.bonus, n / 3, q.bonusDone ? 'Done – coins paid' : `${n} / 3 quests`);
+  const h = Math.max(0, Math.floor(q.endsInMs / 3600000)), mi = Math.max(0, Math.floor(q.endsInMs / 60000) % 60);
+  $('questEnds').textContent = `New quests in ${h} h ${mi} min`;
+}
+function openQuests() { showSettings(false); $('menu').hidden = true; $('questPanel').hidden = false; renderQuests(); loadQuests(); }
+function closeQuests() { $('questPanel').hidden = true; $('menu').hidden = false; }
+// the badges grid on a stats card; yours also shows how far the next tier is
+function renderBadges(box, stats, self) {
+  box.textContent = '';
+  for (const b of badgeTiers(stats)) {
+    if (!self && !b.tier) continue; // a friend's card: only what they have
+    const d = document.createElement('div'), i = document.createElement('i'), w = document.createElement('div'), n = document.createElement('b'), s = document.createElement('small');
+    d.className = 'badge t' + b.tier; d.title = `${b.name}: ${b.tiers.map((t, k) => `${TIER_NAMES[k + 1]} ${fmt(t)}`).join(' · ')} ${b.unit}`;
+    i.textContent = b.icon; n.textContent = b.name;
+    s.textContent = (b.tier ? TIER_NAMES[b.tier] : 'Locked') + (self && b.next != null ? ` · ${fmt(b.value)} / ${fmt(b.next)}` : '');
+    w.append(n, s); d.append(i, w); box.appendChild(d);
+  }
+  if (!box.children.length) { const p = document.createElement('small'); p.textContent = 'No badges yet.'; p.style.opacity = '.8'; box.appendChild(p); }
+}
+// after a run: new badge tiers since last time (the first look only remembers them)
+async function newBadges() {
+  const id = LS.get('dd2:pid'); if (!id || !api || api.kind !== 'rest') return [];
+  let j; try { j = await api.friendStats(id); } catch (e) { return []; }
+  const now = Object.fromEntries(badgeTiers(j.stats).map(b => [b.id, b.tier]));
+  let seen = null; try { seen = JSON.parse(LS.get('dd2:badges') || 'null'); } catch (e) {}
+  LS.set('dd2:badges', JSON.stringify(now));
+  if (!seen) return [];
+  return badgeTiers(j.stats).filter(b => b.tier > (seen[b.id] || 0));
 }
 // ---------- friends panel: your code, requests in and out, your friends ----------
 function updateFriendBadge() {
@@ -942,7 +1000,7 @@ async function openFriendCard(f) {
   closeFriendCard();
   const self = f.playerId === LS.get('dd2:pid');
   $('friendsMain').hidden = true; $('friendCardBox').hidden = false; $('fcRemove').hidden = self;
-  $('fcName').textContent = f.name; $('fcStats').textContent = ''; $('fcMsg').textContent = 'Loading …'; $('fcMsg').classList.remove('err');
+  $('fcName').textContent = f.name; $('fcStats').textContent = ''; $('fcBadges').textContent = ''; $('fcMsg').textContent = 'Loading …'; $('fcMsg').classList.remove('err');
   card = { id: f.playerId, name: f.name };
   $('fcRemove').onclick = () => { closeFriendCard(); friendDo(() => api.removeFriend(f.playerId), `${f.name} removed.`); };
   let j;
@@ -964,6 +1022,7 @@ async function openFriendCard(f) {
     ['Rides on', { ski: 'Skis', snowboard: 'Snowboard', sled: 'Sled' }[lookItem(j.look, 'ride').ride || 'ski']],
   ];
   for (const [k, v] of cells) { const div = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.innerHTML = v; div.append(dt, dd); $('fcStats').appendChild(div); }
+  renderBadges($('fcBadges'), s, self);
   // the 3D figure: its own small renderer, gone again when the card closes
   try {
     const r = new THREE.WebGLRenderer({ canvas: $('fcCanvas'), alpha: true, antialias: true });
@@ -1567,13 +1626,14 @@ async function settleRun() {
   profile.coins += S.coins;
   const submit = m === 'daily' ? (finished ? { mode: m, key: TODAY, value: S.finishMs } : null) : { mode: m, key: WEEK, value: score };
   const base = { distance: S.maxD, coins: S.coins, durationMs: S.t * 1000, name: profile.name };
-  let submitErr = null;
+  let submitErr = null, runRes = null;
+  $('overQuest').hidden = true; $('overQuest').textContent = '';
   try {
     if (api) {
       // the trace of the run (trace.js) goes with every result; the server keeps it if the run makes the top 100
-      const trace = submit ? await encodeTrace(S.tr, { seed: S.seed, mode: m }).catch(() => null) : null;
+      const trace = await encodeTrace(S.tr, { seed: S.seed, mode: m }).catch(() => null);
       const runId = await runReqNow;
-      await api.finishRun(submit ? { ...submit, runId, ...base, trace } : { runId, mode: m, key: TODAY, value: 0, ...base, coinsOnly: true });
+      runRes = await api.finishRun(submit ? { ...submit, runId, ...base, trace } : { runId, mode: m, key: TODAY, value: 0, ...base, coinsOnly: true, trace });
       await refreshBoards();
     }
   } catch (e) { submitErr = e; }
@@ -1588,6 +1648,11 @@ async function settleRun() {
     const pb = mine && mine.value !== submit.value ? ` · Your best: ${m === 'daily' ? fmtTime(mine.value) : fmt(mine.value)}` : ' · New personal best!';
     $('overRank').textContent = `Rank ${rank} of ${total}${m === 'endless' ? ' this week' : ' today'}${pb}`;
   }
+  // daily quests this run finished (coins already paid on the server) and new badges
+  const done = (runRes && runRes.quests) || [], lines = done.map(q => `✓ ${q.id === 'bonus' ? 'Bonus' : 'Quest'}: ${q.text} · +${q.reward} coins`);
+  if (done.length) { profile.coins += done.reduce((a, q) => a + q.reward, 0); renderMenu(); }
+  if (!submitErr) for (const b of await newBadges()) lines.push(`${b.icon} New badge: ${b.name} · ${TIER_NAMES[b.tier]}`);
+  if (st === S && lines.length) { const p = $('overQuest'); for (const t of lines) { const sp = document.createElement('span'); sp.textContent = t; p.appendChild(sp); } p.hidden = false; }
 }
 addEventListener('pagehide', () => { settleRun(); }); // leaving with an unused revive offer still books the coins
 
@@ -1759,6 +1824,8 @@ $('tabRooms').onclick = () => { lbTab = 'rooms'; renderBoard(); };
 $('scopeAll').onclick = () => { lbScope = 'all'; renderBoard(); };
 $('scopeFriends').onclick = () => { lbScope = 'friends'; renderBoard(); };
 $('friendsBtn').onclick = openFriends;
+$('questBtn').onclick = openQuests;
+$('questBack').onclick = closeQuests;
 $('friendsBack').onclick = () => (card ? closeFriendCard() : closeFriends()); // from a card: back to the list
 $('myStats').onclick = () => { const id = LS.get('dd2:pid'); if (id) openFriendCard({ playerId: id, name: profile.name || 'You' }); };
 $('copyCode').onclick = async () => {

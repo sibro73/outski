@@ -93,7 +93,26 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 /* ---------- play with friends / friends / pop-ups / watching: the start screen's language ----------
    no boxes: white type with the soft dark shade over the darkened slope, rows like the results board (dotted leaders),
    slanted buttons like Daily / Endless, codes typed on underlines like the name */
-#roomPanel,#friendsPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(18px,6vh,64px) 14px 24px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 60% 85% at 50% 45%,rgba(7,15,30,.72),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2)),linear-gradient(rgba(7,15,30,.35),rgba(7,15,30,0) 30%)}
+#roomPanel,#friendsPanel,#questPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(18px,6vh,64px) 14px 24px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 60% 85% at 50% 45%,rgba(7,15,30,.72),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2)),linear-gradient(rgba(7,15,30,.35),rgba(7,15,30,0) 30%)}
+#questBtn{display:block;margin:2px auto 0;border:0;background:none;color:#fff;cursor:pointer;padding:6px 10px;font:800 16px/1 'Barlow Condensed',sans-serif;letter-spacing:.16em;text-transform:uppercase;text-shadow:var(--shade)}
+#questBtn b{color:#ffd24a;margin-left:6px}#questBtn.all b{color:#7ee0a0}
+.qlist{list-style:none;margin:8px 0 0;padding:0;text-align:left}
+.qlist li{display:grid;grid-template-columns:1fr auto;gap:6px 14px;align-items:baseline;padding:12px 0;border-bottom:2px dotted rgba(255,255,255,.3)}
+.qlist .qt{font:italic 800 22px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.qlist .qr{font:800 18px/1 'Barlow Condensed',sans-serif;color:#ffd24a;white-space:nowrap}
+.qlist .qbar{grid-column:1/-1;position:relative;height:8px;background:rgba(255,255,255,.18);transform:skewX(-18deg)}
+.qlist .qbar i{position:absolute;inset:0 auto 0 0;background:var(--red)}
+.qlist .qn{grid-column:1/-1;font:600 13px Barlow,sans-serif;opacity:.85}
+.qlist li.done .qt{color:#7ee0a0}.qlist li.done .qbar i{background:#3fbf6f}.qlist li.done .qr::before{content:'✓ ';color:#7ee0a0}
+.qlist li.bonus .qt{font-size:19px;opacity:.9}
+#overQuest{margin:10px 0 0;font:800 17px/1.35 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#7ee0a0}
+#overQuest span{display:block}
+.badges{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 14px;margin-top:6px}
+.badge{display:flex;gap:9px;align-items:center;text-align:left}
+.badge i{font:normal 30px/1 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif;filter:drop-shadow(0 2px 5px rgba(5,12,24,.45))}
+.badge b{display:block;font:italic 800 18px/1 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.badge small{display:block;margin-top:2px;font:600 12px Barlow,sans-serif;opacity:.85}
+.badge.t0{opacity:.45}.badge.t0 i{filter:grayscale(1)}.badge.t1 b{color:#f0a46a}.badge.t2 b{color:#e6edf4}.badge.t3 b{color:#ffd24a}
 .rcard{width:min(540px,100%);margin:auto 0;text-align:center;animation:popIn .25s ease-out}
 @keyframes popIn{from{opacity:0;transform:translateY(10px)}}
 .rcard h2{margin:0;font:italic 800 clamp(46px,9vw,76px)/.88 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.035em}
@@ -426,6 +445,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
       </div>
       <ol id="lbList"><li class="empty">Loading leaderboard …</li></ol>
     </div>
+    <button id="questBtn" type="button" hidden>📜 Daily quests<b id="questCount">0 / 3</b></button>
     <nav class="go" aria-label="Play">
       <button id="dailyBtn"><b>Daily</b><small id="dailyBest">Same map for all</small></button>
       <button id="endlessBtn"><b>Endless</b><small id="endlessBest">New map each run</small></button>
@@ -454,6 +474,15 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   </form>
 </section>
 
+<section id="questPanel" hidden aria-label="Daily quests">
+  <div class="rcard">
+    <h2>Daily quests</h2>
+    <p class="sub">Three new ones every day, the same for everybody. Each pays coins right away – all three a bonus.</p>
+    <ul class="qlist" id="questList"></ul>
+    <p class="msg" id="questMsg" role="status"></p>
+    <div class="rbtns"><button class="lnk" type="button" id="questBack">← Back</button><span class="lnk" id="questEnds"></span></div>
+  </div>
+</section>
 <section id="friendsPanel" hidden aria-label="Friends">
   <div class="rcard">
     <div id="friendsMain">
@@ -476,6 +505,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
         <p id="fcName"></p>
         <canvas id="fcCanvas" width="400" height="500" aria-hidden="true"></canvas>
         <dl class="stats" id="fcStats"></dl>
+        <div class="badges" id="fcBadges"></div>
       </div>
       <p class="msg" id="fcMsg" role="status"></p>
     </div>
@@ -521,6 +551,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   <p class="big" id="overBig">0:00.00</p>
   <p id="overSub"></p>
   <p id="overRank"></p>
+  <p id="overQuest" hidden></p>
   <p class="row"><i class="coin"></i><span id="overCoins">0</span><small>coins</small></p>
   <div id="overRoom" hidden><h3 id="overRoomHead">Room</h3><ol id="overRoomList"></ol><div class="emotes" aria-label="React (keys 1–6)"></div></div>
   <div class="acts">

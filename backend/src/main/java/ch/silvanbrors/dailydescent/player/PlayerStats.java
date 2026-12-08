@@ -1,6 +1,7 @@
 package ch.silvanbrors.dailydescent.player;
 
 import ch.silvanbrors.dailydescent.config.GameClock;
+import ch.silvanbrors.dailydescent.quest.QuestService;
 import java.util.Collection;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,10 +13,12 @@ public class PlayerStats {
 
     private final JdbcTemplate jdbc;
     private final GameClock clock;
+    private final QuestService quests;
 
-    public PlayerStats(JdbcTemplate jdbc, GameClock clock) {
+    public PlayerStats(JdbcTemplate jdbc, GameClock clock, QuestService quests) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.quests = quests;
     }
 
     /** A run was started. */
@@ -38,6 +41,7 @@ public class PlayerStats {
             if (jdbc.update("UPDATE room_weeks SET races = races + 1, wins = wins + ? WHERE player_id = ? AND week = ?", win, id, week) == 0) {
                 jdbc.update("INSERT INTO room_weeks (player_id, week, races, wins) VALUES (?, ?, 1, ?)", id, week, win);
             }
+            quests.onRoomRace(id);
         }
     }
 }

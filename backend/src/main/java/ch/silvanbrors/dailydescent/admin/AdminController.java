@@ -39,7 +39,7 @@ public class AdminController {
 
     static final String TOKEN_HEADER = "X-Admin-Token";
     /** Tables holding rows of a player (column player_id). Add new ones here, e.g. run traces, so deletion stays complete. */
-    static final List<String> PLAYER_TABLES = List.of("run_sessions", "daily_best", "endless_best", "run_trace");
+    static final List<String> PLAYER_TABLES = List.of("run_sessions", "daily_best", "endless_best", "run_trace", "room_weeks", "daily_quests");
 
     private final JdbcTemplate jdbc;
     private final GameClock clock;
