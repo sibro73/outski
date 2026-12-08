@@ -971,6 +971,52 @@ await test('a finished run is submitted with its trace (REST backend)', async ()
   }
 });
 
+await test('friends: code, requests, friends leaderboard (REST backend)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const st = { friends: [], incoming: [{ playerId: 'p2', name: 'Ben' }], outgoing: [], sent: null };
+  const view = () => ({ code: 'ABC234', friends: st.friends, incoming: st.incoming, outgoing: st.outgoing });
+  const fake = route => {
+    const u = new URL(route.request().url()), m = route.request().method(), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/friends' && m === 'GET') return json(view());
+    if (u.pathname === '/api/friends' && m === 'POST') { st.sent = JSON.parse(route.request().postData()).code; st.outgoing = [{ playerId: 'p3', name: 'Cleo' }]; return json(view()); }
+    if (u.pathname === '/api/friends/p2/accept' && m === 'POST') { st.friends = [{ playerId: 'p2', name: 'Ben' }]; st.incoming = []; return json(view()); }
+    if (u.pathname === '/api/friends/leaderboard/daily') return json(st.friends.length ? [{ playerId: 'p2', name: 'Ben', value: 48000 }, { playerId: 'pid', name: 'Tester', value: 52000 }] : [{ playerId: 'pid', name: 'Tester', value: 52000 }]);
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && document.getElementById('backendNote').textContent === 'Leaderboard live');
+    await page.waitForFunction(() => !document.getElementById('friendBadge').hidden);
+    const badge = await ev(() => document.getElementById('friendBadge').textContent);
+    assert(badge === '1', `badge should count the request, got ${badge}`);
+    // the panel: code, the request, accept it, send one
+    await ev(() => document.getElementById('scopeFriends').click());
+    await ev(() => document.querySelector('#lbList .lnk').click()); // "Add friends" while you have none
+    await page.waitForFunction(() => document.getElementById('myCode').textContent === 'ABC234');
+    await ev(() => [...document.querySelectorAll('#incomingList .lnk')].find(b => b.textContent === 'Accept').click());
+    await page.waitForFunction(() => document.getElementById('friendsList').textContent.includes('Ben'));
+    await ev(() => { document.getElementById('friendCodeInput').value = 'xyz 789'; document.getElementById('addFriendForm').requestSubmit(); });
+    await page.waitForFunction(() => document.getElementById('outgoingList').textContent.includes('Cleo'));
+    assert(st.sent === 'xyz 789', `the code was not sent as typed: ${st.sent}`);
+    const msg = await ev(() => document.getElementById('friendsMsg').textContent);
+    // back to the board: only you and your friends, no mock riders
+    await ev(() => document.getElementById('friendsBack').click());
+    await page.waitForFunction(() => document.getElementById('lbList').textContent.includes('Ben'));
+    const rows = await ev(() => [...document.querySelectorAll('#lbList li:not(.empty) .nm')].map(e => e.textContent));
+    assert(rows.length === 2 && rows[0] === 'Ben' && rows[1] === 'Tester (you)', `friends board ${JSON.stringify(rows)}`);
+    return `badge 1, accepted Ben, sent a request ("${msg}"), board ${rows.join(' / ')}`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
+    await page.reload(); await page.waitForFunction(() => window.__dd); // offline again for the tests below
+  }
+});
+
 await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {
   const r = await ev(FIN => {
     const D = __dd, ro = D.roster('daily').slice().sort((a, b) => a.final - b.final), map = D.dailySeed;
