@@ -234,7 +234,7 @@ function readInput() {
 }
 
 // ---------- game state ----------
-let boostVis = 0, startYaw0 = 0, startT = 0; // boost look 0..1; skier yaw in the menu and run time when the run started (the skier turns from it)
+let boostVis = 0; // boost look 0..1
 let phase = 'menu', mode = 'daily', st;
 let overShownT = 0; // overT when the result appeared (keys right before that do not restart)
 let overT = 0, overReason = '', shake = 0, lastIn = { steer: 0 }, clock = 0, lean = 0, tuckAmt = 0, acc = 0;
@@ -805,7 +805,6 @@ function startRun(m, seed) { // seed only used by tests
   tutorialStart();
   fall = null;
   mode = m;
-  startYaw0 = skier.rotation.y; startT = clock;
   setupWorld(seed || (mode === 'daily' ? MAP_SEED : 'endless-' + Math.floor(Math.random() * 1e9)), mode === 'daily');
   ghostData = mode === 'daily' ? loadGhost() : null; // endless gets a new map every run, so no ghost there
   const runName = profile.name;
@@ -815,10 +814,11 @@ function startRun(m, seed) { // seed only used by tests
   $('menu').hidden = true; $('over').hidden = true; $('namePanel').hidden = true; $('hud').hidden = false;
   document.body.dataset.mode = mode;
   $('ghostDelta').hidden = true; avaX = 0;
-  // no intro: you start riding right away, the avalanche already loose behind you; the camera glides from the menu view
-  // behind the skier (the play camera follows smoothly). The slope ahead is built now, not in the first seconds of riding.
+  // no intro: you start riding right away, the avalanche already loose behind you, the camera right behind the skier
+  // (no flight from wherever it was, e.g. where the last run ended). The slope ahead is built now, not while riding.
   st.aD = -60; st.growth = 1; st.v = 12; jumpQ = false; acc = 0;
   ensureChunks(st.d - 90, st.d + Math.min(320, pal.ff + 40), st.d);
+  const tp = tpTarget(); camPos.copy(tp.pos); camLook.copy(tp.look); camera.position.copy(tp.pos); camera.lookAt(tp.look);
   phase = 'play';
   tutShow('start');
 }
@@ -1221,9 +1221,7 @@ function frame(nowT) {
     const tgtLean = st.stun > 0 || st.air ? 0 : -st.sv * 0.4 * Math.min(1, st.v / 12);
     lean = lerp(lean, tgtLean * Math.cos(st.swY), 1 - Math.exp(-dt * 10)); // backwards the body is turned, so it leans the other way
     tuckAmt = lerp(tuckAmt, st.air ? 1 : 0, 1 - Math.exp(-dt * 10)); // crouch in the air
-    const startK = ease(clamp((clock - startT) / 0.6, 0, 1)); // the first moment: turn from the menu preview pose
     skier.rotation.set((st.air ? -Math.atan(slopeAt(st.d)) * 0.5 : -Math.atan(st.drop)) * Math.cos(st.swY) - (st.air ? st.flip : 0), -(st.th + st.spin) + st.swY, st.air ? -(st.roll || 0) : 0, 'YXZ');
-    if (startK < 1 && phase === 'play') skier.rotation.y = lerp(startYaw0, skier.rotation.y, startK);
     const wob = phase === 'play' && st.wob > 0.2 ? Math.sin(clock * 28) * 0.14 * st.wob : 0; // moguls
     body.rotation.set(-tuckAmt * 0.35 + (st.stun > 0 ? Math.sin(st.stun * 18) * 0.4 : 0) + wob, 0, lean + wob * 0.6);
     if (wob) shake = Math.max(shake, 0.1 * st.wob);
