@@ -132,22 +132,4 @@ PROPS.snowman = [{ geo: merge([new THREE.SphereGeometry(0.62, 12, 9).translate(0
   { geo: new THREE.ConeGeometry(0.07, 0.4, 8).rotateX(-Math.PI / 2).translate(0, 1.98, -0.45), mat: matCarrot },
   { geo: merge([new THREE.SphereGeometry(0.05, 6, 5).translate(-0.11, 2.08, -0.28), new THREE.SphereGeometry(0.05, 6, 5).translate(0.11, 2.08, -0.28), ...[0, 1, 2].map(k => new THREE.SphereGeometry(0.05, 6, 5).translate(0, 1.25 + k * 0.17, -0.44))]), mat: matCoal }];
 
-// ---------- moving obstacles (individual meshes, shared geometry) ----------
-const NPC = { legs: box(0.32, 0.7, 0.18, 0, 0.4, 0), body: new THREE.CapsuleGeometry(0.21, 0.4, 4, 8).translate(0, 1.05, 0), head: new THREE.SphereGeometry(0.16, 10, 8).translate(0, 1.5, 0),
-  skis: merge([box(0.09, 0.04, 1.6, -0.13, 0.02, 0), box(0.09, 0.04, 1.6, 0.13, 0.02, 0)]) };
-const npcJackets = [0x1f5fd0, 0x2f9e44, 0xf2c21b, 0x8e44ad].map(c => M(c)), matPants = M(0x22262b), matHelmet = M(0xf4f4f4);
-function makeNpcSkier(k) {
-  const g = new THREE.Group();
-  for (const [geo, mat] of [[NPC.legs, matPants], [NPC.body, npcJackets[k % npcJackets.length]], [NPC.head, matHelmet], [NPC.skis, matSteel]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); }
-  return g;
-}
-// snowmobile, driving along local +x
-const SLED = { body: merge([box(2.2, 0.55, 1.0, 0, 0.6, 0), box(0.9, 0.5, 0.9, -0.3, 1.0, 0)]), glass: box(0.1, 0.45, 0.8, 0.45, 1.2, 0).rotateZ(-0.4),
-  track: box(1.6, 0.45, 0.8, -0.35, 0.25, 0), skis: merge([box(1.1, 0.06, 0.12, 0.95, 0.05, -0.4), box(1.1, 0.06, 0.12, 0.95, 0.05, 0.4)]), rider: merge([box(0.4, 0.7, 0.5, -0.35, 1.55, 0), new THREE.SphereGeometry(0.2, 10, 8).translate(-0.3, 2.05, 0)]) };
-function makeSnowmobile() {
-  const g = new THREE.Group();
-  for (const [geo, mat] of [[SLED.body, matRedPaint], [SLED.glass, matGlassBlue], [SLED.track, matDarkSteel], [SLED.skis, matSteel], [SLED.rider, matDarkSteel]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); }
-  return g;
-}
-
-export { CAR_COLORS, CAR_TYPES, PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable, makeNpcSkier, makeSnowmobile };
+export { CAR_COLORS, CAR_TYPES, PROPS, CHURCH, matWater, matSnowBridge, matLip, matCable };

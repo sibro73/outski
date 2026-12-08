@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
-import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
+import { HOUSE, HOUSE_TYPES, roofOff } from './houses.js';
+import { makeDeer, makeNpcSkier, makeSnowmobile } from './movers.js';
+import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, coinStarGeo, matCoinStar, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, STD, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
 import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';

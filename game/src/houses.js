@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { matDeer, matWhite } from './render.js';
 import { S, height } from './world.js';
 // ---------- chalets ----------
 // Two kinds share one model. Rideable chalets are dug into the slope: the uphill roof edge sits at snow level,
@@ -68,19 +67,4 @@ const houseParts = ({ balcony, barn }) => {
 };
 const HOUSE_TYPES = [houseParts({ balcony: true }), houseParts({ balcony: false }), houseParts({ barn: true })];
 
-const DEER = { body: new THREE.BoxGeometry(1.15, 0.5, 0.42), neck: new THREE.BoxGeometry(0.22, 0.55, 0.2), head: new THREE.BoxGeometry(0.38, 0.22, 0.2), tail: new THREE.BoxGeometry(0.12, 0.14, 0.3), leg: new THREE.BoxGeometry(0.08, 0.82, 0.08) };
-function makeDeer() {
-  const g = new THREE.Group(), legs = [];
-  const add = (geo, mat, x, y, z, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  add(DEER.body, matDeer, 0, 1.05, 0);
-  add(DEER.neck, matDeer, 0.55, 1.4, 0).rotation.z = -0.5;
-  add(DEER.head, matDeer, 0.8, 1.68, 0);
-  add(DEER.tail, matWhite, -0.6, 1.15, 0);
-  for (const [lx, lz] of [[0.45, 0.15], [0.45, -0.15], [-0.45, 0.15], [-0.45, -0.15]]) {
-    const pivot = new THREE.Group(); pivot.position.set(lx, 0.82, lz); g.add(pivot);
-    add(DEER.leg, matDeer, 0, -0.41, 0, pivot); legs.push(pivot);
-  }
-  return { g, legs };
-}
-
-export { HOUSE, roofLocalY, roofOff, HOUSE_TYPES, DEER, makeDeer };
+export { HOUSE, roofLocalY, roofOff, HOUSE_TYPES };

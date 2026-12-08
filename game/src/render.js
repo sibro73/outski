@@ -55,7 +55,6 @@ const matRock = STD(0xffffff, { roughness: 0.95, flatShading: true, vertexColors
 const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5bd35, metalness: 0.4, roughness: 0.3, emissive: 0xf0a000, emissiveIntensity: 0.55 }); // glows gold in the shade too
 const matCoinStar = new THREE.MeshStandardMaterial({ color: 0xfff0a8, metalness: 0.55, roughness: 0.2, emissive: 0xffc640, emissiveIntensity: 0.55, flatShading: true }); // the embossed star, lighter
 const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
-const matDeer = STD(0x8a5a33, { flatShading: true }), matWhite = STD(0xf4efe6);
 const OVERLAY = { polygonOffset: true, side: THREE.DoubleSide };
 // roads: one texture tile = 8 m of road (u along the road in metres, v across): grainy asphalt, white edge lines,
 // a dashed yellow centre line and a bit of snow blown onto the edges
@@ -216,4 +215,4 @@ const sfGeo = new THREE.BufferGeometry(); sfGeo.setAttribute('position', new THR
 const snowfall = new THREE.Points(sfGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.9, depthWrite: false }));
 snowfall.frustumCulled = false; scene.add(snowfall);
 
-export { coinStarGeo, matCoinStar, matZebra, matKerb, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, matDeer, matWhite, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
+export { coinStarGeo, matCoinStar, matZebra, matKerb, flagGeo, lipStripeGeo, RAMP_MATS, rockCapGeo, TREES, matPiste, peaks, renderer, canvas, scene, camera, hemi, sun, canvasTex, skyTex, puffTex, checkerTex, bannerTex, pal, applyPalette, STD, matSnow, matTrunk, matFol, matCap, matRock, matCoin, matRamp, matOrange, matRed, OVERLAY, matRoad, trunkGeo, folGeo, capGeo, rockGeo, coinGeo, poleGeo, finishPostGeo, finishBannerGeo, matBanner, finishBannerMats, matFinish, rampGeo, PALETTES, SFN, sfPos, sfGeo, snowfall };
