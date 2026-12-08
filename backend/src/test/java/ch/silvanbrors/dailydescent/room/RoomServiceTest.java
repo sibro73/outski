@@ -1,0 +1,149 @@
+package ch.silvanbrors.dailydescent.room;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RoomServiceTest {
+
+    record Sent(UUID to, Map<String, Object> msg) {
+    }
+
+    long now = 1_000_000;
+    final List<Sent> sent = new ArrayList<>();
+    RoomService rooms;
+
+    @BeforeEach
+    void setUp() {
+        rooms = new RoomService(() -> now);
+        rooms.setOutbox((to, msg) -> sent.add(new Sent(to, msg)));
+    }
+
+    RoomService.PlayerInfo player(String name) {
+        return new RoomService.PlayerInfo(UUID.randomUUID(), name, Map.of("jacket", "jacket-red"));
+    }
+
+    Map<String, Object> last(UUID to, String type) {
+        for (int i = sent.size() - 1; i >= 0; i--) if (sent.get(i).to().equals(to) && type.equals(sent.get(i).msg().get("t"))) return sent.get(i).msg();
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> list(Map<String, Object> room, String key) {
+        return (List<Map<String, Object>>) room.get(key);
+    }
+
+    String create(RoomService.PlayerInfo host, String mode) {
+        rooms.create(host, mode);
+        return (String) last(host.id(), "room").get("code");
+    }
+
+    @Test
+    void createJoinStartRaceResults() {
+        var anna = player("Anna"); var ben = player("Ben");
+        String code = create(anna, "daily");
+        assertTrue(code.matches("[A-HJKMNP-Z2-9]{6}"), code);
+        rooms.join(ben, code.toLowerCase());
+        assertEquals(2, list(last(anna.id(), "room"), "players").size());
+        assertEquals(anna.id().toString(), last(ben.id(), "room").get("host"));
+
+        rooms.start(ben.id()); // not the host
+        assertEquals("Only the host can start", last(ben.id(), "error").get("message"));
+        rooms.start(anna.id());
+        Map<String, Object> go = last(ben.id(), "go");
+        assertEquals(1, go.get("round"));
+        assertEquals(RoomService.COUNTDOWN_MS, go.get("inMs"));
+        assertNull(go.get("seed")); // daily: today's mountain
+        assertEquals("race", last(anna.id(), "room").get("state"));
+
+        // positions go to the others only, numbers only, not too often
+        sent.clear();
+        rooms.position(anna.id(), Map.of("x", 1.234, "d", 50.5, "y", 0, "hack", "<script>"));
+        assertEquals(1, sent.size());
+        Map<String, Object> pos = sent.get(0).msg();
+        assertEquals(ben.id(), sent.get(0).to());
+        assertEquals(1.23, pos.get("x"));
+        assertNull(pos.get("hack"));
+        rooms.position(anna.id(), Map.of("x", 2));
+        assertEquals(1, sent.size()); // within 60 ms: dropped
+        now += 100;
+        rooms.position(anna.id(), Map.of("x", 2));
+        assertEquals(2, sent.size());
+
+        // both finish: results, fastest first, a DNF last
+        rooms.done(anna.id(), 52_000, false);
+        assertEquals("race", last(ben.id(), "room").get("state"));
+        rooms.done(ben.id(), 30_000, true);
+        Map<String, Object> room = last(anna.id(), "room");
+        assertEquals("results", room.get("state"));
+        List<Map<String, Object>> res = list(room, "results");
+        assertEquals("Anna", res.get(0).get("name"));
+        assertEquals(true, res.get(1).get("out"));
+    }
+
+    @Test
+    void endlessRoundsHaveTheirOwnMapAndHighestScoreWins() {
+        var a = player("A"); var b = player("B");
+        String code = create(a, "endless");
+        rooms.join(b, code);
+        rooms.start(a.id());
+        String seed1 = (String) last(b.id(), "go").get("seed");
+        assertTrue(seed1.matches("endless-\\d+"), seed1);
+        rooms.done(a.id(), 1200, true);
+        rooms.done(b.id(), 5400, true);
+        assertEquals("B", list(last(a.id(), "room"), "results").get(0).get("name"));
+        rooms.start(a.id()); // next round
+        assertEquals(2, last(a.id(), "go").get("round"));
+        assertNotNull(last(a.id(), "go").get("seed"));
+    }
+
+    @Test
+    void fullRoomsHostHandoverAndCleanup() {
+        var host = player("Host");
+        String code = create(host, "daily");
+        List<RoomService.PlayerInfo> others = new ArrayList<>();
+        for (int i = 0; i < RoomService.MAX_PLAYERS - 1; i++) { var p = player("P" + i); others.add(p); rooms.join(p, code); }
+        var late = player("Late");
+        rooms.join(late, code);
+        assertEquals("This room is full (8 players)", last(late.id(), "error").get("message"));
+        rooms.join(late, "NOPE22");
+        assertEquals("No room with this code", last(late.id(), "error").get("message"));
+
+        rooms.leave(host.id()); // the next one becomes host
+        assertEquals(others.get(0).id().toString(), last(others.get(1).id(), "room").get("host"));
+
+        // a lost connection keeps the seat for a minute, then the player is gone; empty rooms close
+        rooms.disconnected(others.get(1).id());
+        rooms.tick();
+        assertEquals(RoomService.MAX_PLAYERS - 1, list(last(others.get(0).id(), "room"), "players").size());
+        now += RoomService.GONE_AFTER_MS + 1;
+        rooms.tick();
+        assertEquals(RoomService.MAX_PLAYERS - 2, list(last(others.get(0).id(), "room"), "players").size());
+        for (var p : others) rooms.leave(p.id());
+        assertEquals(0, rooms.roomCount());
+    }
+
+    @Test
+    void aRiderWhoDropsOutOrIdlesDoesNotHoldUpTheRace() {
+        var a = player("A"); var b = player("B");
+        String code = create(a, "daily");
+        rooms.join(b, code);
+        rooms.start(a.id());
+        rooms.done(a.id(), 50_000, false);
+        rooms.disconnected(b.id()); // b is out, the race is over
+        assertEquals("results", last(a.id(), "room").get("state"));
+
+        rooms.start(a.id()); // b is not connected: only a rides
+        now += RoomService.RACE_LIMIT_MS.get("daily") + RoomService.COUNTDOWN_MS + 1;
+        rooms.tick(); // a never reports: the race ends anyway
+        assertEquals("results", last(a.id(), "room").get("state"));
+    }
+}

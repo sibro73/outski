@@ -75,6 +75,15 @@ class FriendsTest {
     }
 
     @Test
+    void requestAPlayerYouRacedWith() throws Exception {
+        P a = player("Jana"), b = player("Kai");
+        mvc.perform(post("/api/friends/player/" + b.id()).header("X-Player-Token", a.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outgoing[0].name").value("Kai"));
+        mvc.perform(post("/api/friends/player/" + a.id()).header("X-Player-Token", a.token())).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/friends/player/" + UUID.randomUUID()).header("X-Player-Token", a.token())).andExpect(status().isNotFound());
+    }
+
+    @Test
     void codesAndMistakes() throws Exception {
         P a = player("Finn"), b = player("Gina");
         String code = code(a);

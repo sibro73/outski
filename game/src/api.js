@@ -107,6 +107,7 @@ function restApi(base, outdated) {
     // friends (need a registered player): {code, friends, incoming, outgoing: [{playerId, name}]}; every change returns the new lists
     friends: () => call('GET', '/api/friends'),
     addFriend: code => call('POST', '/api/friends', { code }),
+    addFriendById: id => call('POST', `/api/friends/player/${encodeURIComponent(id)}`),
     acceptFriend: id => call('POST', `/api/friends/${encodeURIComponent(id)}/accept`),
     removeFriend: id => call('DELETE', `/api/friends/${encodeURIComponent(id)}`),
     async listFriends(mode, key) {
