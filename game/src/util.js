@@ -3,7 +3,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const $ = id => document.getElementById(id);
-const fmt = n => Math.floor(n).toLocaleString('en-US');
+const NUM = new Intl.NumberFormat('en-US'), fmt = n => NUM.format(Math.floor(n)); // one formatter: toLocaleString builds a new one per call
 const fmtTime = ms => { const t = Math.max(0, Math.round(ms / 10)); const m = Math.floor(t / 6000), s = Math.floor(t / 100) % 60, c = t % 100; return `${m}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },

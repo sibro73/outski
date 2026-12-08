@@ -1,11 +1,12 @@
 import { initAds, offerReward } from './ads.js';
 import { AU, initAudio, setGain, sfx, toggleMute } from './audio.js';
-import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims } from './chunks.js';
+import { carX, traffic, chunks, ensureChunks, hideInstance, inBox, inCrevasse, onSnowBridge, resetChunks, updateChunkAnims, warmChunk, warmCrevasse } from './chunks.js';
 import { roofOff } from './houses.js';
 import { PALETTES, SFN, applyPalette, camera, canvas, pal, peaks, puffTex, renderer, scene, sfGeo, sfPos, snowfall, sun } from './render.js';
 import { $, DAYNUM, LS, TODAY, WEEK, clamp, ease, fmt, fmtTime, lerp, mulberry32, now, rngFor } from './util.js';
 import { forkSpeed, baseSpeedAt, piecesIn, rampLaunchV, slopeSpeed, launchSec, laneHalf, sectionAt, slopeAt, BIOME_NAMES, EDGE, FIN, ICE, L, PLAY, ROAD, S, SNOW, STEP, biome, creekAt, height, laneX, makeWorld, mogulAt, setWorld, surface, world } from './world.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApi } from './api.js';
 import './legal.js';
 import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
@@ -85,6 +86,15 @@ const LOOK = (() => {
   add(new THREE.SphereGeometry(0.162, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), L.head, 0, 1.55, -0.13, 0, 0, beanie);
   add(new THREE.CylinderGeometry(0.165, 0.165, 0.05, 16), L.headAccent, 0, 1.56, -0.13, 0, 0, beanie);
   add(new THREE.SphereGeometry(0.07, 10, 8), L.headAccent, 0, 1.74, -0.13, 0, 0, beanie);
+  // fewer draw calls: the body never bends, so all its parts with the same material become one mesh (about 50 meshes
+  // -> 10, each drawn twice with the shadow). The head wear stays in its groups and the ski stripes stay apart: they are
+  // switched on and off with the shop items.
+  const bake = list => { const geos = list.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); }); for (const m of list) { body.remove(m); m.geometry.dispose(); } return mergeGeometries(geos); };
+  const byMat = new Map();
+  for (const m of body.children) if (m.isMesh && !L.stripes.includes(m)) { if (!byMat.has(m.material)) byMat.set(m.material, []); byMat.get(m.material).push(m); }
+  const one = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; body.add(m); return m; };
+  for (const [mat, list] of byMat) one(bake(list), mat);
+  L.stripes = [one(bake(L.stripes), L.skiAccent)];
   return L;
 })();
 // trail effect of the worn trail item, read by the spray emitter in the frame loop
@@ -1310,36 +1320,40 @@ function frame(nowT) {
   }
   peaks.position.set(camera.position.x, camera.position.y - 45, camera.position.z); // distant peaks stay on the horizon
 
-  // HUD
+  // HUD: only what changed is written (every write makes the browser restyle the page)
   const dustO = phase === 'over' && overReason === 'lawine' ? clamp(overT * 1.2, 0, 1) : Math.pow(prox, 1.5) * 0.85;
-  $('dust').style.opacity = dustO.toFixed(3);
-  $('speedlines').style.opacity = phase === 'play' ? (boostVis * 0.8).toFixed(3) : '0';
+  hudStyle('dust', 'opacity', dustO.toFixed(2));
+  hudStyle('speedlines', 'opacity', phase === 'play' ? (boostVis * 0.8).toFixed(2) : '0');
   if (phase === 'play') {
     if (mode === 'daily') {
-      $('mainNum').textContent = fmtTime(st.t * 1000);
-      $('progFill').style.width = (clamp(st.d / FIN, 0, 1) * 100).toFixed(1) + '%';
-      $('progLabel').textContent = `${fmt(Math.max(0, st.d))} / ${fmt(FIN)} m`;
+      hudText('mainNum', fmtTime(st.t * 1000));
+      hudStyle('progFill', 'width', (clamp(st.d / FIN, 0, 1) * 100).toFixed(1) + '%');
+      hudText('progLabel', `${fmt(Math.max(0, st.d))} / ${fmt(FIN)} m`);
       const gd = phase === 'play' ? ghostDelta() : null, ge = $('ghostDelta');
-      ge.hidden = gd === null;
-      if (gd !== null) { ge.textContent = `Ghost ${gd < 0 ? '−' : '+'}${Math.abs(gd).toFixed(2)} s`; ge.className = gd < 0 ? 'ahead' : 'behind'; }
+      if (ge.hidden !== (gd === null)) ge.hidden = gd === null;
+      if (gd !== null) { hudText('ghostDelta', `Ghost ${gd < 0 ? '−' : '+'}${Math.abs(gd).toFixed(2)} s`); const cl = gd < 0 ? 'ahead' : 'behind'; if (ge.className !== cl) ge.className = cl; }
     } else {
-      $('mainNum').textContent = fmt(Math.floor(st.maxD) + st.bonus);
-      $('mult').textContent = st.mult > 1 ? `×${st.mult}` : '';
-      $('progLabel').textContent = `${fmt(st.maxD)} m`;
+      hudText('mainNum', fmt(Math.floor(st.maxD) + st.bonus));
+      hudText('mult', st.mult > 1 ? `×${st.mult}` : '');
+      hudText('progLabel', `${fmt(st.maxD)} m`);
     }
-    $('coins').textContent = st.coins;
+    hudText('coins', String(st.coins));
     // speedometer: the arc and the needle count up to TACHO_MAX, red above 90 km/h
     const kmh = st.v * 3.6, f = clamp(kmh / TACHO_MAX, 0, 1);
-    $('speed').textContent = Math.round(kmh);
-    $('tachoFill').style.strokeDasharray = `${(f * 100).toFixed(1)} 100`;
-    $('tachoNeedle').style.transform = `rotate(${(-135 + f * 270).toFixed(1)}deg)`;
-    $('tacho').classList.toggle('fast', kmh > 90);
+    hudText('speed', String(Math.round(kmh)));
+    hudStyle('tachoFill', 'strokeDasharray', `${(f * 100).toFixed(1)} 100`);
+    hudStyle('tachoNeedle', 'transform', `rotate(${(-135 + f * 270).toFixed(1)}deg)`);
+    const fast = kmh > 90; if (hudLast.tachoFast !== fast) { hudLast.tachoFast = fast; $('tacho').classList.toggle('fast', fast); }
   }
   setGain(AU.rumble, phase === 'menu' ? 0 : 0.05 + prox * 0.7);
   setGain(AU.wind, phase === 'play' ? clamp(st.v / 35, 0, 1) * 0.12 : 0.02);
   renderer.render(scene, camera);
 }
 
+// HUD writes that skip unchanged values (the elements are only written here)
+const hudLast = {};
+function hudText(id, v) { if (hudLast[id] !== v) { hudLast[id] = v; $(id).textContent = v; } }
+function hudStyle(id, prop, v) { const k = id + '.' + prop; if (hudLast[k] !== v) { hudLast[k] = v; $(id).style[prop] = v; } }
 // speedometer scale: ticks every 20 km/h on a 270° arc
 const TACHO_MAX = 120;
 for (let k = 0; k <= TACHO_MAX; k += 20) {
@@ -1399,9 +1413,36 @@ const replayEnv = {
   },
 };
 
+// ---------- shaders ahead of time ----------
+// Each new kind of object needs its shader compiled the first time it is drawn: in the middle of a run that froze the
+// game for 50–300 ms (much longer on phones), at the start (avalanche) and wherever something new came into view. So
+// while the start screen is up, today's course (with the finish) is built once, one chunk at a time, and compiled; hidden
+// things (avalanche, ghost, snowfall, skier) are shown just for the compile. compileAsync compiles in the background
+// where the browser can (KHR_parallel_shader_compile). The run itself then finds every shader ready.
+function compileAll(draw = false) {
+  const hidden = [];
+  scene.traverse(o => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } }); // lights stay as they are: they are part of every shader
+  renderer.compileAsync(scene, camera).catch(() => {});
+  // compile skips the shadow pass: one real frame does those too (the frame loop draws over it before it is shown)
+  if (draw) renderer.render(scene, camera);
+  for (const o of hidden) o.visible = false;
+}
+function warmShaders(done) {
+  const warm = makeWorld(MAP_SEED, true), todo = [];
+  for (let i = -2; i <= Math.ceil(FIN / L) + 1; i++) todo.push(i);
+  compileAll(); warmCrevasse(compileAll);
+  const next = () => {
+    if (!todo.length) { compileAll(true); return done && done(); }
+    const keep = world; setWorld(warm); warmChunk(todo.shift(), compileAll); setWorld(keep);
+    setTimeout(next, 16); // one chunk per task, so the start screen keeps running smoothly
+  };
+  next();
+}
+
 menuWorld();
+if (!REPLAY && !(__DEBUG__ && location.hash === '#debug')) setTimeout(warmShaders, 600); // tests start it themselves (__dd.warm)
 applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); } };
