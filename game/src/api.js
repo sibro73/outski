@@ -9,7 +9,8 @@
 //   startRun(mode, key, name) -> runId | null,
 //   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly, trace}),   trace: trace.js, base64
 //   list(mode, key) -> [{name, value, me}]   (sorted best first)
-// rest only: friends(), addFriend(code), acceptFriend(id), removeFriend(id), listFriends(mode, key) (see restApi)
+// rest only: friends(), addFriend(code), acceptFriend(id), removeFriend(id), listFriends(mode, key), friendStats(id),
+// invites(), dismissInvite(code) (see restApi)
 // Errors from the server carry .status and the server's message.
 import RULES from '../../rules.json';
 import SHOP from '../../shop.json';
@@ -108,6 +109,9 @@ function restApi(base, outdated) {
     friends: () => call('GET', '/api/friends'),
     addFriend: code => call('POST', '/api/friends', { code }),
     addFriendById: id => call('POST', `/api/friends/player/${encodeURIComponent(id)}`),
+    friendStats: id => call('GET', `/api/friends/${encodeURIComponent(id)}/stats`),
+    invites: () => call('GET', '/api/invites'),
+    dismissInvite: code => call('DELETE', `/api/invites/${encodeURIComponent(code)}`),
     acceptFriend: id => call('POST', `/api/friends/${encodeURIComponent(id)}/accept`),
     removeFriend: id => call('DELETE', `/api/friends/${encodeURIComponent(id)}`),
     async listFriends(mode, key) {

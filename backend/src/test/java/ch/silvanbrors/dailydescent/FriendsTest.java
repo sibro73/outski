@@ -75,6 +75,26 @@ class FriendsTest {
     }
 
     @Test
+    void aFriendsCardHasTheirStats() throws Exception {
+        P a = player("Lea"), b = player("Max"), stranger = player("Nora");
+        req(a, code(b)).andExpect(status().isOk());
+        mvc.perform(post("/api/friends/" + a.id() + "/accept").header("X-Player-Token", b.token())).andExpect(status().isOk());
+        best(b, 1000); best(stranger, 45000); // other tests of this class add times today too: Max is surely the fastest
+        jdbc.update("INSERT INTO daily_best (player_id, race_day, best_time_ms, attempts, updated_at) VALUES (?, ?, ?, 1, ?)",
+                UUID.fromString(b.id()), clock.today().minusDays(1), 44000L, Timestamp.from(Instant.now()));
+        mvc.perform(get("/api/friends/" + b.id() + "/stats").header("X-Player-Token", a.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stats.name").value("Max"))
+                .andExpect(jsonPath("$.stats.todayMs").value(1000))
+                .andExpect(jsonPath("$.stats.todayRank").value(1))
+                .andExpect(jsonPath("$.stats.bestDailyMs").value(1000))
+                .andExpect(jsonPath("$.stats.dailies").value(2))
+                .andExpect(jsonPath("$.stats.streak").value(2))
+                .andExpect(jsonPath("$.look.jacket").exists());
+        mvc.perform(get("/api/friends/" + stranger.id() + "/stats").header("X-Player-Token", a.token())).andExpect(status().isNotFound());
+    }
+
+    @Test
     void requestAPlayerYouRacedWith() throws Exception {
         P a = player("Jana"), b = player("Kai");
         mvc.perform(post("/api/friends/player/" + b.id()).header("X-Player-Token", a.token()))

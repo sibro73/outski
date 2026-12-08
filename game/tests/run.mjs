@@ -998,11 +998,11 @@ await test('friends: code, requests, friends leaderboard (REST backend)', async 
     await ev(() => document.getElementById('scopeFriends').click());
     await ev(() => document.querySelector('#lbList .lnk').click()); // "Add friends" while you have none
     await page.waitForFunction(() => document.getElementById('myCode').textContent === 'ABC234');
-    await ev(() => [...document.querySelectorAll('#incomingList .lnk')].find(b => b.textContent === 'Accept').click());
+    await ev(() => [...document.querySelectorAll('#incomingList .act')].find(b => b.textContent === 'Accept').click());
     await page.waitForFunction(() => document.getElementById('friendsList').textContent.includes('Ben'));
-    await ev(() => { document.getElementById('friendCodeInput').value = 'xyz 789'; document.getElementById('addFriendForm').requestSubmit(); });
+    await ev(() => { document.getElementById('friendCodeInput').value = 'xyz789'; document.getElementById('addFriendForm').requestSubmit(); });
     await page.waitForFunction(() => document.getElementById('outgoingList').textContent.includes('Cleo'));
-    assert(st.sent === 'xyz 789', `the code was not sent as typed: ${st.sent}`);
+    assert(st.sent === 'xyz789', `the code was not sent: ${st.sent}`);
     const msg = await ev(() => document.getElementById('friendsMsg').textContent);
     // back to the board: only you and your friends, no mock riders
     await ev(() => document.getElementById('friendsBack').click());
@@ -1053,7 +1053,7 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     await ev(() => document.getElementById('newEndless').click());
     await page.waitForFunction(() => document.getElementById('roomCode').textContent === 'TEST22');
     const lobby = await ev(() => document.getElementById('roomPlayers').textContent);
-    assert(/Tester \(you\)/.test(lobby) && /Ben.*Add friend/.test(lobby), `lobby ${lobby}`);
+    assert(/Tester \(you\)/.test(lobby) && /Ben.*\+ Friend.*Kick/.test(lobby), `lobby ${lobby}`);
     await ev(() => document.getElementById('roomGo').click());
     await page.waitForFunction(() => !document.getElementById('countdown').hidden);
     await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 5000 });
@@ -1075,13 +1075,20 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     for (let k = 0; k < 30 && !got.some(m => m.t === 'done'); k++) await page.waitForTimeout(50);
     const done = got.find(m => m.t === 'done');
     assert(done && done.out === true && typeof done.value === 'number', `done ${JSON.stringify(done)}`);
+    // watch the race: follow Ben, the result screen comes back with Esc
+    await page.waitForFunction(() => !document.getElementById('over').hidden && !document.getElementById('watchBtn').hidden, null, { timeout: 8000 });
+    await ev(() => document.getElementById('watchBtn').click());
+    const watching = await ev(() => ({ bar: !document.getElementById('specBar').hidden, name: document.getElementById('specName').textContent, over: !document.getElementById('over').hidden }));
+    assert(watching.bar && watching.name === 'Ben' && !watching.over, `watching ${JSON.stringify(watching)}`);
+    await page.keyboard.press('Escape');
+    assert(await ev(() => document.getElementById('specBar').hidden && !document.getElementById('over').hidden), 'Esc did not end watching');
     sock.send(JSON.stringify(room('results', { results: [{ ...ben, value: 999999, status: 'lobby' }, { id: 'pid', name: 'Tester', value: done.value, out: true }] })));
     await page.waitForFunction(() => document.getElementById('overRoomList').textContent.includes('Ben'));
     const over = await ev(() => ({ again: document.getElementById('again').textContent, revive: document.getElementById('revive').hidden }));
     assert(over.again === 'Back to the room' && over.revive, `result screen ${JSON.stringify(over)}`);
     await ev(() => document.getElementById('again').click());
     await page.waitForFunction(() => !document.getElementById('roomPanel').hidden && document.getElementById('roomResults').textContent.includes('Ben'));
-    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, back in the room`;
+    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, watched Ben, back in the room`;
   } finally {
     await page.unroute('**/api/**', fake);
     await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
@@ -1113,6 +1120,58 @@ await test('pause: Esc freezes the run, P / Resume go on, the II button, Main me
   await page.waitForFunction(() => __dd.phase === 'menu' && !document.getElementById('menu').hidden);
   await ev(() => __dd.ungod());
   return `frozen at ${t0.t.toFixed(2)} s for 0.7 s, then on to ${t2.t.toFixed(2)} s; back in the menu`;
+});
+
+await test('pop-ups: a friend request and a room invite; a friend card with stats (REST backend)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const st = { friends: [{ playerId: 'p3', name: 'Cleo' }], incoming: [{ playerId: 'p2', name: 'Ben' }], invites: [], accepted: false, statsAsked: false };
+  const view = () => ({ code: 'ABC234', friends: st.friends, incoming: st.incoming, outgoing: [] });
+  const fake = route => {
+    const u = new URL(route.request().url()), m = route.request().method(), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/friends' && m === 'GET') return json(view());
+    if (u.pathname === '/api/friends/p2/accept') { st.accepted = true; st.friends = [...st.friends, { playerId: 'p2', name: 'Ben' }]; st.incoming = []; return json(view()); }
+    if (u.pathname === '/api/invites') return json(st.invites);
+    if (u.pathname === '/api/friends/p3/stats') { st.statsAsked = true; return json({ stats: { playerId: 'p3', name: 'Cleo', since: '2026-11-02T10:00:00Z', todayMs: 46123, todayRank: 4, weekScore: 12345, bestDailyMs: 44000, bestEndless: 20000, dailies: 12, streak: 3 }, look: { jacket: 'jacket-yellow', ride: 'ride-snowboard' } }); }
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && document.getElementById('backendNote').textContent === 'Leaderboard live');
+    // the friend request pops up; Accept makes you friends
+    await ev(() => __dd.pollNotes());
+    await page.waitForFunction(() => !document.getElementById('toast').hidden);
+    const t1 = await ev(() => document.getElementById('toastText').textContent);
+    assert(/Ben wants to be your friend/i.test(t1), `toast ${t1}`);
+    await ev(() => document.getElementById('toastYes').click());
+    for (let k = 0; k < 30 && !st.accepted; k++) await page.waitForTimeout(50);
+    assert(st.accepted, 'Accept did not accept');
+    // a room invite pops up next
+    st.invites = [{ code: 'ROOM22', mode: 'daily', from: 'Cleo', at: Date.now() }];
+    await page.waitForTimeout(2800); // the confirmation note goes away first
+    await ev(() => __dd.pollNotes());
+    await page.waitForFunction(() => /invites you/.test(document.getElementById('toastText').textContent) && !document.getElementById('toast').hidden);
+    const t2 = await ev(() => document.getElementById('toastText').textContent);
+    assert(/Cleo invites you to a Daily race/i.test(t2), `toast ${t2}`);
+    await ev(() => document.getElementById('toastNo').click());
+    // the friend card: stats and the turning figure
+    await ev(() => document.getElementById('friendsBtn').click());
+    await page.waitForFunction(() => document.getElementById('friendsList').textContent.includes('Cleo'));
+    await ev(() => [...document.querySelectorAll('#friendsList li')].find(li => li.textContent.includes('Cleo')).querySelector('.act').click());
+    await page.waitForFunction(() => document.getElementById('fcStats').children.length >= 8);
+    const cardText = await ev(() => document.getElementById('fcStats').textContent);
+    assert(st.statsAsked && /0:46\.12/.test(cardText) && /#4/.test(cardText) && /3 🔥/.test(cardText) && /Snowboard/.test(cardText), `card ${cardText}`);
+    await ev(() => document.getElementById('friendsBack').click());
+    return `request accepted from the pop-up, invite shown ("${t2}"), card: ${cardText.slice(0, 60)} …`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
+    await page.reload(); await page.waitForFunction(() => window.__dd);
+  }
 });
 
 await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {

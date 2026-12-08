@@ -3,12 +3,14 @@ package ch.silvanbrors.dailydescent.friend;
 import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.player.PlayerController;
 import ch.silvanbrors.dailydescent.player.PlayerService;
+import ch.silvanbrors.dailydescent.shop.ShopService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,11 +38,13 @@ public class FriendController {
     private final FriendService friends;
     private final PlayerService players;
     private final GameClock clock;
+    private final ShopService shop;
 
-    public FriendController(FriendService friends, PlayerService players, GameClock clock) {
+    public FriendController(FriendService friends, PlayerService players, GameClock clock, ShopService shop) {
         this.friends = friends;
         this.players = players;
         this.clock = clock;
+        this.shop = shop;
     }
 
     public record CodeRequest(@NotBlank @Size(max = 12) String code) {
@@ -71,6 +75,17 @@ public class FriendController {
     @DeleteMapping("/{id}")
     public FriendService.Overview remove(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token, @PathVariable UUID id) {
         return friends.remove(me(token), id);
+    }
+
+    /** A friend's card (stats); the outfit comes with it, for the 3D figure. */
+    @GetMapping("/{id}/stats")
+    public Map<String, Object> stats(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token, @PathVariable UUID id) {
+        UUID me = me(token);
+        FriendService.Stats s = friends.stats(me, id, clock.today(), clock.currentWeek());
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("stats", s);
+        out.put("look", shop.loadout(players.byId(id)));
+        return out;
     }
 
     @GetMapping("/leaderboard/{mode}")
