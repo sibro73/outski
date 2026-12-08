@@ -129,6 +129,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 .mode:hover::before,.mode:focus-visible::before{transform:skewX(-13deg) translateY(-3px);background:rgba(255,255,255,.16)}
 .mode.daily::before{background:var(--red);border-color:var(--red);box-shadow:0 12px 34px rgba(227,38,47,.42)}
 .mode.daily:hover::before{background:#f0313a}
+.mode.quick{grid-column:1/-1;text-align:center}.mode.quick::before{background:#1d9a5a;border-color:#1d9a5a;box-shadow:0 12px 34px rgba(29,154,90,.4)}.mode.quick:hover::before{background:#22ad66}
 .mode b{display:block;font:italic 800 clamp(28px,4.4vw,36px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase}
 .mode small{display:block;margin-top:5px;font:500 12.5px/1.25 Barlow,sans-serif;opacity:.92}
 .or{display:flex;align-items:center;gap:14px;margin:26px 0 8px;font:600 12.5px/1 Barlow,sans-serif;letter-spacing:.32em;text-transform:uppercase;opacity:.85}
@@ -520,8 +521,9 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   <div class="rcard">
     <h2>Play with friends</h2>
     <div id="roomStart">
-      <p class="sub">Up to 10 riders on the same map, all at once. Make a room and send the code, or join one.</p>
+      <p class="sub">Up to 10 riders on the same map, all at once. Jump into a quick race, make a room and send the code, or join one.</p>
       <div class="modes">
+        <button class="mode quick" type="button" id="quickRace"><b>Quick race</b><small>Race riders from everywhere on today's mountain – it starts by itself</small></button>
         <button class="mode daily" type="button" id="newDaily"><b>Daily</b><small>Today's mountain</small></button>
         <button class="mode endless" type="button" id="newEndless"><b>Endless</b><small>A new map every round</small></button>
       </div>

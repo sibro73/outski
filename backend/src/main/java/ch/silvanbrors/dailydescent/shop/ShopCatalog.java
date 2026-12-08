@@ -45,6 +45,11 @@ public class ShopCatalog {
         return Optional.ofNullable(items.get(id));
     }
 
+    /** All items of a slot, in catalog order. */
+    public List<Item> itemsOf(String slot) {
+        return items.values().stream().filter(i -> i.slot().equals(slot)).toList();
+    }
+
     public List<String> slots() {
         return slots;
     }

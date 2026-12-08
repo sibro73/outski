@@ -1172,6 +1172,68 @@ await test('daily quests and badges: the line on the start screen, the panel, fi
   }
 });
 
+await test('quick race: no host powers, it starts by itself, computer riders ride their runs (fake server)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const fake = route => {
+    const u = new URL(route.request().url()), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/friends') return json({ code: 'ABC234', friends: [], incoming: [], outgoing: [] });
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  const got = [];
+  let sock = null;
+  const me = { id: 'pid', name: 'Tester', look: {}, connected: true, out: false }, ana = { id: 'p2', name: 'Ana', look: {}, connected: true, out: false };
+  const bot = { id: 'b1', name: 'SnowFox42', look: { jacket: 'jacket-yellow' }, connected: true, out: false };
+  const room = (state, players, extra = {}) => ({ t: 'room', code: 'QUICK2', mode: 'daily', host: 'pid', pub: true, state, round: state === 'lobby' ? 0 : 1, you: 'pid', players, results: [], ...extra });
+  await page.route('**/api/**', fake);
+  await page.routeWebSocket('**/ws/rooms', ws => {
+    sock = ws;
+    ws.onMessage(raw => {
+      const m = JSON.parse(raw); got.push(m);
+      if (m.t === 'hello') ws.send(JSON.stringify({ t: 'hello', you: 'pid' }));
+      if (m.t === 'quick') ws.send(JSON.stringify(room('lobby', [{ ...me, status: 'lobby' }, { ...ana, status: 'lobby' }], { startsIn: 9000 })));
+    });
+  });
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && document.getElementById('backendNote').textContent === 'Leaderboard live');
+    await ev(() => document.getElementById('roomBtn').click());
+    await ev(() => document.getElementById('quickRace').click());
+    await page.waitForFunction(() => document.getElementById('roomCode').textContent === 'QUICK2');
+    assert(got.some(m => m.t === 'quick'), 'no quick message');
+    await page.waitForFunction(() => /starts in \d s/.test(document.getElementById('roomMsg').textContent));
+    const lobby = await ev(() => ({ list: document.getElementById('roomPlayers').textContent, go: document.getElementById('roomGo').hidden, chip: document.getElementById('roomMode').textContent }));
+    assert(lobby.go && lobby.chip === 'Quick race' && !/Kick|Friend/.test(lobby.list), `lobby ${JSON.stringify(lobby)}`);
+    // a run for the computer rider: straight down, 12 m/s
+    const trace = await ev(async () => {
+      const L = __dd.traceLib, tr = L.newTrace();
+      for (let j = 0; j < 20 * 60; j++) L.traceSample(tr, 0.5, 12 * (j + 1) / 20, 0, 0, 0, 0);
+      return L.encodeTrace(tr, { seed: 'daily', mode: 'daily' });
+    });
+    sock.send(JSON.stringify({ t: 'go', round: 1, mode: 'daily', inMs: 300, bots: [{ id: 'b1', trace }] }));
+    sock.send(JSON.stringify(room('race', [{ ...me, status: 'racing' }, { ...ana, status: 'racing' }, { ...bot, status: 'racing' }])));
+    await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 8000 });
+    await ev(() => __dd.god());
+    let seen = null;
+    for (let k = 0; k < 80 && !seen; k++) {
+      await page.waitForTimeout(100);
+      seen = await ev(() => { let g = null; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene && o.parent.position.z < -2) g = -o.parent.position.z; }); return g; });
+    }
+    assert(seen, 'the computer rider is not drawn');
+    await page.waitForTimeout(1500);
+    const later = await ev(() => { let g = null; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene && o.parent.position.z < -2) g = -o.parent.position.z; }); return g; });
+    assert(later > seen + 8, `the computer rider does not ride: ${seen} → ${later}`);
+    return `lobby without host powers, start countdown, computer rider ${seen.toFixed(0)} → ${later.toFixed(0)} m`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
+    await page.reload(); await page.waitForFunction(() => window.__dd);
+  }
+});
+
 await test('pause: Esc freezes the run, P / Resume go on, the II button, Main menu ends the run', async () => {
   await ev(() => __dd.start('daily'));
   await page.waitForFunction(() => __dd.phase === 'play');

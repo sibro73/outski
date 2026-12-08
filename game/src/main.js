@@ -12,7 +12,7 @@ import './legal.js';
 import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
 import { roomLink } from './room.js';
 import { badgeTiers, TIER_NAMES } from './badges.js';
-import { initReplay } from './replay.js';
+import { initReplay, poseAt } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
 import RULES from '../../rules.json';
@@ -1051,6 +1051,13 @@ const others = new Map(); // player id -> { g, buf: [{t, x, d, y, r, f, o, b, h,
 const invitedNow = new Set(); // friends invited from this lobby
 const INVITE_BASE = window.DD_API_BASE ? 'https://outski.ch' : location.origin; // the CrazyGames upload links to the site
 const ROOM_MAX = 10; // riders per room (RoomService.MAX_PLAYERS)
+let pubStartAt = null; // quick race: when the next round starts (performance.now() time)
+const pubLeft = () => Math.max(0, Math.ceil((pubStartAt - performance.now()) / 1000));
+setInterval(() => { // the seconds to the start of a quick race, in the lobby and on the result screen
+  if (!roomState || !roomState.pub || pubStartAt == null || roomState.state === 'race') return;
+  if (!$('roomPanel').hidden) roomMsg(`The race starts in ${pubLeft()} s – riders from everywhere can still join.`);
+  if (!$('overRoom').hidden) $('overRoomHead').textContent = `Room · next race in ${pubLeft()} s`;
+}, 250);
 const EMOTES = ['👍', '😂', '😮', '🔥', '👏', '😭']; // by number (RoomService.EMOTES); keys 1–6 in a room
 document.querySelectorAll('.emotes').forEach(bar => EMOTES.forEach((ch, i) => {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = ch; b.title = `Key ${i + 1}`;
@@ -1087,11 +1094,11 @@ async function openRoomNow(joinCode) {
   if (!friendsData) a.friends().then(d => { friendsData = d; renderRoom(); }).catch(() => {}); // for "invite friends"
   let made = null; // this connection: messages of an old one (left, kicked) change nothing
   if (!link) made = link = roomLink({ base: String(window.DD_API_BASE || ''), token: LS.get('dd2:token'), on: {
-    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; renderRoom(); renderOverRoom(); renderSpec(); },
+    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; renderRoom(); renderOverRoom(); renderSpec(); },
     go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
     pos: m => {
       // a rider without a figure yet (the room update came after the countdown on a busy device): make it now
-      if (!others.has(m.id) && roomRun && roomState) { const p = roomState.players.find(q => q.id === m.id); if (p && p.id !== roomMe) others.set(p.id, { g: makeRoomRider(p), buf: [] }); }
+      if (!others.has(m.id) && roomRun && roomState) { const p = roomState.players.find(q => q.id === m.id); if (p && p.id !== roomMe) others.set(p.id, { g: makeRoomRider(p), buf: [], rep: roomRun.reps && roomRun.reps.get(p.id) }); }
       const o = others.get(m.id); if (o) { o.buf.push({ ...m, t: performance.now() }); if (o.buf.length > 30) o.buf.shift(); }
     },
     kicked: () => { // the host removed you: a race still running goes on, but only for you
@@ -1118,7 +1125,7 @@ function renderRoom() {
   $('roomStart').hidden = inRoom; $('roomLobby').hidden = !inRoom; $('roomLeave').hidden = !inRoom;
   if (!inRoom) return;
   $('roomCode').textContent = r.code;
-  $('roomMode').textContent = r.mode === 'daily' ? 'Daily' : 'Endless'; $('roomMode').className = 'chip ' + r.mode;
+  $('roomMode').textContent = r.pub ? 'Quick race' : r.mode === 'daily' ? 'Daily' : 'Endless'; $('roomMode').className = 'chip ' + r.mode;
   $('roomCount').textContent = `${r.players.length} / ${ROOM_MAX}`;
   const host = r.host === r.you, inRoomIds = new Set(r.players.map(p => p.id));
   const isFriend = id => friendsData && [...friendsData.friends, ...friendsData.outgoing].some(f => f.playerId === id);
@@ -1126,25 +1133,27 @@ function renderRoom() {
   for (const p of r.players) {
     const [pill, pillCls] = !p.connected ? ['away', 'away'] : p.status === 'racing' ? ['riding', 'riding'] : r.state === 'race' ? ['next race', 'wait'] : ['ready', 'ready'];
     const acts = [];
-    if (p.id !== r.you && api && api.kind === 'rest' && !isFriend(p.id)) acts.push(['+ Friend', async () => { try { friendsData = await api.addFriendById(p.id); roomMsg(`Friend request sent to ${p.name} – it pops up on their screen.`); } catch (e) { roomMsg(e.message, true); } renderRoom(); }]);
-    if (host && p.id !== r.you) acts.push(['Kick', () => { if (link) link.kick(p.id); }, 'kick']);
+    if (!r.pub && p.id !== r.you && api && api.kind === 'rest' && !isFriend(p.id)) acts.push(['+ Friend', async () => { try { friendsData = await api.addFriendById(p.id); roomMsg(`Friend request sent to ${p.name} – it pops up on their screen.`); } catch (e) { roomMsg(e.message, true); } renderRoom(); }]);
+    if (host && !r.pub && p.id !== r.you) acts.push(['Kick', () => { if (link) link.kick(p.id); }, 'kick']);
     ul.appendChild(row({ name: p.name + (p.id === r.you ? ' (you)' : ''), color: lookItem(p.look, 'jacket').color, cls: (p.id === r.host ? 'host' : '') + (p.id === r.you ? ' you' : ''), pill, pillCls, acts }));
   }
   // friends who are not here yet: invite them (a pop-up on their screen, a click takes them in)
   const inv = $('roomInvite'); inv.textContent = '';
   const free = friendsData ? friendsData.friends.filter(f => !inRoomIds.has(f.playerId)) : [];
-  $('roomInviteBox').hidden = !free.length || r.players.length >= ROOM_MAX;
+  $('roomInviteBox').hidden = r.pub || !free.length || r.players.length >= ROOM_MAX;
   for (const f of free) {
     const sent = invitedNow.has(f.playerId);
     inv.appendChild(row({ name: f.name, pill: sent ? 'invited' : null, pillCls: 'done', acts: sent ? [] : [['Invite', () => { if (link) link.invite(f.playerId); }, 'ok']] }));
   }
   const go = $('roomGo');
-  go.hidden = !host; go.disabled = r.state === 'race';
+  go.hidden = !host || r.pub; go.disabled = r.state === 'race';
   go.textContent = r.state === 'race' ? 'Race on …' : r.round ? 'Race again' : 'Start race';
-  if (!host && !$('roomMsg').classList.contains('err')) roomMsg(r.state === 'race' ? 'A race is on – you join the next one.' : 'Waiting for the host to start …');
+  if (r.pub) { if (r.state === 'race') roomMsg('A race is on – you join the next one.'); else if (pubStartAt != null) roomMsg(`The race starts in ${pubLeft()} s – riders from everywhere can still join.`); }
+  else if (!host && !$('roomMsg').classList.contains('err')) roomMsg(r.state === 'race' ? 'A race is on – you join the next one.' : 'Waiting for the host to start …');
 }
 function startCountdown(m) {
-  roomRun = { round: m.round, mode: m.mode };
+  roomRun = { round: m.round, mode: m.mode, reps: new Map() };
+  for (const b of m.bots || []) decodeTrace(b.trace).then(tr => { if (roomRun && roomRun.round === m.round) { roomRun.reps.set(b.id, tr); const o = others.get(b.id); if (o) o.rep = tr; } }).catch(() => {});
   stopSpectate(); setPause(false);
   $('roomPanel').hidden = true; $('menu').hidden = true; $('over').hidden = true; $('friendsPanel').hidden = true;
   const cd = $('countdown'), end = performance.now() + m.inMs;
@@ -1162,7 +1171,8 @@ function startRoomRun(m) {
   tut.on = false; tut.cur = null; $('tut').hidden = true; // a race does not wait for the tutorial
   ghostData = null; ghost.visible = false;
   clearOthers();
-  for (const p of (roomState ? roomState.players : [])) if (p.id !== roomMe && p.status === 'racing') others.set(p.id, { g: makeRoomRider(p), buf: [] });
+  for (const p of (roomState ? roomState.players : [])) if (p.id !== roomMe && p.status === 'racing') others.set(p.id, { g: makeRoomRider(p), buf: [], rep: roomRun && roomRun.reps.get(p.id) });
+  if (roomRun) roomRun.goAt = performance.now();
 }
 // a copy of the skier in someone's outfit (and ride)
 function makeRiderModel(look) {
@@ -1213,6 +1223,16 @@ function roomFrame() {
       b: body.rotation.z, h: body.position.y, v: skier.visible ? 1 : 0,
       k: st.v, a: st.d - st.aD, m: mode === 'daily' ? Math.round((st.finished ? st.finishMs / 1000 : st.t) * 1000) : Math.floor(st.maxD) + st.bonus });
   }
+  // a computer rider: its run, as if it sent its position like everyone else
+  for (const o of others.values()) {
+    if (!o.rep || !roomRun.goAt || (o.repAt && now - o.repAt < 100)) continue;
+    const t = (now - roomRun.goAt) / 1000, P = poseAt(o.rep, t), prev = o.repPrev;
+    const k = prev && t > prev.t ? Math.hypot(P.x - prev.x, P.d - prev.d) / (t - prev.t) : 0;
+    o.buf.push({ t: now, x: P.x, d: P.d, y: P.h, r: -P.yaw, f: -Math.atan(slopeAt(P.d)) * (P.h > 0.05 ? 0.5 : 1) - P.pitch, o: -P.roll, b: 0, h: 0, v: 1,
+      k: P.done ? 0 : k, m: Math.round(Math.min(t, o.rep.n / o.rep.hz) * 1000) });
+    if (o.buf.length > 30) o.buf.shift();
+    o.repAt = now; o.repPrev = { t, x: P.x, d: P.d };
+  }
   const at = now - DELAY_MS;
   for (const [id, o] of others) {
     const buf = o.buf;
@@ -1241,10 +1261,10 @@ function renderOverRoom() {
   const box = $('overRoom');
   box.hidden = !roomRun || !roomState;
   $('watchBtn').hidden = box.hidden || !others.size;
-  $('rematch').hidden = box.hidden || roomState.state !== 'results' || roomState.host !== roomMe; // the host: the next race right from here
+  $('rematch').hidden = box.hidden || roomState.pub || roomState.state !== 'results' || roomState.host !== roomMe; // the host: the next race right from here
   if (box.hidden) return;
   const r = roomState, list = $('overRoomList'); list.textContent = '';
-  $('overRoomHead').textContent = r.state === 'results' && r.host !== roomMe ? 'Room · the host can start the next race' : 'Room';
+  $('overRoomHead').textContent = r.pub ? (r.state === 'results' && pubStartAt != null ? `Room · next race in ${pubLeft()} s` : 'Room') : r.state === 'results' && r.host !== roomMe ? 'Room · the host can start the next race' : 'Room';
   const rows = r.state === 'results' ? r.results : r.players.filter(p => p.status !== 'lobby');
   const sorted = r.state === 'results' ? rows : [...rows].sort((p, q) => (p.status === 'racing') - (q.status === 'racing') || (r.mode === 'daily' ? (p.out - q.out) || (p.value ?? 1e12) - (q.value ?? 1e12) : (q.value ?? -1) - (p.value ?? -1)));
   sorted.forEach((p, i) => {
@@ -1358,6 +1378,7 @@ $('roomBack').onclick = () => { $('roomPanel').hidden = true; $('menu').hidden =
 $('roomLeave').onclick = () => { if (link) link.leave(); link = null; roomState = null; roomRun = null; clearOthers(); roomMsg(''); renderRoom(); };
 // actions wait for the connection; without one (left, removed, dropped) they open a new one first
 const withLink = fn => roomOpening.then(() => (link ? null : openRoom())).then(() => { if (link) fn(link); });
+$('quickRace').onclick = () => withLink(l => l.quick());
 $('newDaily').onclick = () => withLink(l => l.create('daily'));
 $('newEndless').onclick = () => withLink(l => l.create('endless'));
 $('joinForm').onsubmit = e => {
