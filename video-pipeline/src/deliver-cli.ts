@@ -22,7 +22,8 @@ async function main(argv: string[]) {
     console.log('sent', f);
   }
 }
-// result first, then the teaser, then the endless week
-function order(a: string, b: string) { const k = (f: string) => ['daily-result', 'daily-teaser', 'endless-week'].findIndex(t => f.includes(t)); return k(a) - k(b); }
+// the result first, then today's mountain, the race room, the endless week (and the stashed ones by hand, in that order)
+const ORDER = ['race-recap', 'mountain-pov', 'room-race', 'room-duel', 'room-photo', 'endless-tricks', 'daily-result', 'daily-teaser', 'endless-week'];
+function order(a: string, b: string) { const k = (f: string) => ORDER.findIndex(t => path.basename(f).startsWith(t)); return k(a) - k(b); }
 
 main(process.argv.slice(2)).catch(e => { console.error(e instanceof Error ? e.message : e); process.exit(1); });

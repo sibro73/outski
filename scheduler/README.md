@@ -4,7 +4,7 @@ Starts the daily GitHub workflows on time. GitHub's own `schedule:` ran hours la
 
 | Zurich time | Workflow |
 |---|---|
-| 06:00 | `video-render.yml` (morning run: result of yesterday, teaser of today, Mondays endless week) |
+| 06:00 | `video-render.yml` (morning run: recap of yesterday, POV and race room of today, Mondays the endless tricks) |
 | 07:00 | `video-deliver.yml` (sends the videos; waits if rendering is still running) and `daily-players.yml` (real players of yesterday) |
 
 Cron trigger `0 * * * *` (every hour, UTC); the Worker looks at the time in Zurich, so summer and winter time both work.

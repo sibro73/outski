@@ -166,4 +166,23 @@ function simulateRider(engine, { seed, mapSeed, mode = 'daily', target }) {
       rides: log.length, ms: Math.round(performance.now() - t0), log } };
 }
 
-export { simulateRider, botEndlessSeed, makeBot };
+// a ride that ends in a real crash between minD and maxD metres (the multiplayer videos: "falls seen by all"): rides
+// with fresh decisions and a little more speed until one crashes there; null when none does
+function simulateCrash(engine, { seed, mapSeed, minD = 200, maxD = 700, speed = 1.08 }) {
+  try {
+    for (let k = 0; k < 16; k++) {
+      const res = ride(engine, `${seed}:crash${k}`, 'daily', mapSeed, [{ from: 0, key: 'a', plain: false }], speed + 0.02 * (k % 4), 0);
+      const d = engine.st.d;
+      // a hit (crash Tree …) or a fatal end (end crash); not the crevasse or the avalanche: the body must stay in sight
+      if (!res.ok && /^(crash|end crash)/.test(res.why) && d >= minD && d <= maxD) {
+        const trace = unpackTrace(packTrace(res.tr, { seed: mapSeed, mode: 'daily' }));
+        return { ...trace, bot: true, crash: { d: Math.round(d), label: res.why.replace(/ at \d+ m$/, '').replace(/^(end )?crash ?/, '') || 'Crash' } };
+      }
+    }
+    return null;
+  } finally {
+    engine.stop();
+  }
+}
+
+export { simulateRider, simulateCrash, botEndlessSeed, makeBot };
