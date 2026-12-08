@@ -1,7 +1,7 @@
 {
   "_comment": "Shared by the game (game/src) and the server (RunRules.java). Bump version whenever physics or scoring change: older game tabs are then asked to reload and cannot submit runs. dailySeed: the daily map is built from this with {date} = YYYY-MM-DD; change the suffix to roll a new mountain (it changes every day's map, also past ones).",
-  "version": 22,
+  "version": 23,
   "dailyFinishM": 950,
   "maxSpeed": 29,
-  "dailySeed": "{date}/3"
+  "dailySeed": "{date}/24"
 }
