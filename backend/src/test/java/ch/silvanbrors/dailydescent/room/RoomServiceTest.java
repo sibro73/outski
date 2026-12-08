@@ -132,6 +132,57 @@ class RoomServiceTest {
     }
 
     @Test
+    void theHostKicksAndTheKickedStayOut() {
+        var host = player("Host"); var troll = player("Troll"); var ok = player("Ok");
+        String code = create(host, "daily");
+        rooms.join(troll, code); rooms.join(ok, code);
+        rooms.kick(ok.id(), troll.id().toString()); // not the host
+        assertEquals("Only the host can remove players", last(ok.id(), "error").get("message"));
+        rooms.kick(host.id(), troll.id().toString());
+        assertNotNull(last(troll.id(), "kicked"));
+        assertEquals(2, list(last(host.id(), "room"), "players").size());
+        rooms.join(troll, code);
+        assertEquals("You were removed from this room", last(troll.id(), "error").get("message"));
+        assertEquals(2, list(last(host.id(), "room"), "players").size());
+    }
+
+    @Test
+    void positionsGoOnShortlyAfterARunEnded() { // the others see the fall and where the body lies
+        var a = player("A"); var b = player("B");
+        String code = create(a, "daily");
+        rooms.join(b, code);
+        rooms.start(a.id());
+        rooms.done(a.id(), 0, true);
+        sent.clear();
+        now += 100;
+        rooms.position(a.id(), Map.of("x", 1, "d", 2, "b", 1.4, "h", -0.4, "v", 1));
+        assertEquals(1.4, sent.get(0).msg().get("b"));
+        now += RoomService.AFTER_END_MS + 1;
+        rooms.position(a.id(), Map.of("x", 1));
+        assertEquals(1, sent.size()); // too late
+    }
+
+    @Test
+    void invitesForFriendsShowUntilJoinedOrOld() {
+        var a = player("Anna"); var b = player("Ben");
+        String code = create(a, "endless");
+        rooms.invite(a.id(), b.id());
+        var inv = rooms.invitesFor(b.id());
+        assertEquals(1, inv.size());
+        assertEquals("Anna", inv.get(0).from());
+        assertEquals("endless", inv.get(0).mode());
+        rooms.join(b, code); // joining uses it up
+        assertTrue(rooms.invitesFor(b.id()).isEmpty());
+        var c = player("Cleo");
+        rooms.invite(a.id(), c.id());
+        now += RoomService.INVITE_MS + 1;
+        assertTrue(rooms.invitesFor(c.id()).isEmpty()); // too old
+        rooms.invite(a.id(), c.id());
+        rooms.dismissInvite(c.id(), code.toLowerCase());
+        assertTrue(rooms.invitesFor(c.id()).isEmpty()); // declined
+    }
+
+    @Test
     void aRiderWhoDropsOutOrIdlesDoesNotHoldUpTheRace() {
         var a = player("A"); var b = player("B");
         String code = create(a, "daily");

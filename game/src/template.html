@@ -82,9 +82,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 .go button:hover::before,.go button:focus-visible::before{transform:skewX(-13deg) translateY(-3px);background:rgba(255,255,255,.16)}
 .go button:active::before{transform:skewX(-13deg) translateY(1px)}
 /* race rooms: lobby (same look as the friends panel), countdown, the room on the result screen */
-:is(#friendsPanel,#roomPanel) .rbtns{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:16px}
-#roomPanel li.host span::after{content:' ★';color:var(--gold)}
-#roomPanel li small,#overRoom li small{font:600 13px Barlow,sans-serif;text-transform:none;opacity:.8}
 #countdown{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;color:#fff;font:italic 800 clamp(120px,30vw,260px)/1 'Barlow Condensed',sans-serif;text-shadow:0 4px 30px rgba(5,12,24,.6);z-index:5}
 #overRoom{width:min(360px,90vw);margin:6px auto 0;text-align:left}
 #overRoom h3{margin:0 0 4px;font:800 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;opacity:.75}
@@ -93,6 +90,83 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #overRoom li span:first-child{width:1.4em;opacity:.7}
 #overRoom li span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #overRoom li.me{color:#ffd24a}
+/* ---------- play with friends / friends: a centred card, readable over the slope ---------- */
+#roomPanel,#friendsPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(14px,5vh,56px) 12px;background:rgba(7,15,30,.5);color:#fff}
+.rcard{width:min(560px,100%);margin:auto 0;padding:24px clamp(16px,4vw,32px) 18px;border-radius:18px;background:linear-gradient(180deg,rgba(20,38,60,.97),rgba(10,20,34,.97));box-shadow:0 22px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);text-align:center;animation:popIn .2s ease-out}
+@keyframes popIn{from{opacity:0;transform:translateY(12px) scale(.98)}}
+.rcard h2{margin:0;font:italic 800 clamp(38px,7vw,56px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.02em}
+.rcard .sub{margin:8px auto 0;max-width:440px;font:500 15px/1.45 Barlow,sans-serif;color:#c9d6e5}
+.rcard h3{display:flex;justify-content:space-between;align-items:baseline;margin:18px 0 8px;font:800 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#8fa6bf;text-align:left}
+.rcard .msg{min-height:1.3em;margin:12px 0 0;font:600 14px Barlow,sans-serif;color:#9fe6b4}
+.rcard .msg.err{color:#ffb2b6}
+.rcard .rbtns{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.rcard .lnk.danger{color:#ff9aa0}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px}
+.mode{border:0;cursor:pointer;color:#fff;text-align:left;padding:16px 16px 14px;border-radius:14px;transition:transform .15s,box-shadow .15s;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+.mode:hover,.mode:focus-visible{transform:translateY(-3px);box-shadow:0 12px 28px rgba(0,0,0,.45)}
+.mode b{display:block;font:italic 800 34px/1 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.mode small{display:block;margin-top:4px;font:500 13px Barlow,sans-serif;opacity:.92}
+.mode.daily{background:linear-gradient(135deg,#ef3a43,#a8141c)}
+.mode.endless{background:linear-gradient(135deg,#2f74e6,#123a85)}
+.or{display:flex;align-items:center;gap:12px;margin:22px 0 14px;font:700 12px Barlow,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#8fa6bf}
+.or::before,.or::after{content:'';flex:1;height:1px;background:rgba(255,255,255,.18)}
+.joinf{display:flex;justify-content:center;align-items:center;gap:16px;flex-wrap:wrap}
+/* a code typed into six boxes (the real input lies invisible on top) */
+.codebox{position:relative;display:flex;gap:6px;cursor:text}
+.codebox input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;padding:0;cursor:text}
+.codebox span{width:44px;height:56px;border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.22);font:italic 800 32px/1 'Barlow Condensed',sans-serif;color:#ffd24a;transition:border-color .12s,box-shadow .12s}
+.codebox.focus span.cur{border-color:#ffd24a;box-shadow:0 0 0 4px rgba(255,210,74,.2)}
+.codebox.err span{border-color:#ff6b72}
+.rhead{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+.chip{padding:5px 11px;border-radius:999px;font:800 12px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;background:#5b6570}
+.chip.daily{background:#e3262f}.chip.endless{background:#1f5fd0}
+.rcode{font:italic 800 48px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;color:#ffd24a}
+.rlist{list-style:none;margin:0;padding:0;text-align:left}
+.rlist li{display:flex;align-items:center;gap:10px;min-height:46px;padding:7px 10px 7px 12px;margin-bottom:6px;border-radius:10px;background:rgba(255,255,255,.06)}
+.rlist li.none{justify-content:center;background:none;font:500 14px Barlow,sans-serif;color:#8fa6bf}
+.rlist .dot{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.65)}
+.rlist .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:italic 800 21px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.rlist button.nm{border:0;background:none;color:#fff;cursor:pointer;text-align:left;padding:0}
+.rlist button.nm:hover{color:#ffd24a}
+.rlist .you{color:#ffd24a}
+.rlist .host::after{content:'★ host';margin-left:8px;font:800 11px Barlow,sans-serif;letter-spacing:.08em;color:#ffd24a;vertical-align:3px}
+.pill{flex:none;padding:4px 9px;border-radius:999px;font:800 11px/1 Barlow,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.pill.ready{background:#2f9e44}.pill.riding{background:#1f5fd0}.pill.away{background:#5b6570}.pill.wait{background:#b7791f}.pill.done{background:#6c3fb0}
+.act{flex:none;border:0;border-radius:8px;padding:7px 11px;cursor:pointer;color:#fff;background:rgba(255,255,255,.14);font:800 12px/1 Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.act:hover{filter:brightness(1.15)}.act:disabled{opacity:.5;cursor:default}
+.act.ok{background:#2f9e44}.act.kick,.act.no{background:rgba(227,38,47,.8)}
+.res li .rk{width:1.5em;font:italic 800 22px/1 'Barlow Condensed',sans-serif;color:#8fa6bf}
+.res li .vl{font:italic 800 20px/1 'Barlow Condensed',sans-serif}
+.res li:nth-child(1){background:linear-gradient(90deg,rgba(255,210,74,.38),rgba(255,255,255,.06))}.res li:nth-child(1) .rk{color:#ffd24a}
+.res li:nth-child(2){background:linear-gradient(90deg,rgba(214,224,234,.3),rgba(255,255,255,.06))}.res li:nth-child(2) .rk{color:#dfe7ef}
+.res li:nth-child(3){background:linear-gradient(90deg,rgba(216,132,62,.36),rgba(255,255,255,.06))}.res li:nth-child(3) .rk{color:#f0a46a}
+.rcard .slant.big{min-width:250px;min-height:56px;margin-top:18px;font-size:27px}
+.fcode{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;font:700 12px Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8fa6bf}
+.fcode b{font:italic 800 38px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;color:#ffd24a}
+/* a friend's card: the skier turning next to the numbers */
+#friendCard{display:grid;grid-template-columns:200px 1fr;gap:14px;align-items:center;margin-top:8px;text-align:left}
+#fcCanvas{width:200px;height:250px;border-radius:14px;background:radial-gradient(ellipse at 50% 35%,rgba(120,160,210,.35),rgba(255,255,255,.03))}
+#friendCard h3{margin-top:0}
+#fcName{grid-column:1/-1;margin:6px 0 0;font:italic 800 40px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;text-align:center}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
+.stats div{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.06)}
+.stats dt{font:700 11px Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#8fa6bf}
+.stats dd{margin:2px 0 0;font:italic 800 23px/1.1 'Barlow Condensed',sans-serif}
+.stats dd small{font:600 12px Barlow,sans-serif;color:#c9d6e5}
+@media(max-width:520px){.modes{grid-template-columns:1fr}.codebox span{width:38px;height:50px;font-size:28px}#friendCard{grid-template-columns:1fr;justify-items:center}#fcCanvas{width:180px;height:220px}.stats{width:100%}}
+/* pop-up notes: friend requests and room invites */
+#toast{position:fixed;left:50%;top:14px;z-index:9;transform:translateX(-50%);width:min(420px,calc(100vw - 24px));padding:14px 16px;border-radius:14px;background:linear-gradient(180deg,rgba(24,44,70,.98),rgba(12,24,40,.98));box-shadow:0 14px 40px rgba(0,0,0,.5);color:#fff;display:flex;align-items:center;gap:12px;animation:slideDown .25s ease-out}
+@keyframes slideDown{from{opacity:0;transform:translate(-50%,-20px)}}
+#toast p{flex:1;margin:0;font:500 14.5px/1.35 Barlow,sans-serif}
+#toast p b{font:italic 800 19px 'Barlow Condensed',sans-serif;text-transform:uppercase;color:#ffd24a}
+/* watching the others after your run */
+body.watching :is(#hud,#pops,#mute,#pauseBtn,#ghostDelta){opacity:0;pointer-events:none}
+#specBar{position:fixed;left:50%;bottom:clamp(14px,4vh,34px);z-index:7;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(10,20,34,.88);color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#specBar .arr{width:44px;height:44px;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font:800 20px Barlow,sans-serif;cursor:pointer}
+#specBar .who{min-width:170px;text-align:center}
+#specBar .who b{display:block;font:italic 800 24px/1 'Barlow Condensed',sans-serif;text-transform:uppercase}
+#specBar .who small{display:block;margin-top:3px;font:600 12px Barlow,sans-serif;color:#c9d6e5}
+#specHint{position:fixed;left:50%;bottom:calc(clamp(14px,4vh,34px) + 74px);z-index:7;transform:translateX(-50%);font:600 12px Barlow,sans-serif;color:#fff;opacity:.8;text-shadow:0 1px 4px rgba(0,0,0,.7);white-space:nowrap}
 #dailyBtn::before{background:var(--red);border-color:var(--red);box-shadow:0 12px 34px rgba(227,38,47,.42)}
 #dailyBtn:hover::before{background:#f0313a}
 .go b{display:block;font:italic 800 clamp(24px,3.3vw,31px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.01em}
@@ -146,25 +220,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 .scope button{border:0;background:none;cursor:pointer;color:rgba(255,255,255,.55);padding:2px 0;font:700 12px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;text-shadow:var(--shade)}
 .scope button[aria-pressed=true]{color:#fff;text-decoration:underline 2px var(--red);text-underline-offset:5px}
 #friendBadge{display:inline-block;min-width:17px;height:17px;margin-left:6px;padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font:800 11px/17px Barlow,sans-serif;font-style:normal;letter-spacing:0;text-decoration:none;vertical-align:1px}
-/* friends panel: like the name panel, with the lists below */
-:is(#friendsPanel,#roomPanel){position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(24px,7vh,70px) 20px 30px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 80% 70% at 50% 45%,rgba(7,15,30,.8),rgba(7,15,30,.5) 85%)}
-:is(#friendsPanel,#roomPanel) h2{font:italic 800 clamp(44px,9vw,72px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.03em;margin:0}
-:is(#friendsPanel,#roomPanel) .sub{margin:8px 0 0;opacity:.9;max-width:420px}
-:is(#friendsPanel,#roomPanel) .mycode{display:flex;align-items:baseline;gap:12px;margin-top:20px;font:700 13px Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase}
-:is(#friendsPanel,#roomPanel) .mycode b{font:italic 800 38px/1 'Barlow Condensed',sans-serif;letter-spacing:.12em}
-:is(#friendsPanel,#roomPanel) .addf{display:flex;align-items:center;gap:16px;margin-top:14px}
-#friendCodeInput{width:190px;min-height:48px;border:0;border-bottom:3px solid #fff;background:none;color:#fff;text-align:center;font:italic 800 28px 'Barlow Condensed',sans-serif;letter-spacing:.12em;text-transform:uppercase;text-shadow:inherit}
-#friendCodeInput::placeholder{color:rgba(255,255,255,.45);letter-spacing:.04em}
-#friendCodeInput:focus-visible{outline:0;border-bottom-color:var(--red)}
-:is(#friendsPanel,#roomPanel) .msg{min-height:1.4em;margin:8px 0 0;font:600 14px Barlow,sans-serif}
-:is(#friendsPanel,#roomPanel) .msg.err{color:#ffb9bc}
-:is(#friendsPanel,#roomPanel) .flists{width:min(420px,100%);margin:8px 0 18px;text-align:left}
-:is(#friendsPanel,#roomPanel) h3{margin:14px 0 4px;font:800 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;opacity:.75}
-:is(#friendsPanel,#roomPanel) ul{list-style:none;margin:0;padding:0}
-:is(#friendsPanel,#roomPanel) li{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dotted rgba(255,255,255,.35);font:italic 800 21px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase}
-:is(#friendsPanel,#roomPanel) li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-:is(#friendsPanel,#roomPanel) li .lnk{padding:4px 0;font-size:13px}
-:is(#friendsPanel,#roomPanel) li.none{border:0;font:500 14px Barlow,sans-serif;text-transform:none;opacity:.7}
 @media(max-width:700px){
   .home{padding-top:52px}.tracks{height:22px}.live{font-size:13.5px}#lbList li{font-size:17px}#lbList li:nth-child(1){font-size:20px}
   .go{grid-template-columns:1fr 1fr;gap:10px 14px}.go button{padding:8px 4px 7px 12px}.go b{font-size:28px}.go small{font-size:11px}
@@ -380,42 +435,63 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
 </section>
 
 <section id="friendsPanel" hidden aria-label="Friends">
-  <h2>Friends</h2>
-  <p class="sub">See your friends' times on the leaderboard. Give them your code, or add theirs.</p>
-  <div class="mycode"><span>Your code</span><b id="myCode">······</b><button class="lnk" type="button" id="copyCode">Copy</button></div>
-  <form id="addFriendForm" class="addf">
-    <input id="friendCodeInput" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Friend's code" aria-label="Friend's code">
-    <button class="slant" type="submit">Add</button>
-  </form>
-  <p class="msg" id="friendsMsg" role="status"></p>
-  <div class="flists">
-    <div id="incomingBox" hidden><h3>Requests</h3><ul id="incomingList"></ul></div>
-    <div><h3>Your friends</h3><ul id="friendsList"></ul></div>
-    <div id="outgoingBox" hidden><h3>Sent</h3><ul id="outgoingList"></ul></div>
-  </div>
-  <button class="slant ghost" type="button" id="friendsBack">Back</button>
-</section>
-
-<section id="roomPanel" hidden aria-label="Race friends">
-  <h2>Race friends</h2>
-  <p class="sub">Up to 8 riders on the same map, all at once. Make a room and send its code, or join one.</p>
-  <div id="roomStart">
-    <div class="rbtns"><button class="slant" type="button" id="newDaily">New Daily room</button><button class="slant" type="button" id="newEndless">New Endless room</button></div>
-    <form id="joinForm" class="addf">
-      <input id="roomCodeInput" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Room code" aria-label="Room code">
-      <button class="slant" type="submit">Join</button>
-    </form>
-  </div>
-  <div id="roomLobby" hidden>
-    <div class="mycode"><span id="roomMode">Daily room</span><b id="roomCode">······</b><button class="lnk" type="button" id="copyRoom">Copy invite</button></div>
-    <div class="flists">
-      <div><h3>Riders</h3><ul id="roomPlayers"></ul></div>
-      <div id="roomResultsBox" hidden><h3 id="roomResultsTitle">Last race</h3><ul id="roomResults"></ul></div>
+  <div class="rcard">
+    <div id="friendsMain">
+      <h2>Friends</h2>
+      <p class="sub">Compare times on the leaderboard, race them in a room. Give them your code, or add theirs.</p>
+      <div class="fcode"><span>Your code</span><b id="myCode">······</b><button class="act" type="button" id="copyCode">Copy</button></div>
+      <div class="or">add a friend</div>
+      <form id="addFriendForm" class="joinf">
+        <label class="codebox" id="friendCodeBox"><input id="friendCodeInput" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Friend's code"><span></span><span></span><span></span><span></span><span></span><span></span></label>
+        <button class="slant" type="submit">Add</button>
+      </form>
+      <p class="msg" id="friendsMsg" role="status"></p>
+      <div id="incomingBox" hidden><h3>Requests</h3><ul id="incomingList" class="rlist"></ul></div>
+      <h3>Your friends <span id="friendCount"></span></h3>
+      <ul id="friendsList" class="rlist"></ul>
+      <div id="outgoingBox" hidden><h3>Sent</h3><ul id="outgoingList" class="rlist"></ul></div>
     </div>
-    <button class="slant" type="button" id="roomGo">Start race</button>
+    <div id="friendCardBox" hidden>
+      <div id="friendCard">
+        <p id="fcName"></p>
+        <canvas id="fcCanvas" width="400" height="500" aria-hidden="true"></canvas>
+        <dl class="stats" id="fcStats"></dl>
+      </div>
+      <p class="msg" id="fcMsg" role="status"></p>
+    </div>
+    <div class="rbtns"><button class="lnk" type="button" id="friendsBack">← Back</button><button class="lnk danger" type="button" id="fcRemove" hidden>Remove friend</button></div>
   </div>
-  <p class="msg" id="roomMsg" role="status"></p>
-  <div class="rbtns"><button class="slant ghost" type="button" id="roomBack">Back</button><button class="slant ghost" type="button" id="roomLeave" hidden>Leave room</button></div>
+</section>
+<div id="toast" hidden role="alertdialog" aria-live="polite"><p id="toastText"></p><button class="act ok" type="button" id="toastYes">Accept</button><button class="act no" type="button" id="toastNo">✕</button></div>
+<div id="specBar" hidden><button class="arr" type="button" id="specPrev" aria-label="Previous rider">◀</button><div class="who"><b id="specName"></b><small id="specState"></small></div><button class="arr" type="button" id="specNext" aria-label="Next rider">▶</button><button class="act" type="button" id="specBack">Results (Esc)</button></div>
+<p id="specHint" hidden>← → other rider · drag to look around · scroll to zoom</p>
+
+<section id="roomPanel" hidden aria-label="Play with friends">
+  <div class="rcard">
+    <h2>Play with friends</h2>
+    <div id="roomStart">
+      <p class="sub">Up to 8 riders on the same map, all at once. Make a room and send the code, or join one.</p>
+      <div class="modes">
+        <button class="mode daily" type="button" id="newDaily"><b>Daily</b><small>Today's mountain</small></button>
+        <button class="mode endless" type="button" id="newEndless"><b>Endless</b><small>A new map every round</small></button>
+      </div>
+      <div class="or">or join a room</div>
+      <form id="joinForm" class="joinf">
+        <label class="codebox" id="codeBox"><input id="roomCodeInput" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code"><span></span><span></span><span></span><span></span><span></span><span></span></label>
+        <button class="slant" type="submit">Join</button>
+      </form>
+    </div>
+    <div id="roomLobby" hidden>
+      <div class="rhead"><span class="chip" id="roomMode">Daily</span><b class="rcode" id="roomCode">······</b><button class="act" type="button" id="copyRoom">Copy invite</button></div>
+      <h3>Riders <span id="roomCount">1 / 8</span></h3>
+      <ul id="roomPlayers" class="rlist"></ul>
+      <div id="roomResultsBox" hidden><h3 id="roomResultsTitle">Last race</h3><ol id="roomResults" class="rlist res"></ol></div>
+      <div id="roomInviteBox" hidden><h3>Invite friends</h3><ul id="roomInvite" class="rlist"></ul></div>
+      <button class="slant big" type="button" id="roomGo">Start race</button>
+    </div>
+    <p class="msg" id="roomMsg" role="status"></p>
+    <div class="rbtns"><button class="lnk" type="button" id="roomBack">← Back</button><button class="lnk danger" type="button" id="roomLeave" hidden>Leave room</button></div>
+  </div>
 </section>
 <div id="countdown" hidden aria-live="assertive"></div>
 
@@ -428,6 +504,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   <div id="overRoom" hidden><h3>Room</h3><ol id="overRoomList"></ol></div>
   <div class="acts">
     <button class="slant green" id="revive" hidden>▶ Watch an ad &amp; keep going (C)</button>
+    <button class="slant ghost" id="watchBtn" hidden>Watch the race</button>
     <button class="slant" id="again">Again (any key)</button>
   </div>
   <div class="more">

@@ -117,6 +117,57 @@ public class FriendService {
         return overview(me);
     }
 
+    public boolean areFriends(UUID a, UUID b) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM friendships WHERE accepted AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))",
+                Integer.class, a, b, b, a);
+        return n != null && n > 0;
+    }
+
+    /** A friend's card: today, this week, best ever, activity, since when. Only for friends (and yourself). */
+    public record Stats(UUID playerId, String name, Instant since, Long todayMs, Integer todayRank, Long weekScore,
+                        Long bestDailyMs, Long bestEndless, int dailies, int streak) {
+    }
+
+    @Transactional(readOnly = true)
+    public Stats stats(UUID me, UUID other, LocalDate today, String week) {
+        if (!me.equals(other) && !areFriends(me, other)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not your friend");
+        List<Map<String, Object>> p = jdbc.queryForList("SELECT name, created_at FROM players WHERE id = ? AND banned = FALSE", other);
+        if (p.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown player");
+        Long todayMs = one("SELECT best_time_ms FROM daily_best WHERE player_id = ? AND race_day = ?", other, today);
+        Integer rank = todayMs == null ? null : jdbc.queryForObject("SELECT COUNT(*) + 1 FROM daily_best d JOIN players q ON q.id = d.player_id "
+                + "WHERE d.race_day = ? AND q.banned = FALSE AND d.best_time_ms < ?", Integer.class, today, todayMs);
+        Long week1 = one("SELECT best_score FROM endless_best WHERE player_id = ? AND week = ?", other, week);
+        Long bestDaily = one("SELECT MIN(best_time_ms) FROM daily_best WHERE player_id = ?", other);
+        Long bestEndless = one("SELECT MAX(best_score) FROM endless_best WHERE player_id = ?", other);
+        List<LocalDate> days = jdbc.queryForList("SELECT race_day FROM daily_best WHERE player_id = ? ORDER BY race_day DESC", LocalDate.class, other);
+        return new Stats(other, (String) p.get(0).get("name"), toInstant(p.get(0).get("created_at")), todayMs, rank, week1,
+                bestDaily, bestEndless, days.size(), streak(days, today));
+    }
+
+    /** Days in a row with a finished daily, up to today (or up to yesterday, if today is still open). */
+    static int streak(List<LocalDate> newestFirst, LocalDate today) {
+        if (newestFirst.isEmpty()) return 0;
+        LocalDate expect = newestFirst.get(0).equals(today) ? today : today.minusDays(1);
+        int n = 0;
+        for (LocalDate d : newestFirst) {
+            if (!d.equals(expect)) break;
+            n++;
+            expect = expect.minusDays(1);
+        }
+        return n;
+    }
+
+    private Long one(String sql, Object... args) {
+        List<Long> r = jdbc.queryForList(sql, Long.class, args);
+        return r.isEmpty() ? null : r.get(0);
+    }
+
+    private static Instant toInstant(Object v) {
+        if (v instanceof Timestamp t) return t.toInstant();
+        if (v instanceof java.time.OffsetDateTime o) return o.toInstant();
+        return v instanceof Instant i ? i : null;
+    }
+
     /** You and your friends on a daily mountain, fastest first. */
     @Transactional(readOnly = true)
     public List<Entry> daily(UUID me, LocalDate day) {

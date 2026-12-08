@@ -30,13 +30,16 @@ public class RoomService {
 
     public static final int MAX_PLAYERS = 8;
     static final int MAX_ROOMS = 500;
-    static final long COUNTDOWN_MS = 3500;
+    static final long COUNTDOWN_MS = 3000;          // 3 · 2 · 1 · go
     static final long POS_EVERY_MS = 60;            // positions faster than that are dropped
+    static final long AFTER_END_MS = 8000;          // positions still come this long after a run ended (the fall, the body in the snow)
     static final long GONE_AFTER_MS = 60_000;       // a lost connection keeps the seat this long
     static final long IDLE_ROOM_MS = 2 * 3600_000L; // rooms without anything happening are closed
+    static final long INVITE_MS = 10 * 60_000L;     // a room invite is shown this long
     static final Map<String, Long> RACE_LIMIT_MS = Map.of("daily", 5 * 60_000L, "endless", 45 * 60_000L);
     private static final String CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    private static final Set<String> POS_KEYS = Set.of("x", "d", "y", "r", "f", "o", "s");
+    /** x, d: where; y: height over the snow; r, f, o: turn, flip, roll; b, h: body roll and height (lying in the snow); v: 0 = hidden (buried). */
+    private static final Set<String> POS_KEYS = Set.of("x", "d", "y", "r", "f", "o", "b", "h", "v");
 
     /** Sends a message to a player (if connected). */
     public interface Outbox {
@@ -44,6 +47,10 @@ public class RoomService {
     }
 
     public record PlayerInfo(UUID id, String name, Map<String, String> look) {
+    }
+
+    /** An invite into a room, for the popup of the invited friend. */
+    public record Invite(String code, String mode, String from, long at) {
     }
 
     enum State { LOBBY, RACE, RESULTS }
@@ -57,7 +64,7 @@ public class RoomService {
         String status = "lobby"; // lobby: waits for the next round · racing · done
         Long value;              // daily: ms, endless: points
         boolean out;             // daily: did not finish
-        long lastPos;
+        long lastPos, doneAt;
 
         Member(PlayerInfo p) {
             id = p.id();
@@ -75,6 +82,7 @@ public class RoomService {
         String seed;
         long raceStart, lastActive;
         List<Map<String, Object>> results = List.of();
+        final Set<UUID> kicked = new java.util.HashSet<>(); // may not come back
 
         Room(String code, String mode) {
             this.code = code;
@@ -84,6 +92,7 @@ public class RoomService {
 
     private final Map<String, Room> rooms = new HashMap<>();
     private final Map<UUID, String> roomOf = new HashMap<>();
+    private final Map<UUID, Map<String, Invite>> invites = new HashMap<>(); // invited player -> room code -> invite
     private final SecureRandom random = new SecureRandom();
     private final LongSupplier clock;
     private Outbox outbox = (p, m) -> { };
@@ -122,6 +131,7 @@ public class RoomService {
         String code = rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.ROOT);
         Room r = rooms.get(code);
         if (r == null) { error(p.id(), "No room with this code"); return; }
+        if (r.kicked.contains(p.id())) { error(p.id(), "You were removed from this room"); return; }
         Member m = r.members.get(p.id());
         if (m != null) { // back after a lost connection (or a second tab)
             m.connected = true;
@@ -134,6 +144,7 @@ public class RoomService {
             roomOf.put(p.id(), code);
         }
         r.lastActive = now();
+        dismissInvite(p.id(), code);
         broadcastRoom(r);
         if (r.state == State.RACE && r.members.get(p.id()).status.equals("racing")) {
             outbox.send(p.id(), go(r, Math.max(0, r.raceStart - now()))); // reconnected mid-race: the race details again
@@ -180,19 +191,34 @@ public class RoomService {
             m.status = m.connected ? "racing" : "lobby";
             m.value = null;
             m.out = false;
+            m.doneAt = 0;
         }
         Map<String, Object> go = go(r, COUNTDOWN_MS);
         for (Member m : r.members.values()) if (m.status.equals("racing")) outbox.send(m.id, go);
         broadcastRoom(r);
     }
 
+    /** The host removes a player; they cannot come back into this room. */
+    public synchronized void kick(UUID host, String target) {
+        Room r = roomFor(host);
+        if (r == null) return;
+        if (!host.equals(r.host)) { error(host, "Only the host can remove players"); return; }
+        UUID id;
+        try { id = UUID.fromString(String.valueOf(target)); } catch (IllegalArgumentException e) { return; }
+        if (id.equals(host) || !r.members.containsKey(id)) return;
+        r.kicked.add(id);
+        outbox.send(id, Map.of("t", "kicked", "code", r.code));
+        leave(id);
+    }
+
     /** Where a rider is (passed on to the others in the room). Only numbers, at most every POS_EVERY_MS. */
     public synchronized void position(UUID player, Map<String, Object> data) {
         Room r = roomFor(player);
-        if (r == null || r.state != State.RACE) return;
+        if (r == null || r.state == State.LOBBY) return;
         Member m = r.members.get(player);
         long t = now();
-        if (!m.status.equals("racing") || t - m.lastPos < POS_EVERY_MS) return;
+        boolean riding = m.status.equals("racing") || (m.doneAt > 0 && t - m.doneAt < AFTER_END_MS); // also the fall after the end
+        if (!riding || t - m.lastPos < POS_EVERY_MS) return;
         m.lastPos = t;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("t", "pos");
@@ -212,6 +238,7 @@ public class RoomService {
         Member m = r.members.get(player);
         if (!m.status.equals("racing")) return;
         m.status = "done";
+        m.doneAt = now();
         m.out = out;
         m.value = value == null ? null : Math.max(0, Math.min(value.longValue(), 1_000_000_000L));
         r.lastActive = now();
@@ -219,11 +246,41 @@ public class RoomService {
         broadcastRoom(r);
     }
 
+    /** Invites a friend (checked by the caller) into your room; shown to them as a popup for INVITE_MS. */
+    public synchronized void invite(UUID from, UUID friend) {
+        Room r = roomFor(from);
+        if (r == null || friend.equals(from)) return;
+        if (r.members.containsKey(friend)) { error(from, "Already in the room"); return; }
+        if (r.kicked.contains(friend)) { error(from, "This player was removed from the room"); return; }
+        invites.computeIfAbsent(friend, k -> new HashMap<>()).put(r.code, new Invite(r.code, r.mode, r.members.get(from).name, now()));
+        outbox.send(from, Map.of("t", "invited", "id", friend.toString()));
+    }
+
+    /** Your open invites: rooms that still exist, have a free seat and did not remove you, newest first. */
+    public synchronized List<Invite> invitesFor(UUID player) {
+        Map<String, Invite> mine = invites.get(player);
+        if (mine == null) return List.of();
+        long t = now();
+        mine.values().removeIf(i -> {
+            Room r = rooms.get(i.code());
+            return t - i.at() > INVITE_MS || r == null || r.kicked.contains(player) || r.members.size() >= MAX_PLAYERS || r.members.containsKey(player);
+        });
+        if (mine.isEmpty()) invites.remove(player);
+        return mine.values().stream().sorted(Comparator.comparingLong(Invite::at).reversed()).toList();
+    }
+
+    public synchronized void dismissInvite(UUID player, String code) {
+        Map<String, Invite> mine = invites.get(player);
+        if (mine != null) mine.remove(code == null ? "" : code.toUpperCase(Locale.ROOT));
+    }
+
     // ---------- housekeeping ----------
 
     @Scheduled(fixedRate = 5000)
     public synchronized void tick() {
         long t = now();
+        invites.values().forEach(m -> m.values().removeIf(i -> t - i.at() > INVITE_MS || !rooms.containsKey(i.code())));
+        invites.values().removeIf(Map::isEmpty);
         for (Room r : new ArrayList<>(rooms.values())) {
             if (r.state == State.RACE && t - r.raceStart > RACE_LIMIT_MS.get(r.mode)) {
                 for (Member m : r.members.values()) if (m.status.equals("racing")) { m.status = "done"; m.out = true; }
