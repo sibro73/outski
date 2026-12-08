@@ -6,6 +6,7 @@
     { "id": "ride-ski", "slot": "ride", "name": "Skis", "price": 0, "ride": "ski", "color": "#dfe8f2" },
     { "id": "ride-snowboard", "slot": "ride", "name": "Snowboard", "price": 0, "ride": "snowboard", "color": "#dfe8f2" },
     { "id": "ride-sled", "slot": "ride", "name": "Sled", "price": 0, "ride": "sled", "color": "#dfe8f2" },
+    { "id": "ride-jet", "slot": "ride", "name": "Jet", "price": 2000, "ride": "jet", "color": "#dfe8f2" },
 
     { "id": "jacket-red", "slot": "jacket", "name": "Race Red", "price": 0, "color": "#e3262f" },
     { "id": "jacket-blue", "slot": "jacket", "name": "Glacier Blue", "price": 0, "color": "#1f5fd0" },

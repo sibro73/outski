@@ -1157,9 +1157,14 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await page.click('#shopSlots button:has-text("Trail")');
   await page.click('#shopGrid .item:has-text("Rainbow")');
   assert(await ev(() => document.getElementById('shopAction').disabled), 'could start buying an item that costs more than you have');
+  await page.click('#shopSlots button:has-text("Ride")');
+  await page.click('#shopGrid .item:has-text("Jet")');
+  const jet = await ev(() => ({ ride: __dd.look.ride, gear: [...document.querySelectorAll('#shopSlots button')].map(b => b.textContent).includes('Jet'), locked: document.getElementById('shopAction').disabled }));
+  assert(jet.ride === 'jet' && jet.gear && jet.locked, `jet try-on: ${JSON.stringify(jet)}`);
   await page.click('#shopBack');
+  assert(await ev(() => __dd.look.ride) === 'ski', 'the jet stayed on after leaving the shop without buying it');
   assert(await ev(() => __dd.look.jacket) === '2f9e44', 'the bought jacket is not worn after leaving the shop');
-  return 'bought Pine Green for 60, 440 coins left';
+  return 'bought Pine Green for 60, 440 coins left; tried on the jet (2000)';
 });
 
 await test('about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {

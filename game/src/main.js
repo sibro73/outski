@@ -21,8 +21,8 @@ import SHOP from '../../shop.json';
 
 
 // ---------- skier ----------
-// The look comes from the shop (shop.json): what you ride (skis, snowboard or sled: looks only, the physics is the same
-// for everybody), jacket, pants, head (helmet / cap / bobble hat), the colour of the skis / board / sled and the trail.
+// The look comes from the shop (shop.json): what you ride (skis, snowboard, sled or jet: looks only, the physics is the
+// same for everybody), jacket, pants, head (helmet / cap / bobble hat), the colour of the skis / board / sled / jet and the trail.
 // Each ride is its own figure (a group under body, only the worn one visible); the head wear sits in headWrap, which
 // moves to where the head of the worn figure is.
 const skier = new THREE.Group(), body = new THREE.Group();
@@ -32,7 +32,7 @@ const LOOK = (() => {
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
   const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [], rides: {}, mirrors: [] };
   const headWrap = new THREE.Group(); headWrap.name = 'headWrap'; body.add(headWrap);
-  const HEAD_AT = { ski: [0, 0, 0], snowboard: [0, 0, 0.1], sled: [0, -0.4, 0.52] }; // head wear offset per figure
+  const HEAD_AT = { ski: [0, 0, 0], snowboard: [0, 0, 0.1], sled: [0, -0.4, 0.52], jet: [0, -0.42, 0] }; // head wear offset per figure
   const ride = name => { const g = new THREE.Group(); g.name = 'ride-' + name; g.visible = name === 'ski'; body.add(g); L.rides[name] = g; return g; };
   let T = ride('ski'); // the figure being built
   const dark = M(0x1c1f24, { roughness: 0.55 }), boot = M(0x2b3038, { roughness: 0.45 }), steel = M(0xb9c0c8, { metalness: 0.7, roughness: 0.3 });
@@ -146,6 +146,40 @@ const LOOK = (() => {
   add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.12, 0.26);
   add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.12, 0.22);
   add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.13, 0.39, 0.08);
+  // jet: a small snow jet on two skids, the rider in the open cockpit behind a windscreen, the engine glowing at the back.
+  // Body in the skis colour (the stripes run along its sides); -z is downhill like the other figures.
+  T = ride('jet');
+  const glass = M(0xa8d8ff, { metalness: 0.4, roughness: 0.1, transparent: true, opacity: 0.45 });
+  const flame = M(0xffa040, { emissive: 0xff5a10, emissiveIntensity: 1.6, roughness: 1 });
+  for (const s of [-1, 1]) {
+    const x = s * 0.3;
+    add(new THREE.BoxGeometry(0.05, 0.04, 1.4), dark, x, 0.03, 0.05);                  // skid
+    seg([x, 0.03, -0.65], [x, 0.14, -0.8], 0.02, 0.02, dark, 6);                       // skid tip, curled up
+    for (const z of [-0.35, 0.45]) seg([x, 0.05, z], [s * 0.15, 0.3, z], 0.025, 0.025, dark, 6); // struts
+    const wing = add(new THREE.BoxGeometry(0.72, 0.04, 0.38), L.skis, s * 0.55, 0.36, 0.28);
+    wing.rotation.y = -s * 0.4;                                                        // swept back
+    add(new THREE.BoxGeometry(0.06, 0.06, 0.3), L.skis, s * 0.88, 0.37, 0.5);          // wing tip
+    const tailWing = add(new THREE.BoxGeometry(0.34, 0.03, 0.2), L.skis, s * 0.26, 0.5, 0.82);
+    tailWing.rotation.y = -s * 0.35;
+    L.stripes.push(add(new THREE.BoxGeometry(0.01, 0.05, 1.1), L.skiAccent, s * 0.236, 0.44, 0.1)); // side stripe
+  }
+  add(new THREE.CapsuleGeometry(0.24, 1.3, 8, 16), L.skis, 0, 0.42, 0.05, Math.PI / 2);   // fuselage
+  add(new THREE.ConeGeometry(0.2, 0.42, 16), L.skis, 0, 0.42, -0.98, -Math.PI / 2);        // nose
+  add(new THREE.BoxGeometry(0.04, 0.42, 0.36), L.skis, 0, 0.8, 0.78, -0.35);              // tail fin
+  add(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 16, 1, true), steel, 0, 0.42, 0.98, Math.PI / 2); // nozzle
+  add(new THREE.ConeGeometry(0.14, 0.5, 12), flame, 0, 0.42, 1.32, Math.PI / 2);          // exhaust flame
+  add(new THREE.BoxGeometry(0.44, 0.24, 0.03), glass, 0, 0.78, -0.48, -0.5);              // windscreen
+  add(new THREE.CapsuleGeometry(0.2, 0.3, 6, 14).scale(1, 1, 0.9), L.jacket, 0, 0.8, -0.1, 0.12); // rider
+  add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0, 0.99, -0.12);
+  for (const s of [-1, 1]) {
+    const sh = [s * 0.21, 0.94, -0.1], el = [s * 0.3, 0.76, -0.28], hand = [s * 0.13, 0.72, -0.4]; // hands on the stick
+    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, dark, 1, 1, 1.2);
+  }
+  add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0, 1.02, -0.13);
+  add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.1, -0.13);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.12, -0.25);
+  add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.12, -0.29);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.13, -0.12, 0.08);
   // fewer draw calls: the body never bends, so all parts of a figure with the same material become one mesh (about 50
   // meshes -> 10, each drawn twice with the shadow). The head wear stays in its groups and the stripes stay apart: they
   // are switched on and off with the shop items.
@@ -1359,7 +1393,7 @@ const simEngine = {
 // ---------- start screen: home (title, leaderboard, start gates) over a drone flight; the shop next to your skier ----------
 let menuView = 'home', shopSlot = 'ride', shopSel = null, shopBusy = false, pendingBuy = null;
 const SLOT_NAMES = { ride: 'Ride', jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail' };
-const GEAR_NAMES = { ski: 'Skis', snowboard: 'Board', sled: 'Sled' }; // the skis slot colours whatever you ride
+const GEAR_NAMES = { ski: 'Skis', snowboard: 'Board', sled: 'Sled', jet: 'Jet' }; // the skis slot colours whatever you ride
 const owns = item => item.price === 0 || profile.owned.includes(item.id);
 function showView(v) {
   menuView = v; showSettings(false);
@@ -1379,7 +1413,7 @@ function swatch(item) {
   el.style.background = item.rainbow ? 'linear-gradient(90deg,#ff3fa4,#f2c21b,#3bb273,#1f5fd0,#8e44ad)'
     : item.metal ? `linear-gradient(135deg,#fff6c8,${item.color} 45%,#8a6a10)`
     : item.accent ? `linear-gradient(90deg,${item.color} 60%,${item.accent} 60%)` : item.color;
-  if (item.ride) el.textContent = { ski: '⛷️', snowboard: '🏂', sled: '🛷' }[item.ride];
+  if (item.ride) el.textContent = { ski: '⛷️', snowboard: '🏂', sled: '🛷', jet: '✈️' }[item.ride];
   else if (item.style === 'beanie') el.textContent = '🧶'; else if (item.style === 'cap') el.textContent = '🧢';
   else if (item.slot === 'trail') el.textContent = item.sparkle ? '✨' : '❄';
   return el;
@@ -1856,4 +1890,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0], ride: Object.entries(LOOK.rides).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; } };
