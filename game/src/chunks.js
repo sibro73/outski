@@ -82,11 +82,14 @@ const boxTop = H => (o, x, d) => inBox(o, x, d, 0.35) ? H : -1;
 // can ride onto a rock without a hop; its sides and the downhill face are rock (hit them below the snow and you crash)
 const DRIFT_UP = 1.6; // the drift reaches the top 0.6 of the hit radius below the centre
 function driftTop(o, x, d) {
-  const R = o.rad + 0.35, lz = d - o.d;
-  if (Math.hypot(x - o.x, lz) >= R) return -1;
-  const u = clamp((lz + R) / (DRIFT_UP * R), 0, 1);
+  const R = o.rad + 0.35, lx = x - o.x, lz = d - o.d;
+  if (Math.hypot(lx, lz) >= R) return -1;
+  const rim = -Math.sqrt(R * R - lx * lx); // the uphill edge of the rock at this x: the drift starts at 0 there
+  const u = clamp((lz - rim) / (DRIFT_UP * R), 0, 1);
   return o.h * u * u * (3 - 2 * u);
 }
+// small boulders: a round snowy dome (0 at the rim), you ride over them like a bump
+const domeTop = (o, x, d) => { const R = o.rad + 0.35, q = Math.hypot(x - o.x, d - o.d) / R; return q >= 1 ? -1 : o.h * (1 - q * q); };
 // the drifts of a chunk's rocks as one mesh, following the snow exactly where the physics rides (driftTop)
 const matDrift = STD(0xf3f6fa, { roughness: 0.9 });
 function driftGeo(list) {
@@ -116,6 +119,13 @@ function churchTop(o, x, d) {
   if (lx > CHURCH.hw + 0.35 || Math.abs(lz) > CHURCH.hd + 0.35) return -1;
   if (lx < 1.5 && lz > 2.7 && lz < 5.7) return 99;
   return o.y0 + Math.max(6, 9.3 - 0.932 * lx) - height(x, d);
+}
+// car: the cab roof, else the bonnet / boot; it moves (o.x follows carX), the road under it is level (+0.06: the car
+// sits that much above the road, see updateChunkAnims)
+function carTop(o, x, d) {
+  if (!inBox(o, x, d, 0.35)) return -1;
+  const T = CAR_TYPES[o.type], lx = (x - o.x) * o.dir;
+  return 0.06 + (Math.abs(lx - T.cabX) < T.cabL / 2 + 0.1 ? T.roof : T.body);
 }
 // snowcat: tracks, bonnet, cab roof
 function snowcatTop(o, x, d) {
@@ -417,7 +427,7 @@ function buildChunk(i) {
         const sp = 10 + r() * 3, gap = (9 + r() * 5) * world.theme.traffic, n = Math.floor(CAR_SPAN / gap), off = r() * CAR_SPAN;
         for (let j = 0; j < n; j++) {
           const type = [0, 1, 1, 2, 2, 3][Math.floor(r() * 6)], T = CAR_TYPES[type]; // sedans and SUVs most often
-          cars.push({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: T.hw, hd: 0.95, ca: 1, sa: 0, h: T.h, rad: T.hw + 0.3, type, color: Math.floor(r() * CAR_COLORS.length) });
+          cars.push(withTop({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: T.hw, hd: 0.95, ca: 1, sa: 0, h: T.h, rad: T.hw + 0.3, type, color: Math.floor(r() * CAR_COLORS.length) }, carTop)); // land on the roof
         }
       }
     }
@@ -483,7 +493,7 @@ function buildChunk(i) {
     if (cd > 120 && !nearFinish(cd) && biome(cx, cd) <= PLAINS) for (let k = 0; k < 4; k++) {
       const x = cx + (r() - 0.5) * 5, d = cd + (r() - 0.5) * 5, rr = (0.45 + r() * 0.3) * AS;
       if (inLane(x, d, rr + 0.5) || nearRamp(x, d, 1) || reserved(x, d, 1) || onRoad(x, d, 1) || !free(x, d, rr, rr, 0.3)) continue;
-      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: rr * 0.6 }); block(x, d, rr, rr);
+      rocks.push(withTop({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: rr * 0.6 }, domeTop)); block(x, d, rr, rr); // snow-covered: ride over
     }
   }
   // piste gear: orange safety nets (bounce), snow cannons, trail signs (marker poles come with the valley-side pistes)

@@ -138,7 +138,7 @@ await test('trees: a hop clears them, riding into them hits', async () => {
   assert(r.rideHit, 'riding into a tree did not hit it');
 });
 
-await test('flips: full front- and backflips score, half a flip crashes, holding ↓ into a jump does not flip', async () => {
+await test('flips: full front- and backflips score, half a flip crashes, holding ↓ into a jump flips right away', async () => {
   const f = await findOn(c => c.ramps.filter(r => r.size >= 1 && !r.lip), 3000);
   assert(f, 'no medium/big jump on any test map');
   const jump = mode => ev(([seed, r, mode]) => T.start('endless', seed).then(() => {
@@ -156,7 +156,7 @@ await test('flips: full front- and backflips score, half a flip crashes, holding
   assert(front.trick === 'Frontflip' && !front.crashed, `frontflip ${JSON.stringify(front)}`);
   assert(back.trick === 'Backflip' && !back.crashed, `backflip ${JSON.stringify(back)}`);
   assert(half.crashed, `half a flip landed cleanly ${JSON.stringify(half)}`);
-  assert(tuck.maxFlip === 0 && !tuck.crashed, `tucking into the jump started a flip ${JSON.stringify(tuck)}`);
+  assert(tuck.maxFlip > 2, `holding ↓ from before the jump should flip right away ${JSON.stringify(tuck)}`);
 });
 
 await test('one speed mode: you ride at the limit, steering costs at most 10%', async () => {
@@ -483,6 +483,76 @@ await test('tunnels: no step in the ground where a road leaves the slope, cars k
   assert(r, 'no village road on this map');
   assert(r.step < 0.2, `the road jumps in height beside the slope ${JSON.stringify(r)}`);
   return `${r.n} cars, biggest step along a road ${r.step} m per 25 cm`;
+});
+
+await test('rocks: ride over snowy rocks from uphill (also off-centre) and over small boulders without a hop', async () => {
+  const res = [];
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+    await ev(seed => T.start('daily', seed), seed);
+    res.push(...await ev(() => {
+      const s = __dd.st, all = [];
+      for (let d = 150; d < 900; d += 60) { Object.assign(s, { d, x: 0 }); __dd.ensure(); for (const c of __dd.chunks.values()) for (const o of c.obs) if (o.kind === 'rock' && o.top && !all.includes(o)) all.push(o); }
+      const out = [];
+      for (const o of all.slice(0, 6)) for (const off of o.drift ? [-0.6, 0, 0.6] : [0]) {
+        const R = o.rad + 0.35;
+        if (__dd.phase !== 'play') return out;
+        T.place({ x: o.x + off * R, d: o.d - R - 2, v: 15 });
+        let crashed = false;
+        for (let n = 0; n < 90 && s.d < o.d + R + 0.5; n++) { __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); if (__dd.phase !== 'play') { crashed = true; break; } }
+        const blame = crashed && [...__dd.chunks.values()].flatMap(c => c.obs).filter(q => Math.hypot(q.x - s.x, q.d - s.d) < (q.rad || 1) + 0.6).map(q => q === o ? 'this rock' : q.kind);
+        out.push({ drift: !!o.drift, off, crashed, blame });
+        if (crashed) return out;
+      }
+      return out;
+    }));
+  }
+  const bad = res.filter(r => r.crashed && r.blame && r.blame.includes('this rock'));
+  assert(res.filter(r => r.drift).length >= 3 && res.some(r => !r.drift), `too few rocks found ${JSON.stringify(res)}`);
+  assert(!bad.length, `crashed riding over a rock ${JSON.stringify(bad)}`);
+  return `${res.length} rides over rocks (${res.filter(r => !r.drift).length} small boulders), none crashed on the rock`;
+});
+
+await test('kickers: holding ↓ / ↑ from before the lip flips at once, a jump pressed on the kicker is an ollie (still a trick flight)', async () => {
+  await ev(() => T.start('endless', 'test-alpha'));
+  const r = await ev(() => {
+    const s = __dd.st, k = T.scan(1500, c => c.ramps).find(q => q.size >= 1);
+    const go = (inp, n0) => {
+      __dd.god(); T.place({ x: k.x, d: k.d - k.len / 2 - 6, v: 20 });
+      let air = null, n = 0;
+      for (; n < 200; n++) { __dd.drive(1, () => inp(n)); if (s.air && !air) air = { rampAir: s.rampAir, vy: s.vyA }; if (air && s.airT > 0.3) break; }
+      const out = { ...air, flip: +s.flip.toFixed(2) }; __dd.ungod(); return out;
+    };
+    const held = go(() => ({ steer: 0, jump: false, flip: 1 }));
+    const plain = go(() => ({ steer: 0, jump: false, flip: 0 }));
+    const ollie = go(n => ({ steer: 0, jump: s.d > k.d - k.len / 2 + 0.5 && !s.air && n % 4 === 0, flip: 0 }));
+    return { held, plain, ollie };
+  });
+  assert(r.held.rampAir && r.held.flip > 0.5, `holding ↓ from before the lip should flip ${JSON.stringify(r)}`);
+  assert(r.ollie.rampAir && r.ollie.vy > r.plain.vy + 1, `a jump on the kicker should be an ollie off the lip ${JSON.stringify(r)}`);
+  return `flip after 0.3 s: ${r.held.flip} rad; take-off ${r.plain.vy.toFixed(1)} → ollie ${r.ollie.vy.toFixed(1)} m/s`;
+});
+
+await test('cars: you can land on the roof (Car Surf) and ride on it', async () => {
+  const r = await ev(async () => {
+    for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta']) {
+      await T.start('endless', seed); const s = __dd.st;
+      let car = null;
+      for (let d = 150; d < 1500 && !car; d += 40) { Object.assign(s, { d, x: 0 }); __dd.ensure(); for (const c of __dd.chunks.values()) { const cr = c.cars[0]; if (cr) { car = cr; break; } } }
+      if (!car) continue;
+      // stop the car in the middle of the road, fall onto the middle of its cab roof
+      __dd.movers(true); car.sp = 0; car.off += (0 - __dd.carX(car, 0)) * car.dir; car.x = 0;
+      let cx = 0; for (let x = -2; x <= 2; x += 0.1) if (car.top(x, car.d) > car.top(cx, car.d)) cx = x;
+      __dd.ungod(); const bonus0 = s.bonus;
+      T.place({ x: cx, d: car.d - 0.3, v: 2, air: true, rampAir: false, yOff: 2.6, yA: __dd.height(cx, car.d - 0.3) + 2.6, vyA: 0, airT: 0.3 });
+      let onRoof = 0;
+      for (let n = 0; n < 40 && __dd.phase === 'play'; n++) { __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); if (!s.air && s.yOff > 0.8) onRoof = Math.max(onRoof, s.yOff); }
+      return { seed, carX: +car.x.toFixed(2), cx: +cx.toFixed(1), top: +car.top(cx, car.d).toFixed(2), onRoof: +onRoof.toFixed(2), phase: __dd.phase, bonus: s.bonus - bonus0, d: +(s.d - car.d).toFixed(2), y: +s.yOff.toFixed(2), why: __dd.st.crashN };
+    }
+    return null;
+  });
+  assert(r, 'no car found on 4 maps');
+  assert(r.phase === 'play' && r.onRoof > 0.8 && r.bonus >= 150, `landing on a car roof should hold you and pay Car Surf ${JSON.stringify(r)}`);
+  return `landed on the roof at ${r.onRoof} m (${r.seed}), +${r.bonus} points`;
 });
 
 await test('cars stream across village roads: riding into one is fatal, a hop clears it', async () => {

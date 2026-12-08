@@ -33,12 +33,14 @@ function makeCar({ L, W, wr, bodyH, cabL, cabX, cabH, bed = false }) {
     { geo: merge([-1, 1].map(s => box(0.05, 0.13, 0.28, -L / 2 - 0.01, top - 0.15, s * (W / 2 - 0.25)))), mat: matTail },
   ];
 }
-// hitbox per type: half length along the road, height (a hop clears all of them)
+// hitbox per type: half length along the road, height (a hop clears all of them); body / roof: heights of the bonnet
+// and boot and of the snowy cab roof you can land on, cabX / cabL: where the cab is along the car (+x = front)
+const carType = (name, hw, h, p) => ({ name, hw, h, body: p.wr * 0.75 + p.bodyH, roof: p.wr * 0.75 + p.bodyH + p.cabH + 0.08, cabX: p.cabX, cabL: p.cabL, parts: makeCar(p) });
 const CAR_TYPES = [
-  { name: 'hatch', hw: 1.85, h: 0.95, parts: makeCar({ L: 3.7, W: 1.7, wr: 0.3, bodyH: 0.58, cabL: 2.1, cabX: -0.4, cabH: 0.52 }) },
-  { name: 'sedan', hw: 2.2, h: 0.95, parts: makeCar({ L: 4.4, W: 1.78, wr: 0.32, bodyH: 0.55, cabL: 2.2, cabX: -0.2, cabH: 0.48 }) },
-  { name: 'suv', hw: 2.3, h: 1.05, parts: makeCar({ L: 4.6, W: 1.88, wr: 0.38, bodyH: 0.66, cabL: 2.9, cabX: -0.45, cabH: 0.5 }) },
-  { name: 'pickup', hw: 2.6, h: 1.0, parts: makeCar({ L: 5.2, W: 1.88, wr: 0.38, bodyH: 0.62, cabL: 1.9, cabX: 0.75, cabH: 0.52, bed: true }) },
+  carType('hatch', 1.85, 0.95, { L: 3.7, W: 1.7, wr: 0.3, bodyH: 0.58, cabL: 2.1, cabX: -0.4, cabH: 0.52 }),
+  carType('sedan', 2.2, 0.95, { L: 4.4, W: 1.78, wr: 0.32, bodyH: 0.55, cabL: 2.2, cabX: -0.2, cabH: 0.48 }),
+  carType('suv', 2.3, 1.05, { L: 4.6, W: 1.88, wr: 0.38, bodyH: 0.66, cabL: 2.9, cabX: -0.45, cabH: 0.5 }),
+  carType('pickup', 2.6, 1.0, { L: 5.2, W: 1.88, wr: 0.38, bodyH: 0.62, cabL: 1.9, cabX: 0.75, cabH: 0.52, bed: true }),
 ];
 const PROPS = {
   // street lamp by the road, arm over the road (+z = towards the road centre)

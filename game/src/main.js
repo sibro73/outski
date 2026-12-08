@@ -259,6 +259,7 @@ const G = 13.7;              // gravity in the air (m/s²)
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
+const OLLIE_V = 2.5;        // jump pressed on a kicker: this much more take-off speed at its lip
 const FLIP_PTS = 1500;      // flips are the big tricks: points per flip (rolls 900, a 360 300) …
 const FLIP_KICK = 2.5;      // … extra speed kick per flip (m/s) on top of every trick's …
 const FLIP_BOOST = 1.0;     // … and extra boost time per flip (a 360 or Big Air get much less)
@@ -278,7 +279,7 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, seen: new Set(), revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
-    gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, crest: false, crestHold: 0, jumpBuf: 0, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0], tr: newTrace() };
+    gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, crest: false, crestHold: 0, jumpBuf: 0, ollie: false, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0], tr: newTrace() };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
 function surfaceAt(near, x, d, maxY) {
@@ -288,6 +289,8 @@ function surfaceAt(near, x, d, maxY) {
 }
 // a big snow-capped rock right under (x, d)
 const rockAt = (near, x, d) => near.some(c => c.obs.some(o => o.kind === 'rock' && o.top && Math.hypot(o.x - x, o.d - d) < o.rad + 0.35));
+// a car right under (x, d) (you landed on it)
+const carAt = (near, x, d) => near.some(c => c.cars.some(cr => inBox(cr, x, d, 0.35)));
 const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i = ci - 1; i <= ci + 2; i++) { const c = chunks.get(i); if (c) out.push(c); } return out; };
 
 // an event in the run trace (trace.js), at the current run time
@@ -308,7 +311,7 @@ function launch(vy, ramp, vyAbs, soft = false) {
   // the flight is tracked in absolute height (yA): over an even slope this is the same as before, but when the ground
   // drops away (cliff, roller crest) you really fly. vy is relative to the ground you leave, vyA absolute.
   st.yA = height(st.x, st.d) + st.yOff; st.vyA = vyAbs !== undefined ? vyAbs : vy + (st.tgv || 0);
-  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.roll = 0; st.flipArm = false; st.rampAir = ramp;
+  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.roll = 0; st.flipArm = true; st.rampAir = ramp; st.ollie = false;
   tev('jump', ramp ? 1 : 0);
   const l = trail[trail.length - 1]; if (l) l.w = 0;
 }
@@ -413,7 +416,7 @@ function step(dt, inp) {
     const spinOK = !st.soft || st.spinArm;
     st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir && spinOK ? TRICK_STEER : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right steers a little in the air, hardly at all on trick jumps
     if (st.rampAir) { // tricks after kickers, wind lips, roof launches and hills
-      if (!inp.flip) st.flipArm = true; // flips and rolls need a fresh press in the air, so tucking into a jump does not start one
+      // flips and rolls start as soon as you hold ↑ / ↓ in the air, also when you held it already at take-off
       if (st.flipArm && inp.flip < 0 && inp.steer) { // up + left/right = air roll towards that side, and it carries you that way
         st.roll += inp.steer * ROLL_RATE * dt; st.x += inp.steer * ROLL_DRIFT * dt;
       } else {
@@ -461,8 +464,10 @@ function step(dt, inp) {
       const s0 = r.d - r.len / 2, s1 = r.d + r.len / 2;
       if (st.d >= s0 && st.d < s1) rampY = r.h * (st.d - s0) / r.len;
       // the faster you hit the kicker, the more it throws you up (up to 1.6x the linear launch at top speed)
-      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(rampLaunchV(r, st.v), true); }
+      // a jump pressed on the kicker is an ollie off its lip: a bit higher (and never a plain hop that loses the trick flight)
+      if (prevD < s1 && st.d >= s1) { st.yOff = r.h; launch(rampLaunchV(r, st.v) + (st.ollie ? OLLIE_V : 0), true); }
     }
+    if (!rampY) st.ollie = false; // left the kicker without reaching its lip
     if (!st.air) {
       const roof = surfaceAt(near, st.x, st.d, st.yOff + STEP_UP), target = Math.max(rampY, roof);
       // on a roof: if the surface drops away faster than gravity can pull you down (ridge, edges), you fly
@@ -472,7 +477,8 @@ function step(dt, inp) {
       else {
         st.gvy = clamp((target - st.yOff) / dt, 0, 0.6 * st.v);
         st.yOff = target;
-        if (wantJump && st.stun <= 0 && !st.finished) { // you can hop again as soon as you touch the snow
+        if (wantJump && st.stun <= 0 && !st.finished && rampY > 0) { st.ollie = true; st.jumpBuf = 0; } // on a kicker: ollie at the lip
+        else if (wantJump && st.stun <= 0 && !st.finished) { // you can hop again as soon as you touch the snow
           st.jumpBuf = 0;
           // Space + Down: hop with a half turn and ride backwards; any hop while backwards turns you forward again
           if (st.sw || inp.flip > 0) setSwitch(!st.sw);
@@ -507,8 +513,9 @@ function step(dt, inp) {
     st.airTop = Math.max(st.airTop || 0, st.yOff);
     const ground = surfaceAt(near, st.x, st.d, Math.max(above, st.yOff) + (st.vy <= 0 ? AIR_ASSIST : 0));
     if (st.yOff <= ground) {
-      st.yOff = ground; const rock = ground > 0.3 && rockAt(near, st.x, st.d);
+      st.yOff = ground; const rock = ground > 0.3 && rockAt(near, st.x, st.d), car = ground > 0.3 && carAt(near, st.x, st.d);
       land();
+      if (car && phase === 'play' && !st.finished) award('Car Surf', 150, 0.6, 0.3);
       if (rock && phase === 'play' && st.stun <= 0 && !st.finished) { launch(ROCK_V, true); popup('Catapult!', 'Trick time'); sfx('boost'); } // tricks allowed
     }
   }
@@ -548,7 +555,7 @@ function step(dt, inp) {
       if (dx > o.rad + 2) continue;
       const touching = o.shape === 'box' ? inBox(o, st.x, st.d, 0.35) : Math.hypot(o.x - st.x, o.d - st.d) < o.rad + 0.35;
       // things with snow on top only hit you when you are below their surface (more than a step on the snow, a little in the air)
-      const limit = o.top ? o.top(st.x, st.d) - (st.air ? AIR_ASSIST : STEP_UP) : o.h;
+      const limit = o.kind === 'car' && st.air ? o.h : o.top ? o.top(st.x, st.d) - (st.air ? AIR_ASSIST : STEP_UP) : o.h; // over a car in the air: its old hit height, so a hop clears it
       if (!GOD && st.inv <= 0 && st.yOff < limit && touching) {
         wipeout('crash'); return; // every hit ends the run
       }
@@ -1112,7 +1119,7 @@ const TOUCH = 'ontouchstart' in window, TUT_SLOWMO = 0.15;
 const TK = { L: ['ArrowLeft', 'KeyA'], R: ['ArrowRight', 'KeyD'], U: ['ArrowUp', 'KeyW'], D: ['ArrowDown', 'KeyS', 'ShiftLeft', 'ShiftRight'], J: ['Space', 'ArrowUp', 'KeyW'] };
 const TUT_STEPS = {
   start: { title: 'Steer', text: TOUCH ? 'Hold the left or right side to steer. The direction stays where you leave it.' : '← → steer. The direction stays where you leave it.', keys: [...TK.L, ...TK.R] },
-  tree: { title: 'Trees ahead', text: TOUCH ? 'Swipe up to hop over trees, logs and rocks – or steer around them. Every hit is fatal!' : 'Space = hop over trees, logs and rocks – or steer around them. Every hit is fatal!', keys: [...TK.J, ...TK.L, ...TK.R] },
+  tree: { title: 'Trees ahead', text: TOUCH ? 'Swipe up to hop over trees and logs – or steer around them. Every hit is fatal! Snowy rocks you can ride over.' : 'Space = hop over trees and logs – or steer around them. Every hit is fatal! Snowy rocks you can ride over.', keys: [...TK.J, ...TK.L, ...TK.R] },
   jump: { title: 'Trick time!', text: TOUCH ? 'Steer = spin · hold both sides = frontflip · keep the swipe = backflip. Land straight!' : '← → spin · ↓ frontflip · ↑ backflip · ↑ + ← → air roll. Land straight – or a 180 to ride backwards!', keys: [...TK.L, ...TK.R, ...TK.U, ...TK.D] },
   roof: { title: 'Rideable roof', text: 'Snowy roofs that start at snow level can be ridden – the ridge throws you into the air. Walls are deadly.', keys: [...TK.L, ...TK.R, ...TK.J] },
   crevasse: { title: 'Crevasse!', text: TOUCH ? 'Falling in is fatal: steer around it or swipe up to hop across.' : 'Falling in is fatal: steer around it with ← → or hop across with Space.', keys: [...TK.L, ...TK.R, ...TK.J] },
