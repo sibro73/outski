@@ -32,7 +32,7 @@ public class RunController {
     @PostMapping("/start")
     public StartResponse start(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token,
                                @Valid @RequestBody StartRequest request) {
-        return new StartResponse(runs.start(token, request.mode(), request.key(), request.version()));
+        return new StartResponse(runs.start(token, request.mode(), request.key(), request.version(), Boolean.TRUE.equals(request.automated())));
     }
 
     @PostMapping("/daily")
@@ -47,11 +47,12 @@ public class RunController {
         return runs.submitEndless(token, request);
     }
 
-    /** key – daily: "YYYY-MM-DD", endless: ISO week "YYYY-Www" */
+    /** key – daily: "YYYY-MM-DD", endless: ISO week "YYYY-Www"; automated – navigator.webdriver (a remote-controlled browser) */
     public record StartRequest(
             @NotBlank @Pattern(regexp = "daily|endless") String mode,
             @NotBlank @Size(max = 10) String key,
-            int version) {
+            int version,
+            Boolean automated) {
     }
 
     public record StartResponse(UUID runId) {
