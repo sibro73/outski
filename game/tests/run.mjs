@@ -1148,6 +1148,8 @@ await test('daily quests and badges: the line on the start screen, the panel, fi
     await ev(() => document.getElementById('questBack').click());
     // the badges seen so far are remembered once (no pop-up for what you already had)
     await ev(() => __dd.start('endless')); await page.waitForFunction(() => __dd.phase === 'play');
+    await ev(() => { __dd.god(); if (__dd.tut.cur) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' })); });
+    await page.waitForFunction(() => __dd.st.t > 0.4, null, { timeout: 30000 }); // a bit of a run, so it has a trace (slow on CI)
     await ev(() => localStorage.setItem('dd2:badges', JSON.stringify({ flipper: 0, rider: 1 })));
     await ev(() => { __dd.ungod(); __dd.st.revived = true; __dd.st.aD = __dd.st.d; });
     await page.waitForFunction(() => __dd.phase === 'over');
