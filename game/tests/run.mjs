@@ -451,7 +451,7 @@ await test('180s, switch points and hill tricks: a 180 lands you backwards, ridi
     for (let n = 0; n < 120 && s.air; n++) __dd.drive(1, idle);
     const after180 = { sw: s.sw, phase: __dd.phase, stun: s.stun, trick: s.lastTrick };
     // ride backwards 4 s, then hop forward: the points are paid out
-    const bonus0 = s.bonus; __dd.drive(240, idle); const bonusDuring = s.bonus;
+    const bonus0 = s.bonus, swAwards0 = s.swPts; __dd.drive(240, idle); const bonusDuring = s.bonus, swPts = s.swPts;
     for (let n = 0; n < 120 && s.sw; n++) __dd.drive(1, () => ({ steer: 0, jump: !s.air, flip: 0 })); // hop as soon as you are on the snow
     __dd.drive(60, idle);
     const paid = s.bonus - bonusDuring;
@@ -463,10 +463,10 @@ await test('180s, switch points and hill tricks: a 180 lands you backwards, ridi
     T.place({ x: __dd.laneX(0, hill - 10), d: hill - 10, v: 26 }); let thrown = null;
     for (let n = 0; n < 60 * 4 && !thrown; n++) { __dd.drive(1, idle); if (s.air) thrown = { rampAir: s.rampAir }; }
     __dd.ungod();
-    return { after180, bonusDuring: bonusDuring - bonus0, paid, hillAir, thrown, bestTrick: s.bestTrick };
+    return { after180, swPts: Math.round(swPts - swAwards0), paid, hillAir, thrown, bestTrick: s.bestTrick };
   });
   assert(r.after180.sw && r.after180.phase === 'play' && r.after180.stun <= 0 && /180/.test(r.after180.trick), `a 180 should land you backwards ${JSON.stringify(r)}`);
-  assert(r.bonusDuring === 0 && r.paid > 150, `switch points should be paid when you turn forward ${JSON.stringify(r)}`);
+  assert(r.swPts > 150 && r.paid >= r.swPts, `switch points should be collected backwards and paid when you turn forward ${JSON.stringify(r)}`);
   assert(r.hillAir.air && r.hillAir.rampAir && r.hillAir.soft, `a hop on a hill should allow tricks ${JSON.stringify(r)}`);
   assert(!r.thrown || !r.thrown.rampAir, `a hill throwing you up without a hop should not allow tricks ${JSON.stringify(r)}`);
   return `180 → ${r.after180.trick}; 4 s backwards paid ${r.paid} points`;
@@ -515,15 +515,15 @@ await test('cars stream across village roads: riding into one is fatal, a hop cl
   return `crash at ${crash.d} m, hop cleared it`;
 });
 
-await test('riding backwards: Space + Down turns you round, the camera follows, steering is reversed, Space turns you back', async () => {
+await test('riding backwards: Space + Down turns you round, the camera stays behind, steering is inverted, Space turns you back', async () => {
   await ev(() => T.start('endless', 'test-bravo'));
   const r = await ev(() => {
     const s = __dd.st; __dd.god(); T.place({ x: 0, d: 60, v: 12 });
     __dd.drive(1, () => ({ steer: 0, jump: true, flip: 1 })); // Space + Down
     __dd.drive(60, () => ({ steer: 0, jump: false, flip: 0 }));
     const back = { sw: s.sw, swY: s.swY };
-    const x0 = s.x; __dd.drive(20, () => ({ steer: 1, jump: false, flip: 0 })); // hard mode: → is world right, which is screen left (the camera looks uphill)
-    const reversed = s.x > x0;
+    const x0 = s.x; __dd.drive(20, () => ({ steer: 1, jump: false, flip: 0 })); // backwards → steers left (the camera still looks downhill)
+    const reversed = s.x < x0;
     __dd.drive(40, () => ({ steer: 0, jump: false, flip: 0 }));
     __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 })); // Space alone
     __dd.drive(60, () => ({ steer: 0, jump: false, flip: 0 }));
@@ -553,6 +553,21 @@ await test('landing on a big rock catapults you up, and you can do a trick there
   return `${r.n} big rocks on 1.5 km, catapult to ${r.top} m`;
 });
 
+await test('R restarts: mid-run (the run is booked) and on the result screen, straight into riding', async () => {
+  await ev(() => T.start('endless', 'test-alpha'));
+  await ev(() => { __dd.god(); __dd.drive(300, () => ({ steer: 0, jump: false, flip: 0 })); __dd.ungod(); });
+  const before = await ev(() => ({ d: __dd.st.d, st: (window.__oldSt = __dd.st, 1) }));
+  await page.keyboard.press('KeyR');
+  const mid = await ev(() => ({ phase: __dd.phase, d: __dd.st.d, fresh: __dd.st !== window.__oldSt, oldSettled: window.__oldSt.settled }));
+  await ev(() => { const s = __dd.st; T.place({ x: 0, d: 200, v: 20 }); s.aD = s.d + 1; __dd.drive(30, () => ({ steer: 0, jump: false, flip: 0 })); }); // the avalanche gets you
+  await page.waitForTimeout(400);
+  const over = await ev(() => __dd.phase);
+  await page.keyboard.press('KeyR');
+  const after = await ev(() => ({ phase: __dd.phase, d: __dd.st.d }));
+  assert(before.d > 50 && mid.phase === 'play' && mid.fresh && mid.d < 5 && mid.oldSettled, `R mid-run should book the run and start a new one ${JSON.stringify({ before, mid })}`);
+  assert(over === 'over' && after.phase === 'play' && after.d < 5, `R on the result screen should start a new run ${JSON.stringify({ over, after })}`);
+});
+
 await test('revive: after a crash an ad lets you keep going once, coins are booked once', async () => {
   await ev(() => document.getElementById('menuBtn').click()); // books earlier runs and shows the current coins
   await page.waitForTimeout(500);
@@ -566,7 +581,7 @@ await test('revive: after a crash an ad lets you keep going once, coins are book
   assert(await crashAt() === 'over', 'no crash');
   await ev(() => { __dd.st.coins = 7; });
   await page.waitForFunction(() => !document.getElementById('over').hidden && !document.getElementById('revive').hidden, null, { timeout: 40000 });
-  await page.keyboard.press('KeyR'); // watch the (test) ad
+  await page.keyboard.press('KeyC'); // watch the (test) ad
   await page.waitForFunction(() => document.getElementById('fakeAd'), null, { timeout: 5000 });
   await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 10000 });
   const r = await ev(() => { const s = __dd.st; return { revived: s.revived, settled: s.settled, lane: Math.min(Math.abs(s.x - __dd.laneX(0, s.d)), Math.abs(s.x - __dd.laneX(1, s.d))), inv: s.inv, gap: s.d - s.aD }; });
@@ -582,6 +597,58 @@ await test('revive: after a crash an ad lets you keep going once, coins are book
   const coins1 = await ev(() => Number(localStorage.getItem('dd2:coins')) || 0);
   assert(coins1 - coins0 === crashCoins, `coins booked ${coins1 - coins0} times instead of ${crashCoins}`);
   return `revived on the safe lane; +${crashCoins} coins booked once`;
+});
+
+await test('crests: at speed any steep crest throws you up, slow you follow the snow; a late jump pops, an early one hops on landing', async () => {
+  const res = [];
+  for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
+    await ev(seed => T.start('daily', seed), seed);
+    res.push(await ev(() => {
+      const s = __dd.st, steer = st => Math.max(-1, Math.min(1, (Math.atan2(__dd.laneX(0, st.d + 8) - st.x, 8) - st.th) * 4));
+      // a whole run down lane 0 at full speed: crest flights outside rollers and cliffs
+      __dd.god(); T.place({ x: __dd.laneX(0, 150), d: 150, v: 27 });
+      let flights = 0, airT = 0, micro = 0, cur = null, best = null;
+      for (let n = 0; n < 60 * 40 && s.d < 940; n++) {
+        __dd.drive(1, st => ({ steer: st.air ? 0 : steer(st), jump: false, flip: 0 }));
+        if (s.air && s.crest && cur === null && !['Rollers', 'Cliff'].includes(__dd.section(s.d))) cur = { d: s.d, t: 0 };
+        if (cur && s.air) cur.t += 1 / 60;
+        if (cur && !s.air) { flights++; airT += cur.t; if (cur.t < 0.15) micro++; if (!best || cur.t > best.t) best = { ...cur }; cur = null; }
+      }
+      // the longest of those spots again: slow you stay on the snow, fast you fly, a jump right after take-off pops higher
+      const spot = best, at = (v, jumpAt) => {
+        T.place({ x: __dd.laneX(0, spot.d - 12), d: spot.d - 12, v });
+        let top = 0, air = 0, popped = false, k = -1;
+        for (let n = 0; n < 60 * 3; n++) {
+          __dd.drive(1, st => { if (st.air && k < 0) k = n; return { steer: st.air ? 0 : steer(st), jump: jumpAt !== undefined && k >= 0 && n === k + jumpAt, flip: 0 }; });
+          if (s.air) { air += 1 / 60; top = Math.max(top, s.yOff); popped = popped || s.rampAir; }
+          if (k >= 0 && !s.air && n > k + 5) break;
+        }
+        return { air: +air.toFixed(2), top: +top.toFixed(2), popped };
+      };
+      const r = spot ? { slow: at(7), fast: at(27), pop: at(27, 6) } : null;
+      // an early jump: pressed 0.1 s before landing, you hop as soon as you touch the snow
+      T.place({ x: __dd.laneX(0, 300), d: 300, v: 15 }); __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 }));
+      let early = null;
+      for (let n = 0; n < 120 && early === null; n++) {
+        const left = s.air ? (s.yA - __dd.height(s.x, s.d)) : 0;
+        const press = s.air && s.vyA < 0 && left < 0.1 * Math.abs(s.vyA) + 0.05;
+        __dd.drive(1, () => ({ steer: 0, jump: press, flip: 0 }));
+        if (s.landed && !s.air) { __dd.drive(2, () => ({ steer: 0, jump: false, flip: 0 })); early = s.air; }
+      }
+      __dd.ungod();
+      return { flights, airT: +airT.toFixed(1), micro, spot: spot && { d: Math.round(spot.d), t: +spot.t.toFixed(2) }, ...r, early };
+    }));
+  }
+  for (const r of res) {
+    assert(r.micro === 0, `micro hops on small waves ${JSON.stringify(r)}`);
+    assert(r.early === true, `a jump pressed just before landing should hop on landing ${JSON.stringify(r)}`);
+    if (!r.spot) continue;
+    assert(r.slow.air < 0.1, `slow you should follow the snow over a crest ${JSON.stringify(r)}`);
+    assert(r.fast.air >= 0.15, `fast you should fly over a crest ${JSON.stringify(r)}`);
+    assert(r.pop.popped && r.pop.top > r.fast.top + 0.5, `a jump right after take-off should pop higher and allow tricks ${JSON.stringify(r)}`);
+  }
+  assert(res.some(r => r.spot), `no crest flight outside rollers / cliffs on 3 maps ${JSON.stringify(res)}`);
+  return res.map(r => `${r.flights} crest flights (${r.airT} s air)${r.spot ? `, longest ${r.spot.t} s at ${r.spot.d} m: slow ${r.slow.air} s, fast ${r.fast.air} s / ${r.fast.top} m, pop ${r.pop.top} m` : ''}`).join('; ');
 });
 
 await test('terrain sections: steep is faster than flat, rollers and cliffs throw you in the air', async () => {
