@@ -321,7 +321,8 @@ function readInput() {
   const jump = jumpQ; jumpQ = false;
   // in the air: down / Shift / both sides = frontflip, up / held swipe = backflip, up + left/right = air roll
   const flip = (keys.ArrowDown || keys.KeyS || keys.ShiftLeft || keys.ShiftRight || (tL && tR) ? 1 : 0) - (keys.ArrowUp || keys.KeyW || tUp ? 1 : 0);
-  return { steer: clamp(steer, -1, 1), jump, flip };
+  const upKey = !!(keys.ArrowUp || keys.KeyW); // ↑ / W is hop and backflip at once (see flipHold)
+  return { steer: clamp(steer, -1, 1), jump, flip, upKey };
 }
 
 // ---------- game state ----------
@@ -402,7 +403,7 @@ function launch(vy, ramp, vyAbs, soft = false) {
   // the flight is tracked in absolute height (yA): over an even slope this is the same as before, but when the ground
   // drops away (cliff, roller crest) you really fly. vy is relative to the ground you leave, vyA absolute.
   st.yA = height(st.x, st.d) + st.yOff; st.vyA = vyAbs !== undefined ? vyAbs : vy + (st.tgv || 0);
-  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.roll = 0; st.flipArm = true; st.rampAir = ramp; st.ollie = false;
+  st.air = true; st.vy = vy; st.airT = 0; st.spin = 0; st.flip = 0; st.roll = 0; st.flipArm = true; st.rampAir = ramp; st.ollie = false; st.flipHold = false;
   tev('jump', ramp ? 1 : 0);
   const l = trail[trail.length - 1]; if (l) l.w = 0;
 }
@@ -506,13 +507,15 @@ function step(dt, inp) {
     if (!inp.steer) st.spinArm = true;
     const spinOK = !st.soft || st.spinArm;
     st.th = clamp(st.th + st.sv * AIR_STEER * (st.rampAir && spinOK ? TRICK_STEER : 1) * dt, -TH_MAX, TH_MAX); st.md = st.th; // left/right steers a little in the air, hardly at all on trick jumps
+    if (st.flipHold && inp.flip >= 0) st.flipHold = false; // let go of ↑: the next press flips
     if (st.rampAir) { // tricks after kickers, wind lips, roof launches and hills
+      const flipIn = st.flipHold && inp.flip < 0 ? 0 : inp.flip || 0;
       // flips and rolls start as soon as you hold ↑ / ↓ in the air, also when you held it already at take-off
-      if (st.flipArm && inp.flip < 0 && inp.steer) { // up + left/right = air roll towards that side, and it carries you that way
+      if (st.flipArm && flipIn < 0 && inp.steer) { // up + left/right = air roll towards that side, and it carries you that way
         st.roll += inp.steer * ROLL_RATE * dt; st.x += inp.steer * ROLL_DRIFT * dt;
       } else {
         if (spinOK) st.spin += inp.steer * 8 * dt;
-        if (st.flipArm) st.flip += (inp.flip || 0) * FLIP_RATE * dt;
+        if (st.flipArm) st.flip += flipIn * FLIP_RATE * dt;
       }
     }
   }
@@ -576,6 +579,7 @@ function step(dt, inp) {
           // hopping on a hill (rollers, cliff) gives real air: tricks allowed, a long flight is Big Air
           const hill = launchSec(st.d) && !st.sw;
           launch(HOP_V, hill, undefined, hill);
+          if (hill && inp.upKey) st.flipHold = true; // the key that hopped is still down: no backflip until it is pressed again
         }
       }
     }
@@ -596,6 +600,7 @@ function step(dt, inp) {
     // pop: jump right after a crest threw you up (a moment late is fine): extra height, and tricks like a hop on a hill
     if (st.crest && st.airT < POP_WINDOW && wantJump && st.stun <= 0 && !st.finished && !st.sw) {
       st.crest = false; st.jumpBuf = 0; st.vyA += HOP_V; st.rampAir = true; st.soft = true; st.spinArm = false;
+      if (inp.upKey) st.flipHold = true;
       tev('jump', 1);
     }
     const above = st.yOff;
@@ -932,7 +937,8 @@ async function friendDo(fn, okText) {
 let card = null; // { id, renderer, scene, cam, model, raf }
 async function openFriendCard(f) {
   closeFriendCard();
-  $('friendsMain').hidden = true; $('friendCardBox').hidden = false; $('fcRemove').hidden = false;
+  const self = f.playerId === LS.get('dd2:pid');
+  $('friendsMain').hidden = true; $('friendCardBox').hidden = false; $('fcRemove').hidden = self;
   $('fcName').textContent = f.name; $('fcStats').textContent = ''; $('fcMsg').textContent = 'Loading …'; $('fcMsg').classList.remove('err');
   card = { id: f.playerId, name: f.name };
   $('fcRemove').onclick = () => { closeFriendCard(); friendDo(() => api.removeFriend(f.playerId), `${f.name} removed.`); };
@@ -948,6 +954,9 @@ async function openFriendCard(f) {
     ['Best endless ever', s.bestEndless != null ? `${fmt(s.bestEndless)} <small>pts</small>` : dash],
     ['Dailies finished', fmt(s.dailies)],
     ['Days in a row', s.streak ? `${s.streak} 🔥` : '0'],
+    ['Runs played', fmt(s.played || 0)],
+    ['Died', s.played ? `${fmt(s.died || 0)} <small>${Math.round(100 * (s.died || 0) / s.played)}%</small>` : fmt(s.died || 0)],
+    ['Room races', s.roomRaces ? `${fmt(s.roomWins)} won · ${fmt(s.roomRaces - s.roomWins)} lost` : dash],
     ['Riding since', s.since ? new Date(s.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : dash],
     ['Rides on', { ski: 'Skis', snowboard: 'Snowboard', sled: 'Sled' }[lookItem(j.look, 'ride').ride || 'ski']],
   ];
@@ -979,6 +988,7 @@ let link = null, roomState = null, roomRun = null, roomMe = null, roomSentAt = 0
 const others = new Map(); // player id -> { g, buf: [{t, x, d, y, r, f, o, b, h, v}] }
 const invitedNow = new Set(); // friends invited from this lobby
 const INVITE_BASE = window.DD_API_BASE ? 'https://outski.ch' : location.origin; // the CrazyGames upload links to the site
+const ROOM_MAX = 10; // riders per room (RoomService.MAX_PLAYERS)
 function roomMsg(text, err = false) { const m = $('roomMsg'); m.textContent = text; m.classList.toggle('err', err); }
 let roomOpening = Promise.resolve();
 function openRoom(joinCode) { roomOpening = openRoomNow(joinCode); return roomOpening; } // buttons wait for it (slow sign-up)
@@ -1002,7 +1012,7 @@ async function openRoomNow(joinCode) {
     },
     kicked: () => { // the host removed you: a race still running goes on, but only for you
       if (link) link.leave(); link = null; roomState = null; roomRun = null; stopSpectate(); clearOthers();
-      renderRoom(); roomMsg('The host removed you from the room.', true);
+      renderRoom(); roomMsg('The host removed you from the room – you can join again with the code.', true);
       if (phase !== 'play' && $('roomPanel').hidden) openRoom();
     },
     invited: m => { invitedNow.add(m.id); renderRoom(); const f = friendsData && friendsData.friends.find(q => q.playerId === m.id); roomMsg(`Invite sent${f ? ' to ' + f.name : ''} – it pops up on their screen.`); },
@@ -1024,7 +1034,7 @@ function renderRoom() {
   if (!inRoom) return;
   $('roomCode').textContent = r.code;
   $('roomMode').textContent = r.mode === 'daily' ? 'Daily' : 'Endless'; $('roomMode').className = 'chip ' + r.mode;
-  $('roomCount').textContent = `${r.players.length} / 8`;
+  $('roomCount').textContent = `${r.players.length} / ${ROOM_MAX}`;
   const host = r.host === r.you, inRoomIds = new Set(r.players.map(p => p.id));
   const isFriend = id => friendsData && [...friendsData.friends, ...friendsData.outgoing].some(f => f.playerId === id);
   const ul = $('roomPlayers'); ul.textContent = '';
@@ -1035,18 +1045,10 @@ function renderRoom() {
     if (host && p.id !== r.you) acts.push(['Kick', () => { if (link) link.kick(p.id); }, 'kick']);
     ul.appendChild(row({ name: p.name + (p.id === r.you ? ' (you)' : ''), color: lookItem(p.look, 'jacket').color, cls: (p.id === r.host ? 'host' : '') + (p.id === r.you ? ' you' : ''), pill, pillCls, acts }));
   }
-  const res = $('roomResults'); res.textContent = '';
-  $('roomResultsBox').hidden = !r.results.length;
-  r.results.forEach((p, i) => {
-    const li = row({ name: p.name, color: lookItem(p.look, 'jacket').color, cls: p.id === r.you ? 'you' : '' });
-    const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = i + 1; li.prepend(rk);
-    const v = document.createElement('span'); v.className = 'vl'; v.textContent = roomValue(p, r.mode); li.appendChild(v);
-    res.appendChild(li);
-  });
   // friends who are not here yet: invite them (a pop-up on their screen, a click takes them in)
   const inv = $('roomInvite'); inv.textContent = '';
   const free = friendsData ? friendsData.friends.filter(f => !inRoomIds.has(f.playerId)) : [];
-  $('roomInviteBox').hidden = !free.length || r.players.length >= 8;
+  $('roomInviteBox').hidden = !free.length || r.players.length >= ROOM_MAX;
   for (const f of free) {
     const sent = invitedNow.has(f.playerId);
     inv.appendChild(row({ name: f.name, pill: sent ? 'invited' : null, pillCls: 'done', acts: sent ? [] : [['Invite', () => { if (link) link.invite(f.playerId); }, 'ok']] }));
@@ -1123,7 +1125,8 @@ function roomFrame() {
   if ((phase === 'play' || (phase === 'over' && overT < 7)) && link && now - roomSentAt > 100) {
     roomSentAt = now;
     link.pos({ x: skier.position.x, d: -skier.position.z, y: skier.position.y - height(skier.position.x, -skier.position.z), r: skier.rotation.y, f: skier.rotation.x, o: skier.rotation.z,
-      b: body.rotation.z, h: body.position.y, v: skier.visible ? 1 : 0 });
+      b: body.rotation.z, h: body.position.y, v: skier.visible ? 1 : 0,
+      k: st.v, a: st.d - st.aD, m: mode === 'daily' ? Math.round((st.finished ? st.finishMs / 1000 : st.t) * 1000) : Math.floor(st.maxD) + st.bonus });
   }
   const at = now - DELAY_MS;
   for (const [id, o] of others) {
@@ -1166,15 +1169,18 @@ function renderOverRoom() {
 }
 function backToRoom() {
   stopSpectate(); roomRun = null; clearOthers();
-  toMenu(); openRoom();
+  toMenu(); refreshBoards(); openRoom();
 }
 // ---------- watching the others after your run: follow one, turn around them, zoom ----------
-let spec = null; // { id, yaw, pitch, dist }
+// The camera sits behind the rider's direction of travel (smoothed), not behind their skis: spins, flips and riding
+// backwards do not swing it round. Switching riders cuts straight to them. A rider whose run ended hands over to the next
+// one still riding after a moment.
+let spec = null; // { id, yaw, pitch, dist, head, cut, endedAt }
 function startSpectate() {
   const ids = [...others.keys()];
   if (!ids.length) return;
   const riding = ids.find(id => (statusOf(id) || {}).status === 'racing');
-  spec = { id: riding || ids[0], yaw: 0, pitch: 0.32, dist: 7 };
+  spec = { id: riding || ids[0], yaw: 0, pitch: 0.3, dist: 7.5, head: null, cut: true, endedAt: 0 };
   $('over').hidden = true; $('specBar').hidden = false; $('specHint').hidden = false; document.body.classList.add('watching');
   renderSpec();
 }
@@ -1185,24 +1191,50 @@ function stopSpectate() {
 }
 function specStep(dir) {
   const ids = [...others.keys()]; if (!ids.length || !spec) return;
-  spec.id = ids[(ids.indexOf(spec.id) + dir + ids.length) % ids.length]; spec.yaw = 0;
+  spec.id = ids[(ids.indexOf(spec.id) + dir + ids.length) % ids.length]; spec.yaw = 0; spec.head = null; spec.cut = true; spec.endedAt = 0;
   renderSpec();
 }
 function renderSpec() {
   if (!spec) return;
-  const p = statusOf(spec.id), r = roomState;
+  const p = statusOf(spec.id), r = roomState, o = others.get(spec.id), last = o && o.buf[o.buf.length - 1];
   $('specName').textContent = p ? p.name : '…';
-  $('specState').textContent = !p ? 'left the room' : p.status === 'racing' ? 'riding' : p.out && r.mode === 'daily' ? 'crashed – DNF' : roomValue(p, r.mode) || 'done';
+  $('specState').textContent = !p ? 'left the room' : p.status === 'racing' ? 'riding' : p.out && r.mode === 'daily' ? 'crashed – DNF' : r.mode === 'daily' ? 'finished' : 'caught';
   $('specPrev').hidden = $('specNext').hidden = others.size < 2;
+  const info = $('specInfo'); info.textContent = '';
+  if (last && last.k != null) {
+    const add = (v, unit, warn) => { const s = document.createElement('span'); if (warn) s.className = 'warn'; s.textContent = v; const u = document.createElement('small'); u.textContent = unit; s.appendChild(u); info.appendChild(s); };
+    const riding = p && p.status === 'racing';
+    if (riding) add(Math.round(last.k * 3.6), 'km/h');
+    add(r.mode === 'daily' ? fmtTime(last.m || 0) : fmt(last.m || 0), r.mode === 'daily' ? '' : 'pts');
+    add(fmt(Math.floor(last.d)), 'm');
+    if (riding && last.a != null) add(Math.max(0, Math.round(last.a)), 'm to the avalanche', last.a < 25);
+  }
 }
 function spectateCamera(dt) {
   const o = others.get(spec.id); if (!o) return;
-  const pos = o.g.position, r = o.g.rotation.y + spec.yaw;
+  // direction of travel from the last positions (smoothed); before there is one, the skis
+  const buf = o.buf, n = buf.length;
+  if (n >= 2) {
+    const p0 = buf[Math.max(0, n - 5)], p1 = buf[n - 1], dx = p1.x - p0.x, dd = p1.d - p0.d;
+    if (Math.hypot(dx, dd) > 0.4) { const h = Math.atan2(-dx, -dd) + Math.PI; spec.head = spec.head == null ? h : spec.head + Math.atan2(Math.sin(h - spec.head), Math.cos(h - spec.head)) * Math.min(1, dt * 3); }
+  }
+  const pos = o.g.position, r = (spec.head ?? o.g.rotation.y) + spec.yaw;
   const back = tmpV.set(Math.sin(r), 0, Math.cos(r)).multiplyScalar(spec.dist * Math.cos(spec.pitch));
   const want = back.add(pos).setY(pos.y + 1 + spec.dist * Math.sin(spec.pitch));
   want.y = Math.max(want.y, height(want.x, -want.z) + 0.8); // never under the snow
-  camPos.lerp(want, 1 - Math.exp(-dt * 6)); camLook.lerp(new THREE.Vector3(pos.x, pos.y + 1, pos.z), 1 - Math.exp(-dt * 8));
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  const look = new THREE.Vector3(pos.x, pos.y + 1, pos.z);
+  // its own camera point: the result screen's camera (camPos) keeps pulling back to where your run ended, and sharing it
+  // made the watcher trail further and further behind
+  if (spec.cut || !spec.cam) { spec.cam = want.clone(); spec.look = look.clone(); spec.cut = false; } // a cut, not a flight across the mountain
+  else { spec.cam.lerp(want, 1 - Math.exp(-dt * 6)); spec.look.lerp(look, 1 - Math.exp(-dt * 8)); }
+  camera.position.copy(spec.cam); camera.lookAt(spec.look);
+  // the watched rider's run ended: after a moment on to someone still riding
+  const p = statusOf(spec.id), riding = [...others.keys()].filter(id => (statusOf(id) || {}).status === 'racing');
+  if (p && p.status !== 'racing' && riding.length) {
+    spec.endedAt = spec.endedAt || performance.now();
+    if (performance.now() - spec.endedAt > 3000) { spec.id = riding[0]; spec.head = null; spec.cut = true; spec.endedAt = 0; }
+  }
+  if ((spec.infoAt || 0) < performance.now() - 250) { spec.infoAt = performance.now(); renderSpec(); }
 }
 $('watchBtn').onclick = startSpectate;
 $('specPrev').onclick = () => specStep(-1);
@@ -1698,6 +1730,7 @@ $('scopeAll').onclick = () => { lbScope = 'all'; renderBoard(); };
 $('scopeFriends').onclick = () => { lbScope = 'friends'; renderBoard(); };
 $('friendsBtn').onclick = openFriends;
 $('friendsBack').onclick = () => (card ? closeFriendCard() : closeFriends()); // from a card: back to the list
+$('myStats').onclick = () => { const id = LS.get('dd2:pid'); if (id) openFriendCard({ playerId: id, name: profile.name || 'You' }); };
 $('copyCode').onclick = async () => {
   const code = friendsData && friendsData.code; if (!code) return;
   try { await navigator.clipboard.writeText(code); friendsMsg(`Copied ${code} – send it to your friends.`); } catch (e) { friendsMsg(`Your code: ${code}`); }
@@ -2057,4 +2090,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes() };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };

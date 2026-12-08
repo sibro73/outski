@@ -4,6 +4,7 @@ import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.player.Player;
 import ch.silvanbrors.dailydescent.player.PlayerRepository;
 import ch.silvanbrors.dailydescent.player.PlayerService;
+import ch.silvanbrors.dailydescent.player.PlayerStats;
 import ch.silvanbrors.dailydescent.trace.TraceService;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,10 +41,11 @@ public class RunService {
     private final GameClock clock;
     private final AntiCheatProperties limits;
     private final TraceService traces;
+    private final PlayerStats stats;
 
     public RunService(PlayerService playerService, PlayerRepository players, DailyBestRepository daily,
                       EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock, AntiCheatProperties limits,
-                      TraceService traces) {
+                      TraceService traces, PlayerStats stats) {
         this.playerService = playerService;
         this.players = players;
         this.daily = daily;
@@ -52,6 +54,7 @@ public class RunService {
         this.clock = clock;
         this.limits = limits;
         this.traces = traces;
+        this.stats = stats;
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
@@ -78,7 +81,9 @@ public class RunService {
         List<RunSession> openRuns = sessions.findOpen(player.getId());
         int drop = openRuns.size() - limits.maxOpenRuns() + 1;
         if (drop > 0) sessions.deleteAll(openRuns.subList(0, drop));
-        return sessions.save(new RunSession(player, mode, key, now)).getId();
+        UUID id = sessions.save(new RunSession(player, mode, key, now)).getId();
+        stats.played(player.getId());
+        return id;
     }
 
     // A rejected result still uses up its run, so the same run cannot be retried with other numbers.
@@ -97,6 +102,7 @@ public class RunService {
         }
         creditCoins(player, run);
         if (run.value() == null) { // DNF: only coins count
+            stats.died(player.getId());
             return new RunResult(null, null, null, player.getCoins());
         }
         long time = run.value();
@@ -114,6 +120,7 @@ public class RunService {
         Player player = playerService.authenticate(token);
         Check c = consume(player, "endless", run);
         checkDistanceAndCoins(c);
+        stats.died(player.getId()); // every endless run ends with a crash or the avalanche
         if (run.value() != null) {
             long score = run.value(), distance = run.distance();
             if (score < distance) c.reject("score below the distance");

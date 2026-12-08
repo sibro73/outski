@@ -90,83 +90,94 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #overRoom li span:first-child{width:1.4em;opacity:.7}
 #overRoom li span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #overRoom li.me{color:#ffd24a}
-/* ---------- play with friends / friends: a centred card, readable over the slope ---------- */
-#roomPanel,#friendsPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(14px,5vh,56px) 12px;background:rgba(7,15,30,.5);color:#fff}
-.rcard{width:min(560px,100%);margin:auto 0;padding:24px clamp(16px,4vw,32px) 18px;border-radius:18px;background:linear-gradient(180deg,rgba(20,38,60,.97),rgba(10,20,34,.97));box-shadow:0 22px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);text-align:center;animation:popIn .2s ease-out}
-@keyframes popIn{from{opacity:0;transform:translateY(12px) scale(.98)}}
-.rcard h2{margin:0;font:italic 800 clamp(38px,7vw,56px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.02em}
-.rcard .sub{margin:8px auto 0;max-width:440px;font:500 15px/1.45 Barlow,sans-serif;color:#c9d6e5}
-.rcard h3{display:flex;justify-content:space-between;align-items:baseline;margin:18px 0 8px;font:800 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#8fa6bf;text-align:left}
-.rcard .msg{min-height:1.3em;margin:12px 0 0;font:600 14px Barlow,sans-serif;color:#9fe6b4}
-.rcard .msg.err{color:#ffb2b6}
-.rcard .rbtns{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
-.rcard .lnk.danger{color:#ff9aa0}
-.modes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px}
-.mode{border:0;cursor:pointer;color:#fff;text-align:left;padding:16px 16px 14px;border-radius:14px;transition:transform .15s,box-shadow .15s;box-shadow:0 8px 22px rgba(0,0,0,.35)}
-.mode:hover,.mode:focus-visible{transform:translateY(-3px);box-shadow:0 12px 28px rgba(0,0,0,.45)}
-.mode b{display:block;font:italic 800 34px/1 'Barlow Condensed',sans-serif;text-transform:uppercase}
-.mode small{display:block;margin-top:4px;font:500 13px Barlow,sans-serif;opacity:.92}
-.mode.daily{background:linear-gradient(135deg,#ef3a43,#a8141c)}
-.mode.endless{background:linear-gradient(135deg,#2f74e6,#123a85)}
-.or{display:flex;align-items:center;gap:12px;margin:22px 0 14px;font:700 12px Barlow,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#8fa6bf}
-.or::before,.or::after{content:'';flex:1;height:1px;background:rgba(255,255,255,.18)}
-.joinf{display:flex;justify-content:center;align-items:center;gap:16px;flex-wrap:wrap}
-/* a code typed into six boxes (the real input lies invisible on top) */
-.codebox{position:relative;display:flex;gap:6px;cursor:text}
+/* ---------- play with friends / friends / pop-ups / watching: the start screen's language ----------
+   no boxes: white type with the soft dark shade over the darkened slope, rows like the results board (dotted leaders),
+   slanted buttons like Daily / Endless, codes typed on underlines like the name */
+#roomPanel,#friendsPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(18px,6vh,64px) 14px 24px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 60% 85% at 50% 45%,rgba(7,15,30,.72),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2)),linear-gradient(rgba(7,15,30,.35),rgba(7,15,30,0) 30%)}
+.rcard{width:min(540px,100%);margin:auto 0;text-align:center;animation:popIn .25s ease-out}
+@keyframes popIn{from{opacity:0;transform:translateY(10px)}}
+.rcard h2{margin:0;font:italic 800 clamp(46px,9vw,76px)/.88 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.035em}
+.rcard .sub{margin:10px auto 0;max-width:440px;font:500 15px/1.45 Barlow,sans-serif;opacity:.92}
+.rcard h3{display:flex;justify-content:space-between;align-items:baseline;margin:22px 0 6px;font:800 15px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;text-align:left;opacity:.75}
+.rcard .msg{min-height:1.3em;margin:14px 0 0;font:600 15px Barlow,sans-serif;color:#b8f5cb}
+.rcard .msg.err{color:#ffb9bc}
+.rcard .rbtns{display:flex;justify-content:space-between;align-items:center;margin-top:18px}
+.rcard .lnk.danger{color:#ffb9bc}
+/* the two ways to make a room, like the Daily / Endless buttons */
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:24px 8px 0}
+.mode{position:relative;isolation:isolate;border:0;background:none;color:#fff;cursor:pointer;text-align:left;padding:13px 10px 11px 18px;text-shadow:0 1px 8px rgba(5,12,24,.35)}
+.mode::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-13deg);border:2px solid rgba(255,255,255,.9);background:rgba(7,15,30,.12);transition:transform .16s,background .16s}
+.mode:hover::before,.mode:focus-visible::before{transform:skewX(-13deg) translateY(-3px);background:rgba(255,255,255,.16)}
+.mode.daily::before{background:var(--red);border-color:var(--red);box-shadow:0 12px 34px rgba(227,38,47,.42)}
+.mode.daily:hover::before{background:#f0313a}
+.mode b{display:block;font:italic 800 clamp(28px,4.4vw,36px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.mode small{display:block;margin-top:5px;font:500 12.5px/1.25 Barlow,sans-serif;opacity:.92}
+.or{display:flex;align-items:center;gap:14px;margin:26px 0 8px;font:600 12.5px/1 Barlow,sans-serif;letter-spacing:.32em;text-transform:uppercase;opacity:.85}
+.or::before,.or::after{content:'';flex:1;height:2px;background:rgba(255,255,255,.28)}
+.joinf{display:flex;justify-content:center;align-items:flex-end;gap:22px;flex-wrap:wrap}
+/* a code typed onto six underlines (the real input lies invisible on top) */
+.codebox{position:relative;display:flex;gap:10px;cursor:text;padding-top:6px}
 .codebox input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;padding:0;cursor:text}
-.codebox span{width:44px;height:56px;border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.22);font:italic 800 32px/1 'Barlow Condensed',sans-serif;color:#ffd24a;transition:border-color .12s,box-shadow .12s}
-.codebox.focus span.cur{border-color:#ffd24a;box-shadow:0 0 0 4px rgba(255,210,74,.2)}
-.codebox.err span{border-color:#ff6b72}
-.rhead{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:12px}
-.chip{padding:5px 11px;border-radius:999px;font:800 12px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;background:#5b6570}
-.chip.daily{background:#e3262f}.chip.endless{background:#1f5fd0}
-.rcode{font:italic 800 48px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;color:#ffd24a}
-.rlist{list-style:none;margin:0;padding:0;text-align:left}
-.rlist li{display:flex;align-items:center;gap:10px;min-height:46px;padding:7px 10px 7px 12px;margin-bottom:6px;border-radius:10px;background:rgba(255,255,255,.06)}
-.rlist li.none{justify-content:center;background:none;font:500 14px Barlow,sans-serif;color:#8fa6bf}
-.rlist .dot{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.65)}
-.rlist .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:italic 800 21px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase}
-.rlist button.nm{border:0;background:none;color:#fff;cursor:pointer;text-align:left;padding:0}
+.codebox span{width:38px;height:52px;display:grid;place-items:end center;padding-bottom:4px;border-bottom:3px solid rgba(255,255,255,.85);font:italic 800 40px/1 'Barlow Condensed',sans-serif;transition:border-color .12s}
+.codebox.focus span.cur{border-color:var(--red)}
+.codebox.err span{border-color:#ff8a8f}
+/* a room's code and mode */
+.rhead{display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;margin-top:10px}
+.chip{position:relative;isolation:isolate;padding:5px 12px;font:italic 800 15px/1 'Barlow Condensed',sans-serif;letter-spacing:.12em;text-transform:uppercase}
+.chip::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-13deg);background:rgba(255,255,255,.2)}
+.chip.daily::before{background:var(--red)}.chip.endless::before{background:#1f5fd0}
+.rcode{font:italic 800 clamp(52px,9vw,68px)/.9 'Barlow Condensed',sans-serif;letter-spacing:.1em}
+/* rows like the results board: name, dotted leader, state, buttons */
+.rlist{list-style:none;margin:0;padding:0 4px;text-align:left}
+.rlist li{display:flex;align-items:baseline;gap:10px;padding:5px 0;font:600 20px/1.15 'Barlow Condensed',sans-serif;animation:rowIn .35s both}
+.rlist li.none{justify-content:center;font:500 15px Barlow,sans-serif;opacity:.85}
+.rlist .dot{width:10px;height:10px;flex:none;align-self:center;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.75),0 1px 6px rgba(5,12,24,.5)}
+.rlist .nm{flex:1 1 auto;display:flex;align-items:baseline;gap:10px;min-width:0;text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
+.rlist .nm::after{content:'';flex:1;min-width:18px;border-bottom:2px dotted rgba(255,255,255,.32);transform:translateY(-5px)}
+.rlist button.nm{border:0;background:none;color:inherit;cursor:pointer;padding:0;font:inherit;text-shadow:inherit;text-align:left}
 .rlist button.nm:hover{color:#ffd24a}
-.rlist .you{color:#ffd24a}
-.rlist .host::after{content:'★ host';margin-left:8px;font:800 11px Barlow,sans-serif;letter-spacing:.08em;color:#ffd24a;vertical-align:3px}
-.pill{flex:none;padding:4px 9px;border-radius:999px;font:800 11px/1 Barlow,sans-serif;letter-spacing:.08em;text-transform:uppercase}
-.pill.ready{background:#2f9e44}.pill.riding{background:#1f5fd0}.pill.away{background:#5b6570}.pill.wait{background:#b7791f}.pill.done{background:#6c3fb0}
-.act{flex:none;border:0;border-radius:8px;padding:7px 11px;cursor:pointer;color:#fff;background:rgba(255,255,255,.14);font:800 12px/1 Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase}
-.act:hover{filter:brightness(1.15)}.act:disabled{opacity:.5;cursor:default}
-.act.ok{background:#2f9e44}.act.kick,.act.no{background:rgba(227,38,47,.8)}
-.res li .rk{width:1.5em;font:italic 800 22px/1 'Barlow Condensed',sans-serif;color:#8fa6bf}
-.res li .vl{font:italic 800 20px/1 'Barlow Condensed',sans-serif}
-.res li:nth-child(1){background:linear-gradient(90deg,rgba(255,210,74,.38),rgba(255,255,255,.06))}.res li:nth-child(1) .rk{color:#ffd24a}
-.res li:nth-child(2){background:linear-gradient(90deg,rgba(214,224,234,.3),rgba(255,255,255,.06))}.res li:nth-child(2) .rk{color:#dfe7ef}
-.res li:nth-child(3){background:linear-gradient(90deg,rgba(216,132,62,.36),rgba(255,255,255,.06))}.res li:nth-child(3) .rk{color:#f0a46a}
-.rcard .slant.big{min-width:250px;min-height:56px;margin-top:18px;font-size:27px}
-.fcode{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;font:700 12px Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8fa6bf}
-.fcode b{font:italic 800 38px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;color:#ffd24a}
+.rlist .you{color:#ffb9bc}
+.rlist .host::before{content:'★';color:#ffd24a;margin-right:-2px}
+.pill{flex:none;font:800 13px/1 'Barlow Condensed',sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.pill.ready{color:#8ff0b0}.pill.riding{color:#9cc8ff}.pill.away{color:rgba(255,255,255,.5)}.pill.wait{color:#ffd27a}.pill.done{color:#d6bcff}
+/* small slanted buttons in rows (and in the pop-ups) */
+.act{position:relative;isolation:isolate;flex:none;border:0;background:none;color:#fff;cursor:pointer;padding:5px 12px;font:italic 800 15px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;text-shadow:inherit}
+.act::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-13deg);border:2px solid rgba(255,255,255,.85);transition:transform .12s,background .12s}
+.act:hover::before{background:rgba(255,255,255,.16);transform:skewX(-13deg) translateY(-2px)}
+.act.ok::before{background:var(--red);border-color:var(--red)}
+.act.kick,.act.no{color:#ffb9bc}.act.kick::before,.act.no::before{border-color:rgba(255,150,156,.8)}
+.act:disabled{opacity:.5;cursor:default}
+.rcard .slant.big{min-width:260px;min-height:56px;margin-top:22px;font-size:28px}
+/* a friend code */
+.fcode{display:flex;align-items:baseline;justify-content:center;gap:14px;margin-top:18px;font:600 12.5px Barlow,sans-serif;letter-spacing:.32em;text-transform:uppercase}
+.fcode b{font:italic 800 46px/1 'Barlow Condensed',sans-serif;letter-spacing:.1em;color:#ffd24a}
 /* a friend's card: the skier turning next to the numbers */
-#friendCard{display:grid;grid-template-columns:200px 1fr;gap:14px;align-items:center;margin-top:8px;text-align:left}
-#fcCanvas{width:200px;height:250px;border-radius:14px;background:radial-gradient(ellipse at 50% 35%,rgba(120,160,210,.35),rgba(255,255,255,.03))}
-#friendCard h3{margin-top:0}
-#fcName{grid-column:1/-1;margin:6px 0 0;font:italic 800 40px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;text-align:center}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
-.stats div{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.06)}
-.stats dt{font:700 11px Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#8fa6bf}
-.stats dd{margin:2px 0 0;font:italic 800 23px/1.1 'Barlow Condensed',sans-serif}
-.stats dd small{font:600 12px Barlow,sans-serif;color:#c9d6e5}
-@media(max-width:520px){.modes{grid-template-columns:1fr}.codebox span{width:38px;height:50px;font-size:28px}#friendCard{grid-template-columns:1fr;justify-items:center}#fcCanvas{width:180px;height:220px}.stats{width:100%}}
-/* pop-up notes: friend requests and room invites */
-#toast{position:fixed;left:50%;top:14px;z-index:9;transform:translateX(-50%);width:min(420px,calc(100vw - 24px));padding:14px 16px;border-radius:14px;background:linear-gradient(180deg,rgba(24,44,70,.98),rgba(12,24,40,.98));box-shadow:0 14px 40px rgba(0,0,0,.5);color:#fff;display:flex;align-items:center;gap:12px;animation:slideDown .25s ease-out}
-@keyframes slideDown{from{opacity:0;transform:translate(-50%,-20px)}}
-#toast p{flex:1;margin:0;font:500 14.5px/1.35 Barlow,sans-serif}
-#toast p b{font:italic 800 19px 'Barlow Condensed',sans-serif;text-transform:uppercase;color:#ffd24a}
-/* watching the others after your run */
+#friendCard{display:grid;grid-template-columns:190px 1fr;gap:18px;align-items:center;margin-top:4px;text-align:left}
+#fcCanvas{width:190px;height:240px}
+#fcName{grid-column:1/-1;margin:0;font:italic 800 clamp(46px,9vw,72px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;text-align:center;letter-spacing:-.03em}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;margin:0}
+.stats dt{font:600 11.5px/1.2 Barlow,sans-serif;letter-spacing:.2em;text-transform:uppercase;opacity:.8}
+.stats dd{margin:3px 0 0;font:italic 800 28px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums}
+.stats dd small{font:600 13px Barlow,sans-serif;opacity:.85}
+@media(max-width:520px){.modes{gap:14px}.codebox span{width:32px;height:46px;font-size:34px}#friendCard{grid-template-columns:1fr;justify-items:center}#fcCanvas{width:170px;height:210px}.stats{width:100%}}
+/* pop-ups: a band over the top of the screen, like the settings fade */
+#toast{position:fixed;left:0;right:0;top:0;z-index:9;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px 16px;padding:16px 18px 40px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:linear-gradient(rgba(7,15,30,.88),rgba(7,15,30,.6) 60%,rgba(7,15,30,0));animation:slideDown .3s ease-out}
+@keyframes slideDown{from{opacity:0;transform:translateY(-16px)}}
+#toast p{margin:0;font:500 16px/1.35 Barlow,sans-serif}
+#toast p b{font:italic 800 26px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#ffd24a}
+#toast .act{font-size:18px;padding:7px 16px}
+/* watching the others after your run: a band at the bottom */
+#specBar{position:fixed;left:0;right:0;bottom:0;z-index:7;display:flex;align-items:center;justify-content:center;gap:16px;padding:46px 16px clamp(14px,3vh,26px);color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:linear-gradient(rgba(7,15,30,0),rgba(7,15,30,.55) 45%,rgba(7,15,30,.82))}
+#specBar .arr{position:relative;isolation:isolate;width:48px;height:44px;border:0;background:none;color:#fff;font:800 20px Barlow,sans-serif;cursor:pointer}
+#specBar .arr::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-13deg);border:2px solid rgba(255,255,255,.85)}
+#specBar .who{min-width:200px;text-align:center}
+#specBar .who b{display:block;font:italic 800 34px/.95 'Barlow Condensed',sans-serif;text-transform:uppercase}
+#specBar .who small{display:block;margin-top:4px;font:600 13px Barlow,sans-serif;letter-spacing:.06em;opacity:.92}
+#specInfo{display:flex;justify-content:center;gap:16px;margin-top:6px;font:800 19px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums}
+#specBar #specInfo span small{display:inline;margin:0 0 0 4px;font:600 11px Barlow,sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.75}
+#specInfo .warn{color:#ff8a8f}
 body.watching :is(#hud,#pops,#mute,#pauseBtn,#ghostDelta){opacity:0;pointer-events:none}
-#specBar{position:fixed;left:50%;bottom:clamp(14px,4vh,34px);z-index:7;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(10,20,34,.88);color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.45)}
-#specBar .arr{width:44px;height:44px;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font:800 20px Barlow,sans-serif;cursor:pointer}
-#specBar .who{min-width:170px;text-align:center}
-#specBar .who b{display:block;font:italic 800 24px/1 'Barlow Condensed',sans-serif;text-transform:uppercase}
-#specBar .who small{display:block;margin-top:3px;font:600 12px Barlow,sans-serif;color:#c9d6e5}
-#specHint{position:fixed;left:50%;bottom:calc(clamp(14px,4vh,34px) + 74px);z-index:7;transform:translateX(-50%);font:600 12px Barlow,sans-serif;color:#fff;opacity:.8;text-shadow:0 1px 4px rgba(0,0,0,.7);white-space:nowrap}
+#specHint{position:fixed;left:50%;bottom:calc(clamp(14px,3vh,26px) + 118px);z-index:7;transform:translateX(-50%);font:600 12px Barlow,sans-serif;letter-spacing:.06em;color:#fff;opacity:.8;text-shadow:0 1px 4px rgba(0,0,0,.7);white-space:nowrap}
 #dailyBtn::before{background:var(--red);border-color:var(--red);box-shadow:0 12px 34px rgba(227,38,47,.42)}
 #dailyBtn:hover::before{background:#f0313a}
 .go b{display:block;font:italic 800 clamp(24px,3.3vw,31px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.01em}
@@ -409,7 +420,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
     <nav class="go" aria-label="Play">
       <button id="dailyBtn"><b>Daily</b><small id="dailyBest">Same map for all</small></button>
       <button id="endlessBtn"><b>Endless</b><small id="endlessBest">New map each run</small></button>
-      <button id="roomBtn"><b>Friends</b><small>Lobby · up to 8</small></button>
+      <button id="roomBtn"><b>Friends</b><small>Lobby · up to 10</small></button>
       <button id="shopBtn"><b>Shop</b><small><i class="coin"></i><span id="shopCoins">0</span></small></button>
     </nav>
     <p class="legal" id="legalHome"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
@@ -439,7 +450,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
     <div id="friendsMain">
       <h2>Friends</h2>
       <p class="sub">Compare times on the leaderboard, race them in a room. Give them your code, or add theirs.</p>
-      <div class="fcode"><span>Your code</span><b id="myCode">······</b><button class="act" type="button" id="copyCode">Copy</button></div>
+      <div class="fcode"><span>Your code</span><b id="myCode">······</b><button class="act" type="button" id="copyCode">Copy</button><button class="act ok" type="button" id="myStats">My stats</button></div>
       <div class="or">add a friend</div>
       <form id="addFriendForm" class="joinf">
         <label class="codebox" id="friendCodeBox"><input id="friendCodeInput" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Friend's code"><span></span><span></span><span></span><span></span><span></span><span></span></label>
@@ -463,14 +474,14 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   </div>
 </section>
 <div id="toast" hidden role="alertdialog" aria-live="polite"><p id="toastText"></p><button class="act ok" type="button" id="toastYes">Accept</button><button class="act no" type="button" id="toastNo">✕</button></div>
-<div id="specBar" hidden><button class="arr" type="button" id="specPrev" aria-label="Previous rider">◀</button><div class="who"><b id="specName"></b><small id="specState"></small></div><button class="arr" type="button" id="specNext" aria-label="Next rider">▶</button><button class="act" type="button" id="specBack">Results (Esc)</button></div>
+<div id="specBar" hidden><button class="arr" type="button" id="specPrev" aria-label="Previous rider">◀</button><div class="who"><b id="specName"></b><small id="specState"></small><div id="specInfo"></div></div><button class="arr" type="button" id="specNext" aria-label="Next rider">▶</button><button class="act" type="button" id="specBack">Results (Esc)</button></div>
 <p id="specHint" hidden>← → other rider · drag to look around · scroll to zoom</p>
 
 <section id="roomPanel" hidden aria-label="Play with friends">
   <div class="rcard">
     <h2>Play with friends</h2>
     <div id="roomStart">
-      <p class="sub">Up to 8 riders on the same map, all at once. Make a room and send the code, or join one.</p>
+      <p class="sub">Up to 10 riders on the same map, all at once. Make a room and send the code, or join one.</p>
       <div class="modes">
         <button class="mode daily" type="button" id="newDaily"><b>Daily</b><small>Today's mountain</small></button>
         <button class="mode endless" type="button" id="newEndless"><b>Endless</b><small>A new map every round</small></button>
@@ -483,9 +494,8 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
     </div>
     <div id="roomLobby" hidden>
       <div class="rhead"><span class="chip" id="roomMode">Daily</span><b class="rcode" id="roomCode">······</b><button class="act" type="button" id="copyRoom">Copy invite</button></div>
-      <h3>Riders <span id="roomCount">1 / 8</span></h3>
+      <h3>Riders <span id="roomCount">1 / 10</span></h3>
       <ul id="roomPlayers" class="rlist"></ul>
-      <div id="roomResultsBox" hidden><h3 id="roomResultsTitle">Last race</h3><ol id="roomResults" class="rlist res"></ol></div>
       <div id="roomInviteBox" hidden><h3>Invite friends</h3><ul id="roomInvite" class="rlist"></ul></div>
       <button class="slant big" type="button" id="roomGo">Start race</button>
     </div>

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.silvanbrors.dailydescent.config.GameClock;
+import ch.silvanbrors.dailydescent.run.RunRules;
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -92,6 +93,26 @@ class FriendsTest {
                 .andExpect(jsonPath("$.stats.streak").value(2))
                 .andExpect(jsonPath("$.look.jacket").exists());
         mvc.perform(get("/api/friends/" + stranger.id() + "/stats").header("X-Player-Token", a.token())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void yourOwnCardCountsRunsAndDeaths() throws Exception {
+        P me = player("Olga");
+        // two daily runs: one does not reach the finish (a death), one is still open
+        String run1 = JsonPath.read(mvc.perform(post("/api/runs/start").header("X-Player-Token", me.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mode\":\"daily\",\"key\":\"" + clock.today() + "\",\"version\":" + RunRules.VERSION + "}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.runId");
+        mvc.perform(post("/api/runs/start").header("X-Player-Token", me.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mode\":\"daily\",\"key\":\"" + clock.today() + "\",\"version\":" + RunRules.VERSION + "}")).andExpect(status().isOk());
+        mvc.perform(post("/api/runs/daily").header("X-Player-Token", me.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"runId\":\"" + run1 + "\",\"value\":null,\"distance\":20,\"coins\":0,\"durationMs\":1500}")).andExpect(status().isOk());
+        jdbc.update("UPDATE players SET room_races = 5, room_wins = 2 WHERE id = ?", UUID.fromString(me.id()));
+        mvc.perform(get("/api/friends/" + me.id() + "/stats").header("X-Player-Token", me.token())) // your own card: allowed
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stats.played").value(2))
+                .andExpect(jsonPath("$.stats.died").value(1))
+                .andExpect(jsonPath("$.stats.roomRaces").value(5))
+                .andExpect(jsonPath("$.stats.roomWins").value(2));
     }
 
     @Test

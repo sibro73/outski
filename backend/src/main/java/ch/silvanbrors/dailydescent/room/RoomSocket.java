@@ -3,6 +3,7 @@ package ch.silvanbrors.dailydescent.room;
 import ch.silvanbrors.dailydescent.friend.FriendService;
 import ch.silvanbrors.dailydescent.player.Player;
 import ch.silvanbrors.dailydescent.player.PlayerService;
+import ch.silvanbrors.dailydescent.player.PlayerStats;
 import ch.silvanbrors.dailydescent.shop.ShopService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,12 +44,13 @@ public class RoomSocket extends TextWebSocketHandler implements RoomService.Outb
     private final ObjectMapper json = new ObjectMapper();
     private final Map<UUID, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
-    public RoomSocket(RoomService rooms, PlayerService players, ShopService shop, FriendService friends) {
+    public RoomSocket(RoomService rooms, PlayerService players, ShopService shop, FriendService friends, PlayerStats stats) {
         this.rooms = rooms;
         this.players = players;
         this.shop = shop;
         this.friends = friends;
         rooms.setOutbox(this);
+        rooms.onRaceOver(stats::roomRace); // races and wins for the stats card
     }
 
     @Override
