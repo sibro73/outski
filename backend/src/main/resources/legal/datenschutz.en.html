@@ -29,7 +29,8 @@
   <ul>
     <li><strong>Nickname</strong> (2–16 characters), which you choose before your first run.</li>
     <li>A random <strong>player ID</strong> and a secret <strong>player token</strong>. The token stays in your browser and works like a password for your profile; our server only stores a fingerprint of it (SHA-256 hash), never the token itself.</li>
-    <li><strong>Coins</strong>, the <strong>shop items</strong> you bought and the items you wear. Items are paid with coins from the game only; there are no real-money purchases and no payment data.</li>
+    <li><strong>Coins</strong>, the <strong>shop items</strong> you bought and the items you wear. Items are paid with coins from the game; the <strong>season pass</strong> (premium) and <strong>packs</strong> can also be bought with real money (see below, Stripe). For the season pass we keep your season points per month (XP, from runs, quests and room races), whether you have premium and up to which tier you claimed rewards.</li>
+    <li><strong>Real-money purchases</strong> (season pass, packs) go through Stripe: you enter the payment (card or TWINT) at Stripe, we never see card or TWINT details. For each purchase we keep the Stripe session ID, your player ID, what you bought, the amount, the currency and when. See the <a href="/terms">terms</a>.</li>
     <li>Your <strong>friend code</strong> (made when you first open Friends) and your <strong>friends</strong>: who sent whom a request, whether it was accepted and when. Your friends see your nickname and your best results on their friends leaderboard, and on your friend card: today's time and rank, this week's endless score, your best results, how many dailies you finished, your streak, how many runs you played and how many ended in a crash, how many room races you rode and won (also per week, for the friends board "Room wins"), since when you play, your outfit and your badges (worked out from these numbers, plus your total flips and finished quests). For the <strong>daily quests</strong> we keep your progress per day for a week, worked out from your runs (also from the tricks in the run trace, which is sent with every run for this); you can remove a friend at any time, which deletes the link.</li>
     <li><strong>Race rooms:</strong> while you are in a room, your nickname, your outfit and where you are on the slope are passed on to the other riders in that room (up to 10) so the game can draw you, and the reactions (emojis) you send. In a <strong>quick race</strong> these riders can be strangers. Quick races are filled up with computer riders: they ride again real top runs of the day (the stored run traces, see above) under a made-up name and outfit; your name is never shown with them, and never your own run to you. This is only kept in the server's memory while the room exists and is not stored. If you invite a friend into a room, they see your nickname in a pop-up; the invite is kept in memory for at most 10 minutes.</li>
     <li>When the profile was created.</li>
@@ -84,6 +85,7 @@
   <ul>
     <li><strong>Render</strong> (Render Services, Inc., USA) – hosts the game and the game server; servers in Frankfurt, Germany.</li>
     <li><strong>Neon</strong> – hosts our database; servers in Frankfurt, Germany (AWS eu-central-1).</li>
+    <li><strong>Stripe</strong> (Stripe Payments Europe Ltd., Ireland, and Stripe, Inc., USA) – payment processing for real-money purchases. Stripe processes payment data as its own controller: <a href="https://stripe.com/privacy">Stripe privacy policy</a>.</li>
     <li><strong>Hostpoint AG</strong> (Switzerland) – domain and DNS for outski.ch. Hostpoint receives no player data.</li>
     <li><strong>Google</strong> (Google Ireland Ltd., Ireland, and Google LLC, USA) – ads via Google AdSense, see section 6. Google processes data under its own responsibility: <a href="https://policies.google.com/privacy">Google privacy policy</a>, <a href="https://policies.google.com/technologies/partner-sites">how Google uses data from sites that use its services</a>.</li>
     <li><strong>Telegram</strong> – only internally: the finished videos are sent to the operator via a Telegram bot before they are posted. No other player data goes to Telegram.</li>
@@ -101,6 +103,8 @@
   <table>
     <thead><tr><th>Data</th><th>Kept for</th></tr></thead>
     <tbody>
+      <tr><td>Real-money purchases (session ID, player ID, item, amount, time)</td><td>10 years (statutory retention of accounting records), also if you have your profile deleted.</td></tr>
+      <tr><td>Season pass (XP, premium, claimed tiers)</td><td>As long as your profile exists.</td></tr>
       <tr><td>Player profile (nickname, coins, shop items)</td><td>Until you ask us to delete it.</td></tr>
       <tr><td>Results and leaderboards</td><td>As long as they are shown on the leaderboard; currently unlimited, until you ask us to delete them.</td></tr>
       <tr><td>Run sessions</td><td>2 hours, then deleted automatically.</td></tr>

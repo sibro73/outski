@@ -49,6 +49,7 @@ public class ShopService {
         ShopCatalog.Item item = catalog.item(itemId).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown item"));
         Set<String> owned = parseOwned(player.getOwned());
         if (item.free() || owned.contains(item.id())) throw new ResponseStatusException(HttpStatus.CONFLICT, "You already own this");
+        if (item.pass()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only in the season pass");
         if (player.getCoins() < item.price()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough coins");
         owned.add(item.id());
         String newOwned = String.join(",", owned);
@@ -57,6 +58,28 @@ public class ShopService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Purchase failed, please try again");
         }
         return players.findById(player.getId()).orElseThrow();
+    }
+
+    /**
+     * Gives items (season pass, packs) and moves coins in one atomic step: price > 0 takes coins (false if there are not
+     * enough), price < 0 pays coins out. Items already owned or unknown are skipped.
+     */
+    @Transactional
+    public boolean grant(java.util.UUID playerId, java.util.Collection<String> items, long price) {
+        for (int tries = 0; tries < 5; tries++) {
+            Player p = players.findById(playerId).orElseThrow();
+            if (price > 0 && p.getCoins() < price) return false;
+            Set<String> owned = parseOwned(p.getOwned());
+            for (String id : items) if (catalog.item(id).filter(i -> !i.free()).isPresent()) owned.add(id);
+            if (players.buy(playerId, price, p.getOwned(), String.join(",", owned)) == 1) return true;
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Please try again");
+    }
+
+    /** Does the player own all of these (free ones count as owned)? */
+    public boolean ownsAll(Player player, java.util.Collection<String> items) {
+        Set<String> owned = parseOwned(player.getOwned());
+        return items.stream().allMatch(id -> owned.contains(id) || catalog.item(id).map(ShopCatalog.Item::free).orElse(true));
     }
 
     @Transactional

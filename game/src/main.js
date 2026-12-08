@@ -866,7 +866,7 @@ async function refreshBoards() {
       try { lbFriends[m] = await api.listFriends(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbFriends[m] = lbFriends[m] || []; }
     }
     try { friendsData = await api.friends(); } catch (e) {}
-    loadQuests();
+    loadQuests(); loadSeason();
   }
   updateFriendBadge();
   renderBoard();
@@ -904,7 +904,7 @@ function renderBoard() {
 let questsData = null;
 async function loadQuests() {
   if (!api || api.kind !== 'rest' || !LS.get('dd2:token') || !api.quests) { questsData = null; renderQuestLine(); return; }
-  try { questsData = await api.quests(); } catch (e) { /* keep what we had */ }
+  try { const q = await api.quests(); questsData = q && Array.isArray(q.quests) ? q : null; } catch (e) { /* keep what we had */ }
   renderQuestLine(); if (!$('questPanel').hidden) renderQuests();
 }
 function renderQuestLine() {
@@ -955,6 +955,78 @@ async function newBadges() {
   LS.set('dd2:badges', JSON.stringify(now));
   if (!seen) return [];
   return badgeTiers(j.stats).filter(b => b.tier > (seen[b.id] || 0));
+}
+// ---------- season pass and packs (SeasonController, season.json) ----------
+// Real money (Stripe) only on outski.ch itself: not in the CrazyGames upload (window.DD_API_BASE is set there).
+const MONEY = !window.DD_API_BASE;
+let seasonData = null;
+const chf = c => `CHF ${(c / 100).toFixed(2)}`;
+async function loadSeason() {
+  if (!api || api.kind !== 'rest' || !LS.get('dd2:token') || !api.season) { seasonData = null; renderSeasonLine(); return; }
+  try { const s = await api.season(); seasonData = s && Array.isArray(s.tiers) ? s : null; } catch (e) { /* keep what we had */ }
+  renderSeasonLine(); if (!$('seasonPanel').hidden) renderSeason();
+}
+const seasonClaimable = s => Math.max(0, s.tier - s.claimedFree) + (s.premium ? Math.max(0, s.tier - s.claimedPremium) : 0);
+function renderSeasonLine() {
+  const s = seasonData, b = $('seasonBtn'); b.hidden = !s; if (!s) return;
+  const n = seasonClaimable(s);
+  $('seasonTier').textContent = n ? `${n} to claim` : `Tier ${s.tier}`; b.classList.toggle('ready', n > 0);
+}
+function rewardText(r) { const it = r.item && SHOP_ITEMS.get(r.item); return { name: it ? it.name : `${fmt(r.coins)} coins`, color: it ? it.color : null, more: it ? `+ ${fmt(r.coins)} coins` : '' }; }
+function renderSeason() {
+  const s = seasonData; if (!s) { $('seasonMsg').textContent = 'The season pass needs the online leaderboard.'; return; }
+  $('seasonName').textContent = s.name;
+  const inTier = s.tier >= s.tiers.length ? s.xpPerTier : s.xp % s.xpPerTier;
+  $('seasonFill').style.width = `${Math.round(100 * inTier / s.xpPerTier)}%`;
+  $('seasonXp').textContent = s.tier >= s.tiers.length ? `All ${s.tiers.length} tiers reached` : `Tier ${s.tier} · ${inTier} / ${s.xpPerTier} points to tier ${s.tier + 1}`;
+  const days = Math.max(0, Math.ceil(s.endsInMs / 86400000)); $('seasonEnds').textContent = `Ends in ${days} day${days === 1 ? '' : 's'}`;
+  const n = seasonClaimable(s); $('seasonClaim').disabled = !n; $('seasonClaim').textContent = n ? `Claim ${n} reward${n === 1 ? '' : 's'}` : 'Nothing to claim';
+  const buy = $('seasonBuy'); buy.hidden = s.premium || !MONEY || !s.buyEnabled; buy.textContent = `Premium · ${chf(s.passChfCents)}`;
+  const track = $('seasonTrack'); track.textContent = '';
+  for (const t of s.tiers) {
+    const col = document.createElement('div'); col.className = 'tier' + (t.n <= s.tier ? ' got' : '');
+    const h = document.createElement('b'); h.textContent = t.n; col.appendChild(h);
+    for (const [track2, r, done, locked] of [['free', t.free, t.n <= s.claimedFree, false], ['prem', t.premium, t.n <= s.claimedPremium, !s.premium]]) {
+      const c = document.createElement('div'), x = rewardText(r); c.className = 'rw ' + track2 + (done ? ' done' : locked ? ' lock' : '');
+      if (x.color) { const i = document.createElement('i'); i.style.background = x.color; c.appendChild(i); }
+      c.append(x.name); if (x.more) { const sm = document.createElement('div'); sm.style.opacity = '.75'; sm.textContent = x.more; c.appendChild(sm); }
+      col.appendChild(c);
+    }
+    track.appendChild(col);
+  }
+  const cur = track.children[Math.max(0, s.tier - 2)]; if (cur) track.scrollLeft = cur.offsetLeft - track.offsetLeft;
+  const ul = $('packList'); ul.textContent = '';
+  for (const p of s.packs) {
+    const li = document.createElement('li'), nm = document.createElement('div'); nm.className = 'pn';
+    const b = document.createElement('b'); b.textContent = p.name; nm.appendChild(b);
+    for (const id of p.items) { const it = SHOP_ITEMS.get(id), sw = document.createElement('span'); sw.style.background = it ? it.color : '#888'; sw.title = it ? it.name : id; nm.appendChild(sw); }
+    li.appendChild(nm);
+    if (p.owned) { const o = document.createElement('span'); o.className = 'pill done'; o.textContent = 'Owned'; li.appendChild(o); }
+    else {
+      const bc = document.createElement('button'); bc.type = 'button'; bc.className = 'act'; bc.textContent = `${fmt(p.coins)} coins`; bc.disabled = profile.coins < p.coins;
+      bc.onclick = () => seasonDo(() => api.buyPack(p.id), `${p.name} pack is yours – find it in the shop.`); li.appendChild(bc);
+      if (MONEY && s.buyEnabled) { const bm = document.createElement('button'); bm.type = 'button'; bm.className = 'act ok'; bm.textContent = chf(p.chfCents); bm.onclick = () => payFor('pack', p.id); li.appendChild(bm); }
+    }
+    ul.appendChild(li);
+  }
+}
+async function seasonDo(fn, ok) {
+  $('seasonMsg').classList.remove('err'); $('seasonMsg').textContent = '…';
+  try { seasonData = await fn(); $('seasonMsg').textContent = ok; await refreshProfile(); } catch (e) { $('seasonMsg').textContent = e.message || 'That did not work.'; $('seasonMsg').classList.add('err'); }
+  renderSeason(); renderSeasonLine();
+}
+async function refreshProfile() { try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; renderMenu(); } catch (e) {} }
+async function payFor(kind, id) {
+  $('seasonMsg').classList.remove('err'); $('seasonMsg').textContent = 'Opening the payment page …';
+  try { const j = await api.checkout(kind, id); location.href = j.url; } catch (e) { $('seasonMsg').textContent = e.message || 'The payment page could not be opened.'; $('seasonMsg').classList.add('err'); }
+}
+function openSeason() { showSettings(false); $('menu').hidden = true; $('seasonPanel').hidden = false; renderSeason(); loadSeason(); }
+function closeSeason() { $('seasonPanel').hidden = true; $('menu').hidden = false; }
+// back from Stripe: the webhook grants it a moment later, so look again a few times
+if (/[?&]pay=(ok|cancel)/.test(location.search)) {
+  const paid = /pay=ok/.test(location.search); history.replaceState(null, '', location.pathname + location.hash);
+  apiReady.then(() => { openSeason(); $('seasonMsg').textContent = paid ? 'Thank you! Your purchase is on its way …' : 'Payment cancelled – nothing was charged.';
+    if (paid) [2000, 5000, 10000].forEach(ms => setTimeout(() => { loadSeason(); refreshProfile(); }, ms)); });
 }
 // ---------- friends panel: your code, requests in and out, your friends ----------
 function updateFriendBadge() {
@@ -1108,7 +1180,7 @@ async function openRoomNow(joinCode) {
   if (!friendsData) a.friends().then(d => { friendsData = d; renderRoom(); }).catch(() => {}); // for "invite friends"
   let made = null; // this connection: messages of an old one (left, kicked) change nothing
   if (!link) made = link = roomLink({ base: String(window.DD_API_BASE || ''), token: LS.get('dd2:token'), on: {
-    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; renderRoom(); renderOverRoom(); renderSpec(); },
+    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; addRacingRiders(); renderRoom(); renderOverRoom(); renderSpec(); },
     go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
     pos: m => {
       // a rider without a figure yet (the room update came after the countdown on a busy device): make it now
@@ -1185,8 +1257,8 @@ function startRoomRun(m) {
   tut.on = false; tut.cur = null; $('tut').hidden = true; // a race does not wait for the tutorial
   ghostData = null; ghost.visible = false;
   clearOthers();
-  for (const p of (roomState ? roomState.players : [])) if (p.id !== roomMe && p.status === 'racing') others.set(p.id, { g: makeRoomRider(p), buf: [], rep: roomRun && roomRun.reps.get(p.id) });
   if (roomRun) roomRun.goAt = performance.now();
+  addRacingRiders();
 }
 // a copy of the skier in someone's outfit (and ride)
 function makeRiderModel(look) {
@@ -1220,6 +1292,11 @@ function nameTag(name) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
   s.scale.set(2.6, 0.49, 1); s.position.set(0, 2.35, 0); s.renderOrder = 10;
   return s;
+}
+// the riders of the race on your slope; also when the room update comes in after GO (a slow device)
+function addRacingRiders() {
+  if (!roomRun || !roomRun.goAt || !roomState) return;
+  for (const p of roomState.players) if (p.id !== roomMe && p.status === 'racing' && !others.has(p.id)) others.set(p.id, { g: makeRoomRider(p), buf: [], rep: roomRun.reps.get(p.id) });
 }
 function clearOthers() {
   for (const o of others.values()) { scene.remove(o.g); o.g.traverse(x => { if (x.material && x.material !== ghostMat && x.material.map) x.material.map.dispose(); }); }
@@ -1751,7 +1828,7 @@ function renderShop() {
     b.onclick = () => { shopSlot = slot; shopSel = null; renderShop(); }; slots.appendChild(b);
   }
   const grid = $('shopGrid'); grid.textContent = '';
-  for (const item of SHOP.items.filter(i => i.slot === shopSlot)) {
+  for (const item of SHOP.items.filter(i => i.slot === shopSlot && (!i.pass || owns(i)))) { // season items: only once you have them
     const b = document.createElement('button'); b.className = 'item'; b.setAttribute('aria-pressed', String(item.id === shopSel));
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = item.name;
     const st = document.createElement('span');
@@ -1861,6 +1938,10 @@ $('scopeFriends').onclick = () => { lbScope = 'friends'; renderBoard(); };
 $('friendsBtn').onclick = openFriends;
 $('questBtn').onclick = openQuests;
 $('questBack').onclick = closeQuests;
+$('seasonBtn').onclick = openSeason;
+$('seasonBack').onclick = closeSeason;
+$('seasonClaim').onclick = () => seasonDo(() => api.claimSeason(), 'Claimed! The coins are in, new outfits wait in the shop.');
+$('seasonBuy').onclick = () => payFor('pass');
 $('friendsBack').onclick = () => (card ? closeFriendCard() : closeFriends()); // from a card: back to the list
 $('myStats').onclick = () => { const id = LS.get('dd2:pid'); if (id) openFriendCard({ playerId: id, name: profile.name || 'You' }); };
 $('copyCode').onclick = async () => {

@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class ShopCatalog {
 
-    public record Item(String id, String slot, long price) {
+    /** pass: only from the season pass (not for sale). */
+    public record Item(String id, String slot, long price, boolean pass) {
         public boolean free() {
             return price == 0;
         }
@@ -31,7 +32,7 @@ public class ShopCatalog {
         root.get("slots").forEach(s -> slots.add(s.asText()));
         root.get("defaults").fields().forEachRemaining(e -> defaults.put(e.getKey(), e.getValue().asText()));
         for (JsonNode n : root.get("items")) {
-            Item item = new Item(n.get("id").asText(), n.get("slot").asText(), n.get("price").asLong());
+            Item item = new Item(n.get("id").asText(), n.get("slot").asText(), n.get("price").asLong(), n.path("pass").asBoolean(false));
             if (!slots.contains(item.slot())) throw new IllegalStateException("shop.json: unknown slot " + item.slot());
             if (items.put(item.id(), item) != null) throw new IllegalStateException("shop.json: duplicate id " + item.id());
         }

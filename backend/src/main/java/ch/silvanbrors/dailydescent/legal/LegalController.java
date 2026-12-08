@@ -22,6 +22,12 @@ public class LegalController {
     @GetMapping({"/datenschutz", "/privacy"})
     public ResponseEntity<Resource> privacy() { return page("datenschutz.en.html"); }
 
+    @GetMapping("/terms")
+    public ResponseEntity<Resource> terms() { return page("terms.en.html"); }
+
+    @GetMapping({"/agb", "/de/agb"})
+    public ResponseEntity<Resource> termsDe() { return page("agb.de.html"); }
+
     @GetMapping("/about")
     public ResponseEntity<Resource> about() { return page("about.html"); }
 

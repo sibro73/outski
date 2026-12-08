@@ -1,5 +1,5 @@
 {
-  "_comment": "Shop catalog, shared by the game (game/src) and the server (ShopCatalog.java). Prices in coins; price 0 = everybody owns it. Never reuse or rename an id that has been sold: players own items by id.",
+  "_comment": "Shop catalog, shared by the game (game/src) and the server (ShopCatalog.java). Prices in coins; price 0 = everybody owns it; pass: true = only from the season pass (season.json), never for sale. Never reuse or rename an id that has been sold: players own items by id.",
   "slots": ["ride", "jacket", "pants", "helmet", "skis", "trail"],
   "defaults": { "ride": "ride-ski", "jacket": "jacket-red", "pants": "pants-navy", "helmet": "helmet-navy", "skis": "skis-white", "trail": "trail-snow" },
   "items": [
@@ -41,6 +41,32 @@
     { "id": "trail-ice", "slot": "trail", "name": "Ice Blue", "price": 800, "color": "#8fd3ff" },
     { "id": "trail-fire", "slot": "trail", "name": "Fire", "price": 1000, "color": "#ff7a1a", "accent": "#ffd23f" },
     { "id": "trail-gold", "slot": "trail", "name": "Gold Sparkle", "price": 1200, "color": "#ffd23f", "sparkle": true },
-    { "id": "trail-rainbow", "slot": "trail", "name": "Rainbow", "price": 1500, "color": "#ff3fa4", "rainbow": true }
+    { "id": "trail-rainbow", "slot": "trail", "name": "Rainbow", "price": 1500, "color": "#ff3fa4", "rainbow": true },
+    {"id": "jacket-aurora", "slot": "jacket", "name": "Aurora", "price": 9999, "pass": true, "color": "#2fd6a8"},
+    {"id": "helmet-aurora", "slot": "helmet", "name": "Aurora Helmet", "price": 9999, "pass": true, "style": "helmet", "color": "#7a4dff", "accent": "#2fd6a8", "metal": true},
+    {"id": "skis-aurora", "slot": "skis", "name": "Aurora", "price": 9999, "pass": true, "color": "#7a4dff", "accent": "#2fd6a8", "metal": true},
+    {"id": "pants-aurora", "slot": "pants", "name": "Aurora Night", "price": 9999, "pass": true, "color": "#1b2a6b"},
+    {"id": "trail-aurora", "slot": "trail", "name": "Aurora Sparkle", "price": 9999, "pass": true, "color": "#8a5cff", "sparkle": true},
+    {"id": "beanie-frost", "slot": "helmet", "name": "Frost Beanie", "price": 9999, "pass": true, "style": "beanie", "color": "#bfe6ff"},
+    {"id": "pants-frost", "slot": "pants", "name": "Frost", "price": 9999, "pass": true, "color": "#9ccbe8"},
+    {"id": "trail-frost", "slot": "trail", "name": "Frost", "price": 9999, "pass": true, "color": "#d8f1ff"},
+    {"id": "jacket-glacier", "slot": "jacket", "name": "Glacier", "price": 9999, "pass": true, "color": "#5fc4e8"},
+    {"id": "helmet-ice", "slot": "helmet", "name": "Ice Helmet", "price": 9999, "pass": true, "style": "helmet", "color": "#d6f3ff", "accent": "#2a7fb0", "metal": true},
+    {"id": "skis-ice", "slot": "skis", "name": "Ice", "price": 9999, "pass": true, "color": "#bfe9ff", "accent": "#2a7fb0", "metal": true},
+    {"id": "pants-glacier", "slot": "pants", "name": "Deep Ice", "price": 9999, "pass": true, "color": "#174a6b"},
+    {"id": "trail-glacier", "slot": "trail", "name": "Glacier Sparkle", "price": 9999, "pass": true, "color": "#7fe3ff", "sparkle": true},
+    {"id": "beanie-ice", "slot": "helmet", "name": "Ice Beanie", "price": 9999, "pass": true, "style": "beanie", "color": "#e8f7ff"},
+    {"id": "pants-ice", "slot": "pants", "name": "Ice Grey", "price": 9999, "pass": true, "color": "#8fa7b5"},
+    {"id": "trail-icicle", "slot": "trail", "name": "Icicle", "price": 9999, "pass": true, "color": "#e9fbff"},
+    {"id": "jacket-neon", "slot": "jacket", "name": "Neon Pink", "price": 300, "color": "#ff2bd6"},
+    {"id": "pants-neon", "slot": "pants", "name": "Neon Cyan", "price": 250, "color": "#18e0ff"},
+    {"id": "cap-neon", "slot": "helmet", "name": "Neon Cap", "price": 250, "style": "cap", "color": "#d4ff00"},
+    {"id": "skis-neon", "slot": "skis", "name": "Neon", "price": 400, "color": "#d4ff00", "accent": "#ff2bd6"},
+    {"id": "trail-neon", "slot": "trail", "name": "Neon Sparkle", "price": 800, "color": "#18e0ff", "sparkle": true},
+    {"id": "jacket-retro", "slot": "jacket", "name": "Retro Orange", "price": 300, "color": "#ff7a1a"},
+    {"id": "pants-retro", "slot": "pants", "name": "Retro Blue", "price": 250, "color": "#2b2fa8"},
+    {"id": "beanie-retro", "slot": "helmet", "name": "Retro Beanie", "price": 200, "style": "beanie", "color": "#e0263c"},
+    {"id": "skis-retro", "slot": "skis", "name": "Retro", "price": 350, "color": "#f4e04d", "accent": "#2b2fa8"},
+    {"id": "jacket-gold", "slot": "jacket", "name": "Gold", "price": 800, "color": "#d4a017", "metal": true}
   ]
 }

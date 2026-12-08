@@ -2,6 +2,7 @@ package ch.silvanbrors.dailydescent.player;
 
 import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.quest.QuestService;
+import ch.silvanbrors.dailydescent.season.SeasonService;
 import java.util.Collection;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,11 +15,13 @@ public class PlayerStats {
     private final JdbcTemplate jdbc;
     private final GameClock clock;
     private final QuestService quests;
+    private final SeasonService seasons;
 
-    public PlayerStats(JdbcTemplate jdbc, GameClock clock, QuestService quests) {
+    public PlayerStats(JdbcTemplate jdbc, GameClock clock, QuestService quests, SeasonService seasons) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.quests = quests;
+        this.seasons = seasons;
     }
 
     /** A run was started. */
@@ -42,6 +45,7 @@ public class PlayerStats {
                 jdbc.update("INSERT INTO room_weeks (player_id, week, races, wins) VALUES (?, ?, 1, ?)", id, week, win);
             }
             quests.onRoomRace(id);
+            seasons.addXp(id, 15 + 25 * win); // season XP: a race, more for a win
         }
     }
 }

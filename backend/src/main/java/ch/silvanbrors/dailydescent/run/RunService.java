@@ -7,6 +7,7 @@ import ch.silvanbrors.dailydescent.player.PlayerService;
 import ch.silvanbrors.dailydescent.player.PlayerStats;
 import ch.silvanbrors.dailydescent.quest.QuestService;
 import ch.silvanbrors.dailydescent.quest.RunFacts;
+import ch.silvanbrors.dailydescent.season.SeasonService;
 import ch.silvanbrors.dailydescent.trace.TraceService;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,10 +46,11 @@ public class RunService {
     private final TraceService traces;
     private final PlayerStats stats;
     private final QuestService quests;
+    private final SeasonService seasons;
 
     public RunService(PlayerService playerService, PlayerRepository players, DailyBestRepository daily,
                       EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock, AntiCheatProperties limits,
-                      TraceService traces, PlayerStats stats, QuestService quests) {
+                      TraceService traces, PlayerStats stats, QuestService quests, SeasonService seasons) {
         this.playerService = playerService;
         this.players = players;
         this.daily = daily;
@@ -59,6 +61,7 @@ public class RunService {
         this.traces = traces;
         this.stats = stats;
         this.quests = quests;
+        this.seasons = seasons;
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
@@ -105,6 +108,7 @@ public class RunService {
             if (run.distance() < RunRules.DAILY_FINISH_M - 5) c.reject("finish not reached");
         }
         List<QuestService.Done> done = quests.onRun(player, RunFacts.of("daily", run.value() != null, run.distance(), run.coins(), run.trace()));
+        seasons.addXp(player.getId(), xpFor(run, done));
         creditCoins(player, run);
         if (run.value() == null) { // DNF: only coins count
             stats.died(player.getId());
@@ -132,6 +136,7 @@ public class RunService {
             if (score > distance + distance * limits.endlessBonusPerM() + limits.endlessBonusSlack()) c.reject("bonus too high for the distance");
         }
         List<QuestService.Done> done = quests.onRun(player, RunFacts.of("endless", false, run.distance(), run.coins(), run.trace()));
+        seasons.addXp(player.getId(), xpFor(run, done));
         creditCoins(player, run);
         if (run.value() == null) {
             return new RunResult(null, null, null, player.getCoins(), done);
@@ -199,6 +204,11 @@ public class RunService {
         long maxDistance = (long) (run.durationMs() / 1000.0 * RunRules.MAX_SPEED * limits.speedFactor()) + limits.distanceSlackM();
         if (run.distance() > maxDistance) c.reject("too far for the run duration (max " + maxDistance + " m)");
         if (run.coins() > (long) (run.distance() * limits.coinsPerM()) + limits.coinsSlack()) c.reject("too many coins for the distance");
+    }
+
+    /** Season XP of a run: 10, plus 1 per 100 m (up to 20), plus 50 per quest it finished. */
+    static int xpFor(RunRequest run, List<QuestService.Done> done) {
+        return 10 + (int) Math.min(20, run.distance() / 100) + 50 * (int) done.stream().filter(d -> !d.id().equals("bonus")).count();
     }
 
     private void creditCoins(Player player, RunRequest run) {
