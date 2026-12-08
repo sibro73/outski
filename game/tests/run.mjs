@@ -1089,6 +1089,32 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
   }
 });
 
+await test('pause: Esc freezes the run, P / Resume go on, the II button, Main menu ends the run', async () => {
+  await ev(() => __dd.start('daily'));
+  await page.waitForFunction(() => __dd.phase === 'play');
+  await ev(() => { __dd.god(); if (__dd.tut.cur) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' })); });
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  const t0 = await ev(() => ({ t: __dd.st.t, d: __dd.st.d, panel: !document.getElementById('pausePanel').hidden }));
+  await page.waitForTimeout(700);
+  const t1 = await ev(() => ({ t: __dd.st.t, d: __dd.st.d }));
+  assert(t0.panel, 'Esc did not open the pause menu');
+  assert(t1.t === t0.t && t1.d === t0.d, `the run moved while paused ${JSON.stringify([t0, t1])}`);
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(500);
+  const t2 = await ev(() => ({ t: __dd.st.t, panel: !document.getElementById('pausePanel').hidden }));
+  assert(!t2.panel && t2.t > t1.t, `P did not resume ${JSON.stringify(t2)}`);
+  await ev(() => document.getElementById('pauseBtn').click());
+  assert(await ev(() => !document.getElementById('pausePanel').hidden), 'the II button did not pause');
+  await ev(() => document.getElementById('resumeBtn').click());
+  assert(await ev(() => document.getElementById('pausePanel').hidden), 'Resume did not close the menu');
+  await page.keyboard.press('Escape');
+  await ev(() => document.getElementById('pauseMenu').click());
+  await page.waitForFunction(() => __dd.phase === 'menu' && !document.getElementById('menu').hidden);
+  await ev(() => __dd.ungod());
+  return `frozen at ${t0.t.toFixed(2)} s for 0.7 s, then on to ${t2.t.toFixed(2)} s; back in the menu`;
+});
+
 await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {
   const r = await ev(FIN => {
     const D = __dd, ro = D.roster('daily').slice().sort((a, b) => a.final - b.final), map = D.dailySeed;
