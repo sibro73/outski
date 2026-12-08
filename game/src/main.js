@@ -14,7 +14,7 @@ import { roomLink } from './room.js';
 import { badgeTiers, TIER_NAMES } from './badges.js';
 import { initReplay, poseAt } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
-import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
+import { cleanRunTime as cleanRunTimeFor, dailyRiders, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
 import RULES from '../../rules.json';
 // the daily map comes from the date and rules.json dailySeed: change its suffix to roll a new mountain (today and every day after)
 const MAP_SEED = dailySeed(TODAY);
@@ -853,7 +853,7 @@ function periodShare(m) {
   return clamp((t - (d0 - ((now.getUTCDay() + 6) % 7) * day)) / (7 * day), 0, 1);
 }
 const mockRows = m => mockRowsFor(m, m === 'daily' ? TODAY : WEEK, periodShare(m));
-const withMocks = (m, real) => mergeMocks(m, real, mockRows(m));
+const withMocks = (m, real) => mergeMocks(m, real, mockRows(m), m === 'daily' ? Math.min(100, ridersToday()) : 100); // the daily board: as many as rode today
 const cleanRunTime = () => cleanRunTimeFor(TODAY);
 async function refreshBoards() {
   if (!api) return;
@@ -1208,7 +1208,7 @@ const lookItem = (look, slot) => SHOP_ITEMS.get((look || {})[slot]) || SHOP_ITEM
 const roomValue = (p, m) => p.out && m === 'daily' ? 'DNF' : p.value == null ? '' : m === 'daily' ? fmtTime(p.value) : fmt(p.value) + ' pts';
 function renderRoom() {
   const r = roomState, inRoom = !!r;
-  $('roomStart').hidden = inRoom; $('roomLobby').hidden = !inRoom; $('roomLeave').hidden = !inRoom;
+  $('roomStart').hidden = inRoom; $('roomLobby').hidden = !inRoom;
   if (!inRoom) return;
   $('roomCode').textContent = r.code;
   $('roomMode').textContent = r.pub ? 'Quick race' : r.mode === 'daily' ? 'Daily' : 'Endless'; $('roomMode').className = 'chip ' + r.mode;
@@ -1239,7 +1239,7 @@ function renderRoom() {
 }
 function startCountdown(m) {
   roomRun = { round: m.round, mode: m.mode, reps: new Map() };
-  for (const b of m.bots || []) decodeTrace(b.trace).then(tr => { if (roomRun && roomRun.round === m.round) { roomRun.reps.set(b.id, tr); const o = others.get(b.id); if (o) o.rep = tr; } }).catch(() => {});
+  for (const b of m.bots || []) decodeTrace(b.trace).then(tr => { tr.k = b.k || 1; if (roomRun && roomRun.round === m.round) { roomRun.reps.set(b.id, tr); const o = others.get(b.id); if (o) o.rep = tr; } }).catch(() => {});
   stopSpectate(); setPause(false);
   $('roomPanel').hidden = true; $('menu').hidden = true; $('over').hidden = true; $('friendsPanel').hidden = true;
   const cd = $('countdown'), end = performance.now() + m.inMs;
@@ -1317,10 +1317,10 @@ function roomFrame() {
   // a computer rider: its run, as if it sent its position like everyone else
   for (const o of others.values()) {
     if (!o.rep || !roomRun.goAt || (o.repAt && now - o.repAt < 100)) continue;
-    const t = (now - roomRun.goAt) / 1000, P = poseAt(o.rep, t), prev = o.repPrev;
+    const t = (now - roomRun.goAt) / 1000, sc = o.rep.k || 1, P = poseAt(o.rep, t / sc), prev = o.repPrev; // sc: played a little slower / faster to match the people's pace
     const k = prev && t > prev.t ? Math.hypot(P.x - prev.x, P.d - prev.d) / (t - prev.t) : 0;
     o.buf.push({ t: now, x: P.x, d: P.d, y: P.h, r: -P.yaw, f: -Math.atan(slopeAt(P.d)) * (P.h > 0.05 ? 0.5 : 1) - P.pitch, o: -P.roll, b: 0, h: 0, v: 1,
-      k: P.done ? 0 : k, m: Math.round(Math.min(t, o.rep.n / o.rep.hz) * 1000) });
+      k: P.done ? 0 : k, m: Math.round(Math.min(t, sc * o.rep.n / o.rep.hz) * 1000) });
     if (o.buf.length > 30) o.buf.shift();
     o.repAt = now; o.repPrev = { t, x: P.x, d: P.d };
   }
@@ -1465,8 +1465,10 @@ function codeBox(boxId, inputId) {
 const roomCodeBox = codeBox('codeBox', 'roomCodeInput'), friendCodeBox = codeBox('friendCodeBox', 'friendCodeInput');
 let pendingRoom = null;
 $('roomBtn').onclick = () => openRoom();
-$('roomBack').onclick = () => { $('roomPanel').hidden = true; $('menu').hidden = false; };
-$('roomLeave').onclick = () => { if (link) link.leave(); link = null; roomState = null; roomRun = null; clearOthers(); roomMsg(''); renderRoom(); };
+$('roomBack').onclick = () => { // back to the start screen = out of the room
+  if (link) link.leave(); link = null; roomState = null; roomRun = null; clearOthers(); roomMsg(''); renderRoom();
+  $('roomPanel').hidden = true; $('menu').hidden = false;
+};
 // actions wait for the connection; without one (left, removed, dropped) they open a new one first
 const withLink = fn => roomOpening.then(() => (link ? null : openRoom())).then(() => { if (link) fn(link); });
 $('quickRace').onclick = () => withLink(l => l.quick());
@@ -1887,12 +1889,10 @@ function updateFlight(dt) {
   camera.position.copy(camPos); camera.lookAt(camLook);
   if (camera.fov !== 58) { camera.fov = 58; camera.updateProjectionMatrix(); }
 }
-// MOCK DATA: how many people rode today. Not real numbers: a seeded value for the day (100-1'000 by midnight),
-// growing through the day from a tenth of it. Replace with a server count when there is one.
+// MOCK DATA: how many people rode today (mocks.js dailyRiders: different every day, sometimes over 1'000), never fewer
+// than the real riders on the board. Replace with a server count when there is one.
 function ridersToday() {
-  const peak = 100 + rngFor('riders:' + TODAY)() * 900, start = Math.max(15, peak * 0.1);
-  const t = new Date(), f = (t.getUTCHours() * 60 + t.getUTCMinutes()) / 1440;
-  return Math.round(start + (peak - start) * f);
+  return Math.max(dailyRiders(TODAY, periodShare('daily')), (lbReal.daily || []).length);
 }
 const swiss = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2019'); // 4'812, the Swiss way
 setInterval(() => {
@@ -2155,12 +2155,12 @@ function frame(nowT) {
     const fov = 60 + clamp(st.v / 35, 0, 1) * 16 + boostVis * 7;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, 1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); }
   } else if (phase === 'menu' && menuView === 'shop') {
-    // preview: the camera stands downhill of your skier; the menu panel covers the right side (bottom on phones),
-    // so the camera looks a bit beside / below the skier to keep them in the free part of the screen
+    // preview: the camera stands downhill of your skier, a little above them, looking down on them; the menu panel covers
+    // the right side (bottom on phones), so the camera looks a bit beside / below the skier to keep them in the free part
     const wide = innerWidth > 700, h0 = height(st.x, st.d);
     // (looking uphill, world -x is on the right of the screen: shifting the view to -x moves the skier to the left)
-    camPos.lerp(tmpV.set(st.x - (wide ? 1.4 : 0), h0 - 0.8, -(st.d + (wide ? 5.2 : 6.8))), 1 - Math.exp(-dt * 4)); // downhill: the snow there is ~1.7 m lower
-    camLook.lerp(tmpV.set(st.x - (wide ? 2.1 : 0), h0 + (wide ? 0.85 : -0.6), -st.d), 1 - Math.exp(-dt * 4));
+    camPos.lerp(tmpV.set(st.x - (wide ? 1.4 : 0), h0 + (wide ? 1.5 : 2.4), -(st.d + (wide ? 6.4 : 9.6))), 1 - Math.exp(-dt * 4)); // above the skier's head (the snow there is ~1.7 m lower)
+    camLook.lerp(tmpV.set(st.x - (wide ? 2.1 : 0), h0 + (wide ? 0.55 : 0.5), -st.d), 1 - Math.exp(-dt * 4));
     camera.position.copy(camPos); camera.lookAt(camLook);
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }

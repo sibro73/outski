@@ -18,8 +18,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The computer riders of quick races: real runs of today's daily mountain (the top-100 traces in run_trace, not suspect,
- * any game version: only positions, and the daily mountain of a day never changes) ridden again under a made-up name and outfit. Good riders: picked from the faster part of the day
- * (ranks 10–40 % when there are enough), never a run of someone in the room.
+ * any game version: only positions, and the daily mountain of a day never changes) ridden again under a made-up name
+ * and outfit, matched to the pace of the people in the room (runs), never a run of someone in the room.
  */
 @Component
 public class TraceBots implements RoomService.BotSource {
@@ -37,26 +37,74 @@ public class TraceBots implements RoomService.BotSource {
         this.shop = shop;
     }
 
-    @Override
-    public List<RoomService.BotRun> pick(int n, Collection<UUID> exclude) {
-        if (n <= 0) return List.of();
-        record Row(UUID player, long ms, byte[] trace) { }
-        List<Row> rows = new ArrayList<>(jdbc.query(
+    record Row(UUID player, long ms, byte[] trace) { }
+
+    private List<Row> todays() {
+        return jdbc.query(
                 "SELECT player_id, result_value, trace FROM run_trace WHERE mode = 'daily' AND race_key = ? AND suspect IS NULL ORDER BY result_value",
                 (rs, i) -> new Row(rs.getObject("player_id", UUID.class), rs.getLong("result_value"), rs.getBytes("trace")),
-                clock.today().toString()));
-        rows.removeIf(r -> exclude.contains(r.player()) || r.trace().length > MAX_TRACE_BYTES);
-        // the faster part of the field, if it is big enough; else everyone
-        int from = rows.size() / 10, to = Math.max(from + n, (int) Math.ceil(rows.size() * 0.4));
-        List<Row> band = rows.size() >= 2 * n ? new ArrayList<>(rows.subList(Math.min(from, rows.size()), Math.min(to, rows.size()))) : rows;
-        Collections.shuffle(band, random);
-        List<RoomService.BotRun> out = new ArrayList<>();
-        Set<String> names = new HashSet<>();
-        for (Row r : band.subList(0, Math.min(n, band.size()))) {
-            String name;
-            do name = BotNames.make(random); while (!names.add(name));
-            out.add(new RoomService.BotRun(name, look(), r.ms(), Base64.getEncoder().encodeToString(r.trace())));
+                clock.today().toString()).stream().filter(r -> r.trace().length <= MAX_TRACE_BYTES).toList();
+    }
+
+    @Override
+    public boolean available() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM run_trace WHERE mode = 'daily' AND race_key = ? AND suspect IS NULL",
+                Integer.class, clock.today().toString()) > 0;
+    }
+
+    @Override
+    public RoomService.BotProfile profile(Set<String> taken) {
+        String name;
+        int tries = 0;
+        do name = BotNames.make(random); while (taken.contains(name) && ++tries < 20);
+        return new RoomService.BotProfile(name, look());
+    }
+
+    /** The people's pace in ms for today's mountain: their best today, else their best of the last week, else a middling time. */
+    long pace(Collection<UUID> people, List<Row> runs) {
+        List<Long> times = new ArrayList<>();
+        for (UUID p : people) {
+            Long today = one("SELECT best_time_ms FROM daily_best WHERE player_id = ? AND race_day = ?", p, clock.today());
+            Long week = today != null ? null : one("SELECT CAST(AVG(best_time_ms) AS BIGINT) FROM daily_best WHERE player_id = ? AND race_day >= ?", p, clock.today().minusDays(7));
+            if (today != null) times.add(today); else if (week != null) times.add(week);
         }
+        if (!times.isEmpty()) { Collections.sort(times); return times.get(times.size() / 2); }
+        long median = runs.isEmpty() ? 50_000 : runs.get(runs.size() / 2).ms();
+        return Math.round(median * 1.12); // a new rider: a bit slower than the middle of the top runs
+    }
+
+    private Long one(String sql, Object... args) {
+        List<Long> l = jdbc.queryForList(sql, Long.class, args);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /**
+     * n runs around the people's pace: one or two as fast or a little faster (up to 4 %), the others 3–18 % slower. Each
+     * takes the real top run closest to its target time and plays it a little slower or faster to hit it (0.93–1.6x).
+     */
+    @Override
+    public List<RoomService.BotRun> runs(int n, Collection<UUID> people) {
+        if (n <= 0) return List.of();
+        List<Row> rows = new ArrayList<>(todays());
+        rows.removeIf(r -> people.contains(r.player()));
+        if (rows.isEmpty()) return List.of();
+        long pace = pace(people, rows);
+        int better = Math.min(n, 1 + random.nextInt(2));
+        List<Long> targets = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            double f = i < better ? 1 - 0.04 * random.nextDouble() : 1.03 + 0.15 * (i - better + random.nextDouble()) / Math.max(1, n - better);
+            targets.add(Math.round(pace * f));
+        }
+        List<RoomService.BotRun> out = new ArrayList<>();
+        Set<Row> used = new HashSet<>();
+        for (long target : targets) {
+            Row best = null;
+            for (Row r : rows) if ((best == null || Math.abs(r.ms() - target) < Math.abs(best.ms() - target)) && (!used.contains(r) || used.size() >= rows.size())) best = r;
+            used.add(best);
+            double scale = Math.max(0.93, Math.min(1.6, (double) target / best.ms()));
+            out.add(new RoomService.BotRun(Math.round(best.ms() * scale), Base64.getEncoder().encodeToString(best.trace()), Math.round(scale * 1000) / 1000.0));
+        }
+        Collections.shuffle(out, random); // which computer rider gets which pace: random
         return out;
     }
 

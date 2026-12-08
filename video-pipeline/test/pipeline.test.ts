@@ -169,7 +169,7 @@ test('board: real riders with traces plus the mocks they did not beat, ranked, t
   assert.equal(b[0].name, 'RealFast'); assert.equal(b[0].rank, 1); assert.ok(b[0].trace && !b[0].isFake);
   const sc = b.find(r => r.name === 'Shortcut')!;
   assert.ok(!sc.trace && !sc.isFake && sc.suspect, 'a suspect trace is not used (the rider gets a bot ride)');
-  assert.equal(b.length, 60, 'two real riders overwrite two mocks');
+  assert.equal(b.length, rows.length, 'two real riders overwrite two mocks (the board has as many riders as rode that day, max 100)');
   assert.ok(b.every((r, i) => r.rank === i + 1 && (!i || r.value >= b[i - 1].value)));
 });
 
