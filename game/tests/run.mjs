@@ -1224,7 +1224,7 @@ await test('quick race: no host powers, it starts by itself, computer riders rid
       await page.waitForTimeout(100);
       seen = await ev(() => { let g = null; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene && o.parent.position.z < -2) g = -o.parent.position.z; }); return g; });
     }
-    assert(seen, 'the computer rider is not drawn');
+    assert(seen, `the computer rider is not drawn ${JSON.stringify(await ev(() => ({ room: __dd.room, phase: __dd.phase, d: __dd.st.d })))}`);
     await page.waitForTimeout(1500);
     const later = await ev(() => { let g = null; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene && o.parent.position.z < -2) g = -o.parent.position.z; }); return g; });
     assert(later > seen + 8, `the computer rider does not ride: ${seen} → ${later}`);

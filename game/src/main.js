@@ -1108,7 +1108,7 @@ async function openRoomNow(joinCode) {
   if (!friendsData) a.friends().then(d => { friendsData = d; renderRoom(); }).catch(() => {}); // for "invite friends"
   let made = null; // this connection: messages of an old one (left, kicked) change nothing
   if (!link) made = link = roomLink({ base: String(window.DD_API_BASE || ''), token: LS.get('dd2:token'), on: {
-    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; renderRoom(); renderOverRoom(); renderSpec(); },
+    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; addRacingRiders(); renderRoom(); renderOverRoom(); renderSpec(); },
     go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
     pos: m => {
       // a rider without a figure yet (the room update came after the countdown on a busy device): make it now
@@ -1185,8 +1185,8 @@ function startRoomRun(m) {
   tut.on = false; tut.cur = null; $('tut').hidden = true; // a race does not wait for the tutorial
   ghostData = null; ghost.visible = false;
   clearOthers();
-  for (const p of (roomState ? roomState.players : [])) if (p.id !== roomMe && p.status === 'racing') others.set(p.id, { g: makeRoomRider(p), buf: [], rep: roomRun && roomRun.reps.get(p.id) });
   if (roomRun) roomRun.goAt = performance.now();
+  addRacingRiders();
 }
 // a copy of the skier in someone's outfit (and ride)
 function makeRiderModel(look) {
@@ -1220,6 +1220,11 @@ function nameTag(name) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
   s.scale.set(2.6, 0.49, 1); s.position.set(0, 2.35, 0); s.renderOrder = 10;
   return s;
+}
+// the riders of the race on your slope; also when the room update comes in after GO (a slow device)
+function addRacingRiders() {
+  if (!roomRun || !roomRun.goAt || !roomState) return;
+  for (const p of roomState.players) if (p.id !== roomMe && p.status === 'racing' && !others.has(p.id)) others.set(p.id, { g: makeRoomRider(p), buf: [], rep: roomRun.reps.get(p.id) });
 }
 function clearOthers() {
   for (const o of others.values()) { scene.remove(o.g); o.g.traverse(x => { if (x.material && x.material !== ghostMat && x.material.map) x.material.map.dispose(); }); }
