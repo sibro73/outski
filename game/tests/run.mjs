@@ -91,6 +91,24 @@ for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
     return `max distance from lane centre ${res.join(' / ')} m`;
   });
 }
+// first in the suite, while the page has compiled little: a shader compiled mid-run freezes the game for 50-300 ms
+await test('after the warm-up in the start screen, riding the daily of today compiles no new shaders', async () => {
+  const r = await ev(async () => {
+    const R = __dd.renderer, raf = () => new Promise(ok => requestAnimationFrame(ok));
+    await __dd.warm(); await raf();
+    const p0 = R.info.programs.length, at = [];
+    await T.start('daily'); __dd.god(); await raf();
+    while (__dd.st.d < 990 && __dd.phase === 'play') {
+      const p = R.info.programs.length; __dd.st.aD = __dd.st.d - 60; __dd.step(20); await raf();
+      if (R.info.programs.length > p) at.push(Math.round(__dd.st.d) + ' m');
+    }
+    __dd.ungod();
+    return { at, d: Math.round(__dd.st.d), total: R.info.programs.length - p0 };
+  });
+  assert(r.d > 940 && !r.at.length && r.total === 0, `new shaders while riding ${JSON.stringify(r)}`);
+  return `rode ${r.d} m`;
+});
+
 await test('safe lanes are never blocked (endless map, 3000 m)', async () => {
   for (const lane of [0, 1]) {
     await ev(() => T.start('endless', 'test-endless'));

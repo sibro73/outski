@@ -374,13 +374,13 @@ function buildChunk(i) {
       if (rel > 2) coins.push({ x: rp.x, d, y: height(rp.x, d) + rel + 0.9, kind: 'arc' });
     }
   }
-  // cable span between two pylons on both sides, with moving chairs
+  // cable span between two pylons on both sides, with moving chairs; all cables of the chunk are one draw (cableSeg)
+  const cableSeg = [];
   const addCable = (fx, pd, bd, ph) => {
     for (const side of [-1, 1]) {
-      const ax = fx + side * 2.3, ay = height(fx, pd) + 8.8, by = height(fx, bd) + 8.8, pos = [];
-      for (let k = 0; k <= 12; k++) { const t = k / 12; pos.push(ax, lerp(ay, by, t) - 0.9 * 4 * t * (1 - t), -lerp(pd, bd, t)); }
-      const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.add(new THREE.Line(cg, matCable)); disposables.push(cg);
+      const ax = fx + side * 2.3, ay = height(fx, pd) + 8.8, by = height(fx, bd) + 8.8;
+      const at = t => [ax, lerp(ay, by, t) - 0.9 * 4 * t * (1 - t), -lerp(pd, bd, t)];
+      for (let k = 0; k < 12; k++) cableSeg.push(...at(k / 12), ...at((k + 1) / 12));
       for (let k = 0; k < 4; k++) chairs.push({ x: ax, ad: pd, ay, bd, by, dir: side, off: (k / 4 + ph) % 1 });
     }
   };
@@ -698,6 +698,7 @@ function buildChunk(i) {
     return addInstances(g, T.parts, mine.map(cr => ({ x: 999, d: cr.d, y: -999, color: cr.color })), true);
   });
   if (world.finite && FIN >= d0 && FIN < d1) addFinish(g, disposables);
+  if (cableSeg.length) { const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cableSeg, 3)); g.add(new THREE.LineSegments(cg, matCable)); disposables.push(cg); }
   scene.add(g);
   chunks.set(i, { i, g, obs, ramps, animals, coins, crevs, huts, gates, chairs, chairMeshes, cars, carMeshes, propMeshes, coinMeshes, inst: building, tiered, terrain, creek: cell(i).creek, disposables });
   building = null;
@@ -764,6 +765,21 @@ function ensureChunks(from, to, focus = (from + to) / 2) {
   for (let i = a; i <= b; i++) if (!chunks.has(i)) buildChunk(i);
   for (const [i, c] of chunks) setDetail(c, focusNear(i)); // full detail and shadows only around the rider
 }
-function resetChunks() { for (const c of chunks.values()) disposeChunk(c); chunks.clear(); ensureChunks(-220, 260); }
+// build chunk i only for a moment so the shaders of everything on it get compiled (see warmShaders in main.js)
+function warmChunk(i, compile) {
+  if (chunks.has(i)) return;
+  buildChunk(i); const c = chunks.get(i);
+  compile(); disposeChunk(c); chunks.delete(i);
+}
+// a crevasse with a snow bridge for a moment (glaciers are not on every course, their stencil shaders still are needed)
+function warmCrevasse(compile) {
+  const g = new THREE.Group(), disposables = [];
+  addCrevasse(g, disposables, { x: 0, d: 30, ca: 1, sa: 0, len: 8, wid: 2, bridge: { t: 0, w: 2 } }, []);
+  scene.add(g); compile(); scene.remove(g);
+  // the geometry goes, the materials stay: three.js drops a shader as soon as no material uses it any more
+  for (const d of disposables) if (d.isBufferGeometry) d.dispose();
+}
+// from 90 m behind the start, like every caller keeps (more was built for the old intro and thrown away right after)
+function resetChunks() { for (const c of chunks.values()) disposeChunk(c); chunks.clear(); ensureChunks(-90, 260); }
 
-export { carX, traffic, hideInstance, chunks, stripGeo, crevDist, addCrevasse, inCrevasse, onSnowBridge, inBox, buildChunk, addFinish, disposeChunk, ensureChunks, resetChunks, updateChunkAnims };
+export { carX, traffic, hideInstance, chunks, stripGeo, crevDist, addCrevasse, inCrevasse, onSnowBridge, inBox, buildChunk, addFinish, disposeChunk, ensureChunks, resetChunks, updateChunkAnims, warmChunk, warmCrevasse };
