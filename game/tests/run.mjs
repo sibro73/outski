@@ -38,7 +38,7 @@ await page.evaluate(() => {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
       // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
       const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
-      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir && (!st.soft || st.spinArm) ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air and on hill flights before a spin is armed, not on trick jumps (that would spin)
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir && (!st.soft || st.spinArm) ? 0 : Math.max(-1, Math.min(1, (want - (st.surf === 2 ? st.md : st.th)) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air and on hill flights before a spin is armed, not on trick jumps (that would spin)
       s.x = D.laneX(lane, 0); D.movers(false); // the lane guarantee is about static obstacles
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
@@ -813,8 +813,8 @@ await test('highlights: a built scene every ~150 m, road jump clears the traffic
       const ride = (x, d, v, n, god) => { __dd.god(); T.place({ x, d, v }); if (!god) __dd.ungod(); __dd.st.inv = 0; const c0 = __dd.st.coins; for (let k = 0; k < n && __dd.phase === 'play'; k++) __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); const res = { phase: __dd.phase, coins: __dd.st.coins - c0, d: Math.round(__dd.st.d) }; __dd.ungod(); return res; };
       const rj = ps.find(p => p.type === 'Road jump');
       if (rj) { const k = rj.ramps[0]; out.road = { ...ride(k.x, k.d - 20, 22, 150), c: rj.c }; }
-      const jl = ps.find(p => p.type === 'Jump line') || ps.find(p => p.ramps);
-      if (jl) { const k = jl.ramps[0]; out.arc = ride(k.x, k.d - 70, 17, 300, true); } // arrive at the speed limit
+      // the best arc of the kickers (not the road jump just ridden: its coins are taken); arrive at the speed limit
+      for (const p of ps.filter(q => q.ramps && q !== rj)) { const k = p.ramps[0], a = ride(k.x, k.d - 70, 17, 300, true); if (!out.arc || a.coins > out.arc.coins) out.arc = a; }
       return out;
     });
     r.types.forEach(t => types.add(t)); minPer = Math.min(minPer, r.n); if (r.gaps.length) jumpGap = Math.min(jumpGap, ...r.gaps);
@@ -1234,6 +1234,43 @@ await test('quick race: no host powers, it starts by itself, computer riders rid
     await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
     await page.reload(); await page.waitForFunction(() => window.__dd);
   }
+});
+
+await test('new highlights: funpark rails to grind, couloir walls, frozen falls; old dailies keep their maps', async () => {
+  // today's daily (before NEW_PIECES_FROM) has none of them
+  await ev(() => __dd.start('daily')); await page.waitForFunction(() => __dd.phase === 'play');
+  const old = await ev(() => __dd.pieces(0, 950).map(p => p.type));
+  assert(!old.some(t => ['Funpark', 'Couloir', 'Frozen falls'].includes(t)), `today's daily changed: ${old}`);
+  // endless maps: find each new highlight
+  const found = {};
+  for (let k = 1; k <= 60 && Object.keys(found).length < 3; k++) {
+    const seed = 'endless-' + (1000 + k);
+    await ev(s => __dd.start('endless', s), seed); await page.waitForFunction(() => __dd.phase === 'play');
+    const list = await ev(() => __dd.pieces(0, 7000));
+    for (const p of list) if (['Funpark', 'Couloir', 'Frozen falls'].includes(p.type) && !found[p.type]) found[p.type] = { seed, ...p };
+  }
+  assert(found.Funpark && found.Couloir && found['Frozen falls'], `not all found: ${Object.keys(found)}`);
+  // couloir: rock walls beside the lane, faster inside
+  const c = found.Couloir;
+  await ev(s => __dd.start('endless', s), c.seed); await page.waitForFunction(() => __dd.phase === 'play');
+  const wall = await ev(p => { const d = p.a + p.len / 2, lx = __dd.laneX(p.k, d), hw = __dd.laneHalf(d); return Math.min(__dd.height(lx - hw - 9, d), __dd.height(lx + hw + 9, d)) - __dd.height(lx, d); }, c);
+  assert(wall > 2.5, `couloir walls only ${wall} m`);
+  // funpark: hop onto a rail, grind it to the end, get paid
+  const f = found.Funpark;
+  await ev(s => __dd.start('endless', s), f.seed); await page.waitForFunction(() => __dd.phase === 'play');
+  const grind = await ev(p => {
+    __dd.god();
+    const rail = (() => { const st = __dd.st; st.d = p.a + 40; __dd.ensure(); for (const ch of __dd.chunks.values()) for (const o of ch.obs) if (o.kind === 'rail') return o; return null; })();
+    if (!rail) return { err: 'no rail' };
+    const st = __dd.st; st.x = rail.x; st.d = rail.d - rail.hd + 0.5; st.th = 0; st.md = 0; st.v = 14; st.air = false; st.yOff = rail.h; st.aD = st.d - 80;
+    __dd.ensure();
+    let on = 0;
+    for (let k = 0; k < 240 && __dd.phase === 'play'; k++) { __dd.drive(1, () => ({ steer: 0, tuck: false, jump: false })); if (st.grind) on++; }
+    return { on, ev: st.tr.ev.filter(e => e[1] === 'award').map(e => e[2]), phase: __dd.phase };
+  }, f);
+  assert(!grind.err && grind.on > 20 && grind.ev.some(l => /^Rail Grind \d+ m$/.test(l)), `grind ${JSON.stringify(grind)}`);
+  await ev(() => __dd.ungod());
+  return `old daily unchanged; found ${Object.entries(found).map(([t, p]) => `${t} (${p.seed})`).join(', ')}; walls ${wall.toFixed(1)} m; ${grind.ev.find(l => /Rail/.test(l))}`;
 });
 
 await test('pause: Esc freezes the run, P / Resume go on, the II button, Main menu ends the run', async () => {
