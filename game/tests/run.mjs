@@ -246,6 +246,31 @@ await test('NPC skiers never ride inside a safe lane', async () => {
   return `closest to a lane edge ${worst.toFixed(1)} m`;
 });
 
+await test('NPC skiers move smoothly (no jumps across a lane)', async () => {
+  const f = await findOn(c => c.animals.filter(a => a.kind === 'skier'), 3000);
+  assert(f, 'no NPC skier on any test map');
+  const r = await ev(([seed, list]) => (async () => {
+    let jump = 0, lane = Infinity;
+    for (const n of list) {
+      await T.start('endless', seed); __dd.god(); const s = __dd.st;
+      T.place({ x: 0, d: n.d0 - 95, v: 2 });
+      const npc = [...__dd.chunks.values()].flatMap(c => c.animals).find(a => a.kind === 'skier' && Math.abs(a.x0 - n.x0) < 0.01 && Math.abs(a.d0 - n.d0) < 0.01);
+      let px = null;
+      for (let k = 0; k < 60 * 12; k++) {
+        __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); s.x = 0; s.v = 2;
+        if (!npc.trig) continue;
+        if (px !== null) jump = Math.max(jump, Math.abs(npc.x - px));
+        px = npc.x; lane = Math.min(lane, ...[0, 1].map(l => Math.abs(npc.x - __dd.laneX(l, npc.d)) - __dd.laneHalf(npc.d)));
+      }
+      __dd.ungod();
+    }
+    return { jump, lane, n: list.length };
+  })(), [f.seed, f.found.slice(0, 12)]);
+  assert(r.jump < 0.4, `an NPC skier jumped ${r.jump.toFixed(2)} m sideways in one step`);
+  assert(r.lane >= 0.9, `an NPC skier came ${(-r.lane).toFixed(1)} m into a lane`);
+  return `${r.n} skiers, biggest step ${r.jump.toFixed(2)} m, closest to a lane ${r.lane.toFixed(1)} m`;
+});
+
 await test('coins: one line at most per 60 m, lines never overlap', async () => {
   const res = [];
   for (const seed of ['test-alpha', 'test-bravo', 'test-charlie']) {
