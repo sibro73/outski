@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApi } from './api.js';
 import './legal.js';
-import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
+import { botEndlessSeed, makeBot, simulateCrash, simulateRider } from './bot.js';
 import { roomLink } from './room.js';
 import { badgeTiers, TIER_NAMES } from './badges.js';
 import { initReplay, poseAt } from './replay.js';
@@ -2143,8 +2143,14 @@ const replayEnv = {
     return true;
   },
   simulateRider: o => simulateRider(simEngine, o),
+  simulateCrash: o => simulateCrash(simEngine, o),
   botEndlessSeed,
   dailySeed,
+  // the multiplayer videos: riders in shop outfits, like the others in a race room
+  shop: SHOP,
+  makeRiderModel: look => makeRiderModel(look),
+  // the terrain around distance d now (frame() loads it too, but cameras look for trees before the frame)
+  ensure(d) { ensureChunks(d - 90, d + Math.min(320, pal.ff + 40), d); },
   // a map with its theme (light, weather, night), nobody on it: the replay places the riders itself
   world(seed, finite) {
     traffic.on = false; // the bots rode without cars and animals: none in the video either
@@ -2155,7 +2161,7 @@ const replayEnv = {
     spIdx = 0; spPos.fill(-1e4); spCol.fill(1);
   },
   // everything around the riders for one frame: terrain near the camera's subject, avalanche, snow, light, then render
-  frame(dt, fx, fd, runT, rider = true) {
+  frame(dt, fx, fd, runT, rider = true, views = null) {
     clock += dt;
     ensureChunks(fd - 90, fd + Math.min(320, pal.ff + 40), fd);
     for (const c of chunks.values()) for (const an of c.animals) an.mesh.visible = false;
@@ -2177,7 +2183,21 @@ const replayEnv = {
       snowfall.position.copy(camera.position); sfGeo.attributes.position.needsUpdate = true;
     }
     peaks.position.set(camera.position.x, camera.position.y - 45, camera.position.z);
-    renderer.render(scene, camera);
+    if (!views) { renderer.render(scene, camera); return; }
+    // split screen: each view is {camera, y, h} (fractions of the height from the top), drawn into its strip
+    const W = renderer.domElement.width / renderer.getPixelRatio(), H = renderer.domElement.height / renderer.getPixelRatio();
+    renderer.setScissorTest(true);
+    for (const v of views) {
+      const y = Math.round(H * (1 - v.y - v.h)), h = Math.round(H * v.h);
+      renderer.setViewport(0, y, W, h); renderer.setScissor(0, y, W, h);
+      if (Math.abs(v.camera.aspect - W / h) > 1e-4) { v.camera.aspect = W / h; v.camera.updateProjectionMatrix(); }
+      if (v.before) v.before(); // e.g. hide the rider whose helmet camera this view is
+      // the backdrop and the snowfall go round each view's camera
+      peaks.position.set(v.camera.position.x, v.camera.position.y - 45, v.camera.position.z);
+      if (snowfall.visible) snowfall.position.copy(v.camera.position);
+      renderer.render(scene, v.camera);
+    }
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
   },
 };
 

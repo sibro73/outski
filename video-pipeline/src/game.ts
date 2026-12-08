@@ -81,7 +81,7 @@ export async function simulate(g: GamePage, riders: Rider[], mode: Mode, opts: {
   }
 }
 
-export interface RenderInfo { duration: number; fps: number; shots: { type: string; start: number; dur: number; label: string | null }[]; highlights: unknown[]; facts: Record<string, any>; }
+export interface RenderInfo { duration: number; fps: number; shots: { type: string; start: number; dur: number; label: string | null; rider?: number | null }[]; highlights: unknown[]; facts: Record<string, any>; }
 
 export async function initVideo(g: GamePage, config: Record<string, unknown>): Promise<RenderInfo> {
   return g.page.evaluate(c => (window as any).__outskiRender.init(c), config) as Promise<RenderInfo>;
