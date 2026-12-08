@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url><loc>https://outski.ch/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://outski.ch/about</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://outski.ch/impressum</loc><changefreq>yearly</changefreq><priority>0.2</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://outski.ch/impressum"/><xhtml:link rel="alternate" hreflang="de" href="https://outski.ch/de/impressum"/></url>
+  <url><loc>https://outski.ch/de/impressum</loc><changefreq>yearly</changefreq><priority>0.2</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://outski.ch/impressum"/><xhtml:link rel="alternate" hreflang="de" href="https://outski.ch/de/impressum"/></url>
+  <url><loc>https://outski.ch/datenschutz</loc><changefreq>yearly</changefreq><priority>0.2</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://outski.ch/datenschutz"/><xhtml:link rel="alternate" hreflang="de" href="https://outski.ch/de/datenschutz"/></url>
+  <url><loc>https://outski.ch/de/datenschutz</loc><changefreq>yearly</changefreq><priority>0.2</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://outski.ch/datenschutz"/><xhtml:link rel="alternate" hreflang="de" href="https://outski.ch/de/datenschutz"/></url>
+</urlset>
