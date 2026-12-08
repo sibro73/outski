@@ -51,7 +51,18 @@ public class NameCleanup implements ApplicationRunner {
         return n;
     }
 
+    private static final NameFilter FILTER = NameFilter.load();
+
+    /**
+     * "Skier" plus four digits from the id; numbers the filter refuses (it reads digits as letters and knows codes like
+     * 1488, so e.g. 8008 or 1488 would not pass) are skipped, so a renamed player never gets a name that is not allowed.
+     */
     static String neutralName(UUID id) {
-        return "Skier" + String.format("%04d", Math.floorMod(id.hashCode(), 10000));
+        int n = Math.floorMod(id.hashCode(), 10000);
+        for (int k = 0; k < 10000; k++) {
+            String name = "Skier" + String.format("%04d", (n + k) % 10000);
+            if (FILTER.allowed(name)) return name;
+        }
+        return "Skier";
     }
 }

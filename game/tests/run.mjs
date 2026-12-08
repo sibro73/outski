@@ -1076,7 +1076,7 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     const done = got.find(m => m.t === 'done');
     assert(done && done.out === true && typeof done.value === 'number', `done ${JSON.stringify(done)}`);
     // watch the race: follow Ben, the result screen comes back with Esc
-    await page.waitForFunction(() => !document.getElementById('over').hidden && !document.getElementById('watchBtn').hidden, null, { timeout: 8000 });
+    await page.waitForFunction(() => !document.getElementById('over').hidden && !document.getElementById('watchBtn').hidden, null, { timeout: 40000 }); // 1.5 s of game time: long with SwiftShader on CI
     await ev(() => document.getElementById('watchBtn').click());
     const watching = await ev(() => ({ bar: !document.getElementById('specBar').hidden, name: document.getElementById('specName').textContent, over: !document.getElementById('over').hidden }));
     assert(watching.bar && watching.name === 'Ben' && !watching.over, `watching ${JSON.stringify(watching)}`);
@@ -1100,7 +1100,7 @@ await test('pause: Esc freezes the run, P / Resume go on, the II button, Main me
   await ev(() => __dd.start('daily'));
   await page.waitForFunction(() => __dd.phase === 'play');
   await ev(() => { __dd.god(); if (__dd.tut.cur) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' })); });
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => __dd.st.t > 0.05, null, { timeout: 20000 }); // riding (slow on CI)
   await page.keyboard.press('Escape');
   const t0 = await ev(() => ({ t: __dd.st.t, d: __dd.st.d, panel: !document.getElementById('pausePanel').hidden }));
   await page.waitForTimeout(700);
@@ -1108,7 +1108,7 @@ await test('pause: Esc freezes the run, P / Resume go on, the II button, Main me
   assert(t0.panel, 'Esc did not open the pause menu');
   assert(t1.t === t0.t && t1.d === t0.d, `the run moved while paused ${JSON.stringify([t0, t1])}`);
   await page.keyboard.press('KeyP');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(t => __dd.st.t > t, t1.t, { timeout: 20000 }).catch(() => {});
   const t2 = await ev(() => ({ t: __dd.st.t, panel: !document.getElementById('pausePanel').hidden }));
   assert(!t2.panel && t2.t > t1.t, `P did not resume ${JSON.stringify(t2)}`);
   await ev(() => document.getElementById('pauseBtn').click());

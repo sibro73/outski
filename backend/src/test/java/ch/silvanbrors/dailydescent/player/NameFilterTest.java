@@ -47,8 +47,9 @@ class NameFilterTest {
 
     @Test
     void neutralNamesPassTheFilter() {
-        for (int i = 0; i < 200; i++) {
-            String n = NameCleanup.neutralName(java.util.UUID.randomUUID());
+        // every one of the 10'000 numbers (random ids hit 1488 now and then on CI)
+        for (int i = 0; i < 10000; i++) {
+            String n = NameCleanup.neutralName(new java.util.UUID(0, i));
             assertTrue(filter.allowed(n) && n.matches("Skier\\d{4}"), n);
         }
     }
