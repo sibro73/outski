@@ -344,6 +344,13 @@ await test('houses: walls are deadly, rideable roofs can be ridden over', async 
     const fresh = async () => { await T.start('daily', 'test-alpha'); __dd.god(); T.scan(2200, () => []); __dd.ungod(); __dd.movers(false); }; // no traffic: this is about the houses
     const ride = huts.find(h => h.ride);
     if (ride) { await fresh(); T.place({ x: ride.x, d: ride.d - 9, v: 12 }); let onRoof = false; __dd.drive(120, st => { if (!st.air && st.yOff > 0.5) onRoof = true; return { steer: 0, jump: false }; }); res.rode = onRoof; res.alive = __dd.phase === 'play'; }
+    // a hop just before a rideable roof lands on it (the roof rises faster than the hop: it once was a wall from inside)
+    res.earlyJumpDeaths = [];
+    for (const h of huts.filter(q => q.ride).slice(0, 3)) for (const before of [1, 2, 4, 6, 8]) {
+      const edge = h.d - 4.3 * h.s; await fresh(); T.place({ x: h.x, d: edge - 20, v: 20 }); let jumped = false;
+      __dd.drive(150, st => { st.x = h.x; const j = !jumped && st.d >= edge - before; if (j) jumped = true; return { steer: 0, jump: j, flip: 0 }; });
+      if (__dd.phase !== 'play' && __dd.st.d > edge - 1 && __dd.st.d < h.d + 4.3 * h.s + 1) res.earlyJumpDeaths.push(before); // at this house, not at the next thing downhill
+    }
     // a solid house: riding straight at its uphill wall stops you
     const solid = huts.find(h => !h.ride);
     if (solid) { await fresh(); T.place({ x: solid.x, d: solid.d - 9, v: 12 }); let hit = false; __dd.drive(120, st => { if (st.stun > 0) hit = true; return { steer: 0, jump: false }; }); res.solidHit = hit || __dd.phase !== 'play'; }
@@ -357,7 +364,8 @@ await test('houses: walls are deadly, rideable roofs can be ridden over', async 
   assert(r.wallHit, 'riding into a side wall did not end the run');
   assert(r.rode === undefined || (r.rode && r.alive), `could not ride over a rideable roof ${JSON.stringify(r)}`);
   assert(r.solidHit !== false, 'rode through the uphill wall of a solid house');
-  return `${r.houses} houses, ${r.rideable} rideable`;
+  assert(!r.earlyJumpDeaths.length, `hopping before a rideable roof crashed (jump ${r.earlyJumpDeaths.join(', ')} m before the edge)`);
+  return `${r.houses} houses, ${r.rideable} rideable; hops 1-8 m before a rideable roof all land on it`;
 });
 
 await test('avalanche only catches you when you are slow', async () => {
