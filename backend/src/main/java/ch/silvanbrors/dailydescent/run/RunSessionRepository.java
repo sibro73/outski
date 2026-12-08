@@ -19,15 +19,6 @@ public interface RunSessionRepository extends JpaRepository<RunSession, UUID> {
     @Query("select s from RunSession s where s.player.id = :playerId and s.status = 'OPEN' order by s.startedAt")
     List<RunSession> findOpen(@Param("playerId") UUID playerId);
 
-    /** Runs a player started for a day / week, also finished and dropped ones (kept until {@code deleteStartedBefore}). */
-    @Query("select count(s) from RunSession s where s.player.id = :playerId and s.mode = :mode and s.key = :key")
-    long countStarts(@Param("playerId") UUID playerId, @Param("mode") String mode, @Param("key") String key);
-
-    /** Closes open runs without a result (a newer start replaced them); they still count as started. */
-    @Modifying
-    @Query("update RunSession s set s.status = 'DROPPED' where s.id in :ids and s.status = 'OPEN'")
-    int drop(@Param("ids") List<UUID> ids);
-
     @Modifying
     @Query("delete from RunSession s where s.startedAt < :cutoff")
     int deleteStartedBefore(@Param("cutoff") Instant cutoff);

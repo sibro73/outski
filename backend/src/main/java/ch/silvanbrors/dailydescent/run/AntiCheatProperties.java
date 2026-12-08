@@ -16,7 +16,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *                           (intro, tutorial in slow motion, a watched ad, waiting for the server)
  * @param sessionTtl         a run must be submitted within this time after its start
  * @param maxOpenRuns        open runs per player; a new start drops the oldest ones above this
- * @param maxDailyStarts     daily runs a player can start per day (bots need hundreds to tune themselves)
  * @param keyGrace           after midnight UTC (or the start of a new week) runs for the previous day/week can still
  *                           be started this long, for tabs that were opened before
  * @param speedFactor        average speed over a run may exceed the top speed by this factor (steep parts, boosts)
@@ -35,7 +34,6 @@ public record AntiCheatProperties(
         long maxIdleMs,
         Duration sessionTtl,
         int maxOpenRuns,
-        int maxDailyStarts,
         Duration keyGrace,
         double speedFactor,
         long distanceSlackM,

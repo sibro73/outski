@@ -364,7 +364,7 @@ function newState() {
   // th = where the skis point, md = where you actually move (lags behind th on ice)
   return { x: 0, d: 0, th: 0, md: 0, sv: 0, v: 0, yOff: 0, vy: 0, air: false, airT: 0, spin: 0, rampAir: false, stun: 0, inv: 0, t: 0, coins: 0, maxD: 0, surf: SNOW,
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, seen: new Set(), revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
-    gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, crest: false, crestHold: 0, jumpBuf: 0, ollie: false, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0], tr: newTrace(), analog: 0 };
+    gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, crest: false, crestHold: 0, jumpBuf: 0, ollie: false, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0], tr: newTrace() };
 }
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
 function surfaceAt(near, x, d, maxY) {
@@ -1306,8 +1306,7 @@ async function settleRun() {
   const score = Math.floor(S.maxD) + S.bonus;
   profile.coins += S.coins;
   const submit = m === 'daily' ? (finished ? { mode: m, key: TODAY, value: S.finishMs } : null) : { mode: m, key: WEEK, value: score };
-  // analog: ticks with a steer between -1, 0 and 1 – keys and touch cannot do that, only a script feeding the input (the server rejects those runs)
-  const base = { distance: S.maxD, coins: S.coins, durationMs: S.t * 1000, name: profile.name, analog: S.analog };
+  const base = { distance: S.maxD, coins: S.coins, durationMs: S.t * 1000, name: profile.name };
   let submitErr = null;
   try {
     if (api) {
@@ -1619,7 +1618,7 @@ function frame(nowT) {
   if ((phase === 'play' || (phase === 'over' && overReason === 'finish')) && !(paused && !roomRun)) {
     tutWatch();
     acc += dt * (tut.cur ? TUT_SLOWMO : 1); let n = 0; // tutorial: slow motion until a key is pressed
-    while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, jump: false, flip: 0 }; if (lastIn.steer % 1) st.analog++; step(STEP, lastIn); acc -= STEP; n++; }
+    while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, jump: false, flip: 0 }; step(STEP, lastIn); acc -= STEP; n++; }
     if (n >= 6) acc = 0;
   }
   updateChunkAnims(clock, st ? st.t : 0);

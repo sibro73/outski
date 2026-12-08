@@ -18,7 +18,7 @@ class TraceCheckTest {
     static final int V = RunRules.VERSION, FIN = RunRules.DAILY_FINISH_M;
 
     static RunRequest daily(long ms) {
-        return new RunRequest(UUID.randomUUID(), ms, FIN, 0, ms, null, 0);
+        return new RunRequest(UUID.randomUUID(), ms, FIN, 0, ms, null);
     }
 
     static Trace decode(Object t) throws Exception {
@@ -50,7 +50,7 @@ class TraceCheckTest {
         // 60 s endless run, revived at 30 s: 15 m back onto the lane in one sample
         var revived = TestTraces.trace("endless", "endless-123", V, 20, 1200, j -> new double[] {j < 600 ? 0 : 15, 20 * (j + 1) / 20.0, 0, 0, 0, 0},
                 List.of(List.of(30_020, "end", "crash"), List.of(30_020, "revive"))); // between the samples at 30.00 and 30.05 s
-        RunRequest run = new RunRequest(UUID.randomUUID(), 3000L, 1200, 0, 60_000, null, 0);
+        RunRequest run = new RunRequest(UUID.randomUUID(), 3000L, 1200, 0, 60_000, null);
         assertNull(TraceCheck.check(decode(revived), "endless", "2026-W49", run));
         var twice = TestTraces.trace("endless", "endless-123", V, 20, 1200, j -> new double[] {0, 20 * (j + 1) / 20.0, 0, 0, 0, 0},
                 List.of(List.of(10_000, "revive"), List.of(20_000, "revive")));
@@ -58,7 +58,7 @@ class TraceCheckTest {
         var noRevive = TestTraces.trace("endless", "endless-123", V, 20, 1200, j -> new double[] {j < 600 ? 0 : 15, 20 * (j + 1) / 20.0, 0, 0, 0, 0}, List.of());
         assertTrue(TraceCheck.check(decode(noRevive), "endless", "2026-W49", run).startsWith("too fast"));
         assertEquals("trace distance does not match", TraceCheck.check(decode(revived), "endless", "2026-W49",
-                new RunRequest(UUID.randomUUID(), 3000L, 1500, 0, 60_000, null, 0)));
+                new RunRequest(UUID.randomUUID(), 3000L, 1500, 0, 60_000, null)));
         assertEquals("trace is from another map", TraceCheck.check(decode(TestTraces.trace("endless", "2026-12-03/2", V, 20, 1200,
                 j -> new double[] {0, 20 * (j + 1) / 20.0, 0, 0, 0, 0}, List.of())), "endless", "2026-W49", run));
     }

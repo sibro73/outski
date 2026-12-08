@@ -42,8 +42,6 @@ dd:
     max-idle-ms: 900000
     session-ttl: 2h
     max-open-runs: 3
-    # daily runs one player can start per day: plenty for people (~75 min of riding), too few for a self-tuning bot
-    max-daily-starts: ${MAX_DAILY_STARTS:100}
     # runs for yesterday / last week can still be started this long after midnight UTC (tabs opened before)
     key-grace: 30m
     # endless and coins
