@@ -4,6 +4,7 @@
   "description": "Daily Descent \u2013 downhill ski game (Three.js)",
   "scripts": {
     "build": "node build.mjs",
+    "build:crazygames": "node build.mjs crazygames",
     "test": "node tests/run.mjs",
     "perf": "node tests/perf.mjs"
   },

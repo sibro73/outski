@@ -57,3 +57,5 @@ dd:
   cors:
     # Comma-separated list of domains the game runs on
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:8000,https://silvanbrors.ch}
+    # Same with wildcards: the CrazyGames upload (npm run build:crazygames) runs on crazygames.com subdomains
+    allowed-origin-patterns: ${CORS_ORIGIN_PATTERNS:https://*.crazygames.com,https://crazygames.com}

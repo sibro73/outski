@@ -11,10 +11,15 @@ public class WebConfig implements WebMvcConfigurer {
     @Value("${dd.cors.allowed-origins}")
     private String[] allowedOrigins;
 
+    /** Origins with wildcards, for portals that serve the game from changing subdomains (CrazyGames). */
+    @Value("${dd.cors.allowed-origin-patterns:}")
+    private String[] allowedOriginPatterns;
+
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
                 .allowedOrigins(allowedOrigins)
+                .allowedOriginPatterns(allowedOriginPatterns)
                 .allowedMethods("GET", "POST", "PUT")
                 .allowedHeaders("Content-Type", "X-Player-Token");
     }
