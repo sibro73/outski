@@ -5,12 +5,15 @@
 #   - and a letter written several times still matches once (fuuuuck); a double letter in an entry must stay double
 #     ("nigger" does not catch "Niger").
 # Words are split at spaces, _ . - and digits that are not read as letters. Letters spelled out one or two at a time
-# ("f u c k", "s.h.i.t", "fu ck") are joined first, and entries of 7+ letters are also searched across the whole name
-# ("Huren Sohn", "Arsch Loch"; shorter ones would hit normal names: "Rene Gerber").
+# ("f u c k", "s.h.i.t") are joined, a short piece is also checked together with its neighbour ("n Igger", "NI GGER"),
+# and entries of 6+ letters are also searched across the whole name ("Huren Sohn", "NIG GER"; shorter ones would hit
+# normal names: "Rene Gerber" has "neger").
 #
-# Plain lines match anywhere inside a word. Lines starting with "=" only match a whole word: for short words that occur
-# inside normal names ("ass" in Cassandra, "cock" in Hancock, "nazi" in Ignazio, "anal" in Analena, "sex" in Sussex,
-# "spic" in Spicy, "dick" in Dickson, "nutte" in Nutter).
+# Plain lines match anywhere, also inside compound names ("bigdickrandy", "grammarnazi").
+# Lines starting with "+" are harmless words that contain an entry: they are cut out of the name before matching
+# ("Dickson", "Cocktail", "Sussex"). Add one here when a normal name gets refused.
+# Lines starting with "=" only match as a whole word: for entries that are inside too many normal words ("ass" in
+# pass, class, Cassandra; "cum" in document, cucumber).
 # Lines starting with "#" are comments.
 
 # reserved
@@ -36,30 +39,34 @@ dildo
 blowjob
 handjob
 cumshot
-boobs
+cumslut
+cumdump
+smegma
+boob
 pedophil
 paedophil
+dick
+cock
+tits
+titty
+sex
+anal
+anus
+milf
+horny
+nude
+rape
+rapist
+asshole
+asswipe
+asshat
+assface
+dumbass
+jackass
+bastard
 =pedo
 =cum
-=dick
-=dicks
-=cock
-=cocks
-=tits
-=titty
-=sex
-=sexy
-=anal
-=anus
 =ass
-=asshole
-=milf
-=horny
-=nude
-=nudes
-=rape
-=rapist
-=boob
 
 # English: slurs and hate
 nigger
@@ -74,24 +81,25 @@ holocaust
 auschwitz
 nsdap
 killyourself
+nazi
+kike
+chink
+kkk
 =fag
 =fags
-=kike
-=chink
 =spic
 =dyke
 =coon
-=nazi
-=nazis
-=kkk
 =kys
 
 # German / Swiss German
 ficken
 ficker
+fick
 wichser
 wixer
 hurensohn
+huren
 fotze
 schlampe
 arschloch
@@ -106,12 +114,72 @@ zigeuner
 behindert
 vergewalt
 judensau
-=fick
+nutte
+pimmel
+titten
+schwanz
 =hure
-=huren
-=nutte
-=pimmel
-=titten
-=schwanz
 =kacke
 =arsch
+
+# harmless words that contain an entry
++dickson
++dickens
++dickinson
++dickerson
++dickey
++dickie
++riddick
++hancock
++peacock
++alcock
++laycock
++cockburn
++cockpit
++cocktail
++cockatoo
++cockerel
++babcock
++woodcock
++hitchcock
++shuttlecock
++sussex
++essex
++wessex
++middlesex
++sextet
++sexton
++sexta
++unisex
++analena
++annal
++analisa
++analise
++analog
++analy
++canal
++kanal
++banal
++urinal
++janus
++manus
++uranus
++petits
++ignazio
++nazim
++nazir
++nazif
++nazia
++nazion
++nutter
++grape
++drape
++scrape
++trapez
++therapist
++kikeri
++booboo
++shitake
++shiitake
++milford
++milfoil

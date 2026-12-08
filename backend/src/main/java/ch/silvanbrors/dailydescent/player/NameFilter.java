@@ -37,16 +37,19 @@ public final class NameFilter {
 
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern SPLIT = Pattern.compile("[^a-z]+");
-    /** Entries at least this long are also searched across word borders. */
-    private static final int ACROSS_WORDS_MIN = 7;
+    /** Entries at least this long are also searched across all word borders ("Arsch Loch", "NIG GER"). */
+    private static final int ACROSS_WORDS_MIN = 6;
 
     private record Entry(String word, Pattern pattern, boolean wholeWord) {
     }
 
     private final List<Entry> entries;
+    /** Harmless words that contain an entry ("Dickson", "Cocktail"), cut out before matching; null without any. */
+    private final Pattern allow;
 
-    private NameFilter(List<Entry> entries) {
+    private NameFilter(List<Entry> entries, Pattern allow) {
         this.entries = entries;
+        this.allow = allow;
     }
 
     /** The filter with the list from blocked-names.txt on the classpath. */
@@ -61,15 +64,19 @@ public final class NameFilter {
 
     static NameFilter of(List<String> lines) {
         List<Entry> list = new ArrayList<>();
+        List<String> allowed = new ArrayList<>();
         for (String raw : lines) {
             String l = raw.trim();
             if (l.isEmpty() || l.startsWith("#")) continue;
-            boolean whole = l.startsWith("=");
-            String w = SPLIT.matcher(fold(whole ? l.substring(1) : l, '1').get(0)).replaceAll("");
+            char kind = l.charAt(0);
+            String w = SPLIT.matcher(fold(kind == '=' || kind == '+' ? l.substring(1) : l, '1').get(0)).replaceAll("");
             if (w.isEmpty()) continue;
-            list.add(new Entry(w, Pattern.compile(whole ? "^" + repeatable(w) + "$" : repeatable(w)), whole));
+            if (kind == '+') allowed.add(w);
+            else if (kind == '=') list.add(new Entry(w, Pattern.compile("(?<![a-z])" + repeatable(w) + "(?![a-z])"), true));
+            else list.add(new Entry(w, Pattern.compile(repeatable(w)), false));
         }
-        return new NameFilter(List.copyOf(list));
+        allowed.sort((x, y) -> y.length() - x.length()); // longest first: "dickinson" before "dickins"
+        return new NameFilter(List.copyOf(list), allowed.isEmpty() ? null : Pattern.compile(String.join("|", allowed)));
     }
 
     public boolean allowed(String name) {
@@ -85,19 +92,28 @@ public final class NameFilter {
 
     private boolean check(String folded) {
         List<String> words = joinSpelledOut(SPLIT.split(folded));
-        for (String w : words) {
-            if (w.isEmpty()) continue;
+        List<String> candidates = new ArrayList<>(words);
+        // a short piece also together with its neighbour: "n Igger", "NI GGER", "fu ckboy"
+        for (int i = 0; i + 1 < words.size(); i++) {
+            if (words.get(i).length() <= 2 || words.get(i + 1).length() <= 2) candidates.add(words.get(i) + words.get(i + 1));
+        }
+        for (String c : candidates) {
+            String w = withoutAllowed(c);
             for (Entry e : entries) {
                 if (e.pattern.matcher(w).find()) return false;
             }
         }
-        // across word borders ("Arsch Loch"), only the long entries: short ones hit normal names ("Lukas Hitz" has
-        // "shit", "Rene Gerber" has "neger")
-        String all = String.join("", words);
+        // across all word borders, only the longer entries: short ones hit normal names ("Lukas Hitz" has "shit",
+        // "Rene Gerber" has "neger")
+        String all = withoutAllowed(String.join("", words));
         for (Entry e : entries) {
             if (!e.wholeWord && e.word.length() >= ACROSS_WORDS_MIN && e.pattern.matcher(all).find()) return false;
         }
         return true;
+    }
+
+    private String withoutAllowed(String s) {
+        return allow == null ? s : allow.matcher(s).replaceAll(" ");
     }
 
     /** "f u c k" → "fuck", "fu ck" → "fuck": runs of words of one or two letters become one word. */

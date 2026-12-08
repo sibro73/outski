@@ -23,7 +23,10 @@ class NameFilterTest {
                 "Hitler", "AdolfHitler", "Sieg Heil",     // hate
                 "Nazi", "N4zi", "nazi boy", "Skier1488",
                 "Ass", "a s s", "Dick", "Sex", "Anal",    // short words, as a whole word
-                "Admin", "Moderator", "Outski");          // reserved
+                "Admin", "Moderator", "Outski",           // reserved
+                // names from the live leaderboard the first version let through (compounds, short piece + neighbour)
+                "dicklover67", "bigdickrandy", "pimmelmaxxer", "King_Smegma", "n Igger", "NI GGER", "NIG GER",
+                "grammarnazi", "sexlord", "cocksucker", "bastard");
         List<String> missed = blocked.stream().filter(filter::allowed).toList();
         assertTrue(missed.isEmpty(), "should be blocked: " + missed);
     }
@@ -35,7 +38,9 @@ class NameFilterTest {
                 "Sussex", "Essex", "Dickson", "Nutter", "Spicy Toast", "Niger", "Nigeria", "Titus",
                 "Siegfried", "Heilbronn", "Max88", "Anna 1", "Jo Li", "Mr X", "Lil Bonk", "Cursed Raclette",
                 "NoScope Fondue", "Glitchy Rösti", "Captain Yodel", "Björn", "Zoë", "Øystein", "Grüezi", "Ostrava",
-                "Kunterbunt", "Hass", "Klass", "Bass Boss", "Matthias", "Sascha", "Ski Lord 9000");
+                "Kunterbunt", "Hass", "Klass", "Bass Boss", "Matthias", "Sascha", "Ski Lord 9000",
+                "Cocktail King", "Peacock", "Analyst", "Therapist", "Grape Ape", "Kanal", "Assassin", "Classic",
+                "Document", "Middlesex", "Anna L", "Annalena", "Hitchcock", "KarlMarx67");
         List<String> wrong = ok.stream().filter(n -> !filter.allowed(n)).toList();
         assertTrue(wrong.isEmpty(), "should be allowed: " + wrong);
     }
