@@ -175,7 +175,6 @@ body[data-mode=endless] #progLabel{font:italic 800 24px/1 'Barlow Condensed',san
 #tut span{display:block;font:600 17px/1.4 Barlow,sans-serif;margin:8px 0 10px}
 #tut small{display:block;font:700 12px/1 Barlow,sans-serif;letter-spacing:.26em;text-transform:uppercase;opacity:.8}
 @keyframes tutIn{from{opacity:0;transform:translate(-50%,-8px)}}
-#skipHint{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);white-space:nowrap;color:#fff;font:700 13px/1 Barlow,sans-serif;letter-spacing:.26em;text-transform:uppercase;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 14px rgba(5,12,24,.5);animation:blink 1.6s ease-in-out infinite}
 @keyframes blink{50%{opacity:.55}}
 #dust{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 45%,rgba(248,250,253,0) 25%,rgba(248,250,253,.75) 65%,#f8fafd 95%)}
 #speedlines{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;background:repeating-conic-gradient(from 0deg at 50% 52%,rgba(255,255,255,0) 0deg 4deg,rgba(255,255,255,.7) 4deg 4.5deg);-webkit-mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%);mask:radial-gradient(ellipse at 50% 52%,transparent 38%,#000 80%)}
@@ -212,7 +211,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
 #over .more{display:flex;gap:26px;margin-top:16px}
 #shareText{display:block;margin:14px 0 0;max-width:min(520px,90vw);font:13px ui-monospace,monospace;opacity:.7;user-select:all;overflow-wrap:anywhere}
 @media(max-width:600px){#overTitle::before,#overTitle::after{display:none}#hud{grid-template-columns:auto minmax(0,1fr) auto;gap:10px}.hm{padding-top:8px}#progLabel{font-size:11px;letter-spacing:.14em}.pop b{font-size:34px}#over .acts .slant{min-width:140px}}
-@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,#skipHint,.slant.green::before{animation:none}.pop{opacity:1}}
+@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,.slant.green::before{animation:none}.pop{opacity:1}}
 </style>
 <!-- Self-hosted: set the backend URL here, e.g. <script>window.DD_API_BASE='https://api.silvanbrors.ch'</script> -->
 </head>
@@ -245,7 +244,6 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
 </div>
 <button id="mute" aria-pressed="false">Sound on</button>
 <div id="tut" hidden role="status"><b id="tutTitle"></b><span id="tutText"></span><small id="tutHint"></small></div>
-<div id="skipHint" hidden>Press a key or tap to skip the intro</div>
 
 <section id="menu" aria-label="Start">
   <div class="corner" title="Your coins for the shop"><i class="coin"></i><span id="coinTotal">0</span></div>
@@ -255,7 +253,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
     <button class="lnk" id="changeName" hidden>Change name</button>
     <button class="lnk" id="soundBtn" data-sound>Sound on</button>
     <button class="lnk" id="tutReplay">Replay tutorial</button>
-    <p class="controls" id="controls">← → steer (direction holds) · Space = hop · Space + ↓ = ride backwards for points (view and steering reversed, Space turns you back) · after a jump or off a hill: ← → spin (180 = land backwards), ↓ frontflip, ↑ backflip, ↑ + ← → air roll · M sound</p>
+    <p class="controls" id="controls">← → steer (direction holds) · Space = hop · Space + ↓ = ride backwards for points (steering reversed, Space turns you back) · after a jump or off a hill: ← → spin (180 = land backwards), ↓ frontflip, ↑ backflip, ↑ + ← → air roll · R restart · M sound</p>
     <p class="note" id="backendNote"></p>
     <p class="note" id="playerId" hidden></p>
     <p class="legal" id="legalSettings"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
@@ -306,7 +304,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
   <p id="overRank"></p>
   <p class="row"><i class="coin"></i><span id="overCoins">0</span><small>coins</small></p>
   <div class="acts">
-    <button class="slant green" id="revive" hidden>▶ Watch an ad &amp; keep going (R)</button>
+    <button class="slant green" id="revive" hidden>▶ Watch an ad &amp; keep going (C)</button>
     <button class="slant" id="again">Again (any key)</button>
   </div>
   <div class="more">

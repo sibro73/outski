@@ -51,7 +51,7 @@ function applyPalette(p) {
 const STD = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 const matSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, vertexColors: true });
 const matTrunk = STD(0x4a3426, { roughness: 1 }), matFol = STD(0x1f3b2d, { flatShading: true }), matCap = STD(0xf2f6fa, { flatShading: true });
-const matRock = STD(0x7d6650, { roughness: 0.95, flatShading: true }); // brown-grey, stands out under the snow cap
+const matRock = STD(0xffffff, { roughness: 0.95, flatShading: true, vertexColors: true }); // granite grey from the vertex colours
 const matCoin = new THREE.MeshStandardMaterial({ color: 0xf5bd35, metalness: 0.4, roughness: 0.3, emissive: 0xf0a000, emissiveIntensity: 0.55 }); // glows gold in the shade too
 const matCoinStar = new THREE.MeshStandardMaterial({ color: 0xfff0a8, metalness: 0.55, roughness: 0.2, emissive: 0xffc640, emissiveIntensity: 0.55, flatShading: true }); // the embossed star, lighter
 const matRamp = STD(0xdfe8f2, { flatShading: true }), matOrange = STD(0xff7a1a), matRed = STD(0xe3262f);
@@ -79,11 +79,30 @@ const matKerb = STD(0xb9bec4, { ...OVERLAY, polygonOffsetFactor: -3 });
 const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 6).translate(0, 0.7, 0);
 const folGeo = mergeGeometries([new THREE.ConeGeometry(1.9, 3, 8).translate(0, 2.3, 0), new THREE.ConeGeometry(1.45, 3, 8).translate(0, 3.7, 0)]);
 const capGeo = new THREE.ConeGeometry(0.75, 1.2, 8).translate(0, 4.75, 0);
-const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+// boulder: a lumpy, slightly flattened icosahedron (same lumps every time), cool granite grey, darker towards the
+// ground, with a few warm and lichen-green facets
+const rockGeo = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, col = [];
+  const hash = (x, y, z) => { const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return s - Math.floor(s); };
+  const key = i => [p.getX(i), p.getY(i), p.getZ(i)].map(v => Math.round(v * 1000) / 1000); // shared corners move together
+  const dark = new THREE.Color(0x4f5459), light = new THREE.Color(0x9a9fa4), warm = new THREE.Color(0x8b7d6b), moss = new THREE.Color(0x6f7a5a), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = key(i), n = 0.8 + 0.32 * hash(x, y, z);
+    p.setXYZ(i, x * n, (y < 0 ? y * 0.7 : y) * n * 0.9, z * n);
+  }
+  for (let f = 0; f < p.count; f += 3) { // one colour per facet
+    const y = (p.getY(f) + p.getY(f + 1) + p.getY(f + 2)) / 3, h = hash(p.getX(f), y, p.getZ(f));
+    c.copy(dark).lerp(light, Math.min(1, Math.max(0, 0.45 + 0.5 * y + 0.25 * (h - 0.5))));
+    if (h > 0.86) c.lerp(warm, 0.5); else if (h < 0.08 && y > -0.2) c.lerp(moss, 0.55);
+    for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals(); return g;
+})();
 // snow cap on rocks: the upper part of a slightly bigger rock, flattened below
 const rockCapGeo = (() => {
-  const g = new THREE.DodecahedronGeometry(1.05, 0), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.62) p.setY(i, 0.62); // only the top: the brown flanks stay visible
+  const g = new THREE.IcosahedronGeometry(1.0, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { p.setY(i, Math.max(p.getY(i) * 0.9, 0.66)); } // only the top: the grey flanks stay visible
   g.computeVertexNormals(); return g;
 })();
 // tree variants, each a list of instanced parts; foliage is tinted per tree (colors)

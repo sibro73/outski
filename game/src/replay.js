@@ -267,7 +267,7 @@ function initReplay(env) {
     async init(config) {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
       Math.random = mulberry32(xmur3('replay:' + (config.seed || config.mapSeed || config.week || ''))()); // same frames every time
-      for (const id of ['menu', 'hud', 'speedlines', 'dust', 'flash', 'banner', 'pops', 'tut', 'skipHint', 'over', 'namePanel']) { const el = document.getElementById(id); if (el) el.hidden = true; }
+      for (const id of ['menu', 'hud', 'speedlines', 'dust', 'flash', 'banner', 'pops', 'tut', 'over', 'namePanel']) { const el = document.getElementById(id); if (el) el.hidden = true; }
       if (!safe) safe = overlayRoot();
       if (safe) for (const k of ['hook', 'top', 'main', 'cap']) safe[k].innerHTML = '';
       R = { env, config, video: config.video, hookText: '', capText: '', riders: (config.riders || []).slice().sort((a, b) => a.rank - b.rank), tv: 0, shot: -1, models: [], ghosts: null, worldKey: null, overlayKey: '' };

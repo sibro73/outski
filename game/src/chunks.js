@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HOUSE, HOUSE_TYPES, makeDeer, roofOff } from './houses.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, makeNpcSkier, makeSnowmobile, matCable, matLip, matSnowBridge, matWater } from './props.js';
-import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, coinStarGeo, matCoinStar, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
+import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, coinStarGeo, matCoinStar, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, STD, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
 import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
@@ -78,12 +78,54 @@ function withTop(o, f) { o.y0 = height(o.x, o.d); o.top = (x, d) => f(o, x, d); 
 // small things (rocks, logs, stumps) are a bump of height H that follows the snow, so they are as high on the uphill side
 const roundTop = H => (o, x, d) => Math.hypot(x - o.x, d - o.d) < o.rad + 0.35 ? H : -1;
 const boxTop = H => (o, x, d) => inBox(o, x, d, 0.35) ? H : -1;
+// big rocks: a snow drift on the uphill side rises from the slope (0 at the uphill rim) to the flat snowy top H, so you
+// can ride onto a rock without a hop; its sides and the downhill face are rock (hit them below the snow and you crash)
+const DRIFT_UP = 1.6; // the drift reaches the top 0.6 of the hit radius below the centre
+function driftTop(o, x, d) {
+  const R = o.rad + 0.35, lx = x - o.x, lz = d - o.d;
+  if (Math.hypot(lx, lz) >= R) return -1;
+  const rim = -Math.sqrt(R * R - lx * lx); // the uphill edge of the rock at this x: the drift starts at 0 there
+  const u = clamp((lz - rim) / (DRIFT_UP * R), 0, 1);
+  return o.h * u * u * (3 - 2 * u);
+}
+// small boulders: a round snowy dome (0 at the rim), you ride over them like a bump
+const domeTop = (o, x, d) => { const R = o.rad + 0.35, q = Math.hypot(x - o.x, d - o.d) / R; return q >= 1 ? -1 : o.h * (1 - q * q); };
+// the drifts of a chunk's rocks as one mesh, following the snow exactly where the physics rides (driftTop)
+const matDrift = STD(0xf3f6fa, { roughness: 0.9 });
+function driftGeo(list) {
+  const NR = 8, NS = 24, pos = [], idx = [];
+  for (const o of list) {
+    const R = o.rad + 0.35, base = pos.length / 3;
+    const vis = (x, d, rr) => Math.max(0, driftTop(o, x, d)) + 0.05 - 0.3 * smooth((rr - (R - 0.4)) / 0.4); // the rim sinks into the snow / drapes over the rock
+    pos.push(o.x, height(o.x, o.d) + vis(o.x, o.d, 0), -o.d);
+    for (let k = 1; k <= NR; k++) for (let j = 0; j < NS; j++) {
+      const rr = R * k / NR - (k === NR ? 0.02 : 0), a = j / NS * Math.PI * 2, x = o.x + Math.cos(a) * rr, d = o.d + Math.sin(a) * rr;
+      pos.push(x, height(x, d) + vis(x, d, rr), -d);
+    }
+    for (let j = 0; j < NS; j++) idx.push(base, base + 1 + (j + 1) % NS, base + 1 + j);
+    for (let k = 1; k < NR; k++) for (let j = 0; j < NS; j++) {
+      const a = base + 1 + (k - 1) * NS + j, b = base + 1 + (k - 1) * NS + (j + 1) % NS, c = a + NS, e = b + NS;
+      idx.push(a, b, e, a, e, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  if (pos.length && g.attributes.normal.getY(0) < 0) { for (let k = 0; k < idx.length; k += 3) [idx[k + 1], idx[k + 2]] = [idx[k + 2], idx[k + 1]]; g.setIndex(idx); g.computeVertexNormals(); }
+  return g;
+}
 // church: snowy roof sloping down to both sides (nave along the slope), the tower at the uphill end stays solid
 function churchTop(o, x, d) {
   const lx = Math.abs(x - o.x), lz = o.d - d;
   if (lx > CHURCH.hw + 0.35 || Math.abs(lz) > CHURCH.hd + 0.35) return -1;
   if (lx < 1.5 && lz > 2.7 && lz < 5.7) return 99;
   return o.y0 + Math.max(6, 9.3 - 0.932 * lx) - height(x, d);
+}
+// car: the cab roof, else the bonnet / boot; it moves (o.x follows carX), the road under it is level (+0.06: the car
+// sits that much above the road, see updateChunkAnims)
+function carTop(o, x, d) {
+  if (!inBox(o, x, d, 0.35)) return -1;
+  const T = CAR_TYPES[o.type], lx = (x - o.x) * o.dir;
+  return 0.06 + (Math.abs(lx - T.cabX) < T.cabL / 2 + 0.1 ? T.roof : T.body);
 }
 // snowcat: tracks, bonnet, cab roof
 function snowcatTop(o, x, d) {
@@ -385,7 +427,7 @@ function buildChunk(i) {
         const sp = 10 + r() * 3, gap = (9 + r() * 5) * world.theme.traffic, n = Math.floor(CAR_SPAN / gap), off = r() * CAR_SPAN;
         for (let j = 0; j < n; j++) {
           const type = [0, 1, 1, 2, 2, 3][Math.floor(r() * 6)], T = CAR_TYPES[type]; // sedans and SUVs most often
-          cars.push({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: T.hw, hd: 0.95, ca: 1, sa: 0, h: T.h, rad: T.hw + 0.3, type, color: Math.floor(r() * CAR_COLORS.length) });
+          cars.push(withTop({ kind: 'car', shape: 'box', x: 999, d: c + k * RW / 4, dir, sp, off: off + j * CAR_SPAN / n, hw: T.hw, hd: 0.95, ca: 1, sa: 0, h: T.h, rad: T.hw + 0.3, type, color: Math.floor(r() * CAR_COLORS.length) }, carTop)); // land on the roof
         }
       }
     }
@@ -427,12 +469,12 @@ function buildChunk(i) {
   // rocks, and logs and stumps in forests (a hop clears logs and stumps)
   // further down there is more in the way: 0.8x at the start, ~1.3x at the daily finish, up to 1.5x in endless
   const more = 0.8 + 0.5 * clamp((difficulty(d0) - 0.3) / 0.9, 0, 1.4);
-  for (let k = 0; k < 14; k++) { // big snow-capped rocks: land on one from a jump and it catapults you up
+  for (let k = 0; k < 14; k++) { // big snow-capped rocks: ride up the drift on their uphill side, or land on one from a jump and it catapults you up
     const x = rx(4), d = rd(), b = biome(x, d);
     const rr = (1 + r() * 1) * AS; // radius 1.5-3 m
     if (d < 120 || nearFinish(d) || r() > [0.3, 0.5, 0.55, 0.08][b] * more || inLane(x, d, rr + 1.2) || onRoad(x, d, rr + 1) || inAnyCrev(x, d, rr + 2) || nearRamp(x, d, rr + 1) || reserved(x, d, 1) || !free(x, d, rr, rr)) continue;
     const top = clamp(0.69 * rr, 0.6, ROCK_TOP); // flat enough that a hop gets you onto it (then it catapults you)
-    rocks.push(withTop({ kind: 'rock', x, d, r: rr, sy: (top + 0.1 * rr) / 1.05, rad: rr * ROCK_HIT, h: top }, roundTop(top))); block(x, d, rr, rr);
+    rocks.push(withTop({ kind: 'rock', x, d, r: rr, sy: (top + 0.1 * rr) / 1.05, rad: rr * ROCK_HIT, h: top, drift: true }, driftTop)); block(x, d, rr, rr);
   }
   for (let k = 0; k < 5; k++) {
     const x = rx(4), d = rd(), len = (3.5 + r() * 3) * AS, rad = (0.26 + r() * 0.12) * AS, a = (r() - 0.5) * 0.9;
@@ -451,7 +493,7 @@ function buildChunk(i) {
     if (cd > 120 && !nearFinish(cd) && biome(cx, cd) <= PLAINS) for (let k = 0; k < 4; k++) {
       const x = cx + (r() - 0.5) * 5, d = cd + (r() - 0.5) * 5, rr = (0.45 + r() * 0.3) * AS;
       if (inLane(x, d, rr + 0.5) || nearRamp(x, d, 1) || reserved(x, d, 1) || onRoad(x, d, 1) || !free(x, d, rr, rr, 0.3)) continue;
-      rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: rr * 0.6 }); block(x, d, rr, rr);
+      rocks.push(withTop({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: rr * 0.6 }, domeTop)); block(x, d, rr, rr); // snow-covered: ride over
     }
   }
   // piste gear: orange safety nets (bounce), snow cannons, trail signs (marker poles come with the valley-side pistes)
@@ -600,7 +642,12 @@ function buildChunk(i) {
 
   const tiered = { near: focusNear(i), recs: [] };
   TREES.forEach((parts, v) => addTiered(tiered, parts, trees.filter(t => t.v === v).map((t, k) => ({ ...t, y: height(t.x, t.d) - 0.15, sx: t.s, sy: t.s * (0.9 + 0.25 * ((k * 0.618) % 1)), sz: t.s }))));
-  addTiered(tiered, [{ geo: rockGeo, mat: matRock }, { geo: rockCapGeo, mat: matCap }], [...rocks, ...wallRocks].map(o => ({ x: o.x, d: o.d, y: height(o.x, o.d) - 0.1 * o.r, ry: o.d, sx: o.r * 1.2, sy: o.sy || o.r * 0.75, sz: o.r })));
+  // rocks with a drift: the boulder sits a bit downhill, so the drift covers its uphill side and its face shows below
+  // the snowy top; the others keep a small snow cap
+  const capped = [...rocks, ...wallRocks].filter(o => !o.drift), drifted = rocks.filter(o => o.drift);
+  addTiered(tiered, [{ geo: rockGeo, mat: matRock }, { geo: rockCapGeo, mat: matCap }], capped.map(o => ({ x: o.x, d: o.d, y: height(o.x, o.d) - 0.1 * o.r, ry: o.d, sx: o.r * 1.2, sy: o.sy || o.r * 0.75, sz: o.r })));
+  addTiered(tiered, [{ geo: rockGeo, mat: matRock }], drifted.map(o => { const bd = o.d + 0.25 * o.r; return { x: o.x, d: bd, y: height(o.x, o.d) - 0.15 * o.r, ry: o.d, sx: o.r * 1.15, sy: o.sy, sz: o.r }; }));
+  if (drifted.length) { const geo = driftGeo(drifted), m = new THREE.Mesh(geo, matDrift); m.castShadow = true; m.receiveShadow = true; g.add(m); disposables.push(geo); }
   for (const [ax, ad, bx, bd] of roads) {
     addStrip(stripGeo(ax, ad, bx, bd, RW, 0.06), matRoad);
     for (const s of [-1, 1]) addStrip(stripGeo(ax, ad + s * (RW / 2 + 0.2), bx, bd + s * (RW / 2 + 0.2), 0.4, 0.12), matKerb); // kerbs
