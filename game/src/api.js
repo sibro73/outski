@@ -89,7 +89,7 @@ function restApi(base, outdated) {
       if (api.outdated) return null;
       try {
         await ensurePlayer(name);
-        return (await call('POST', '/api/runs/start', { mode, key, version: RULES.version })).runId;
+        return (await call('POST', '/api/runs/start', { mode, key, version: RULES.version, automated: navigator.webdriver === true })).runId;
       } catch (e) {
         if (e.status === 409) api.outdated = true;
         throw e;
@@ -97,7 +97,7 @@ function restApi(base, outdated) {
     },
     async finishRun(r) {
       if (!r.runId) throw new Error('Run was not registered with the server');
-      await call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs), trace: r.trace || undefined });
+      await call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs), analog: r.analog || 0, trace: r.trace || undefined });
     },
     async list(mode, key) {
       const j = await call('GET', `/api/leaderboard/${mode}?key=${encodeURIComponent(key)}`);
