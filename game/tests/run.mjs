@@ -38,7 +38,7 @@ await page.evaluate(() => {
       const s = D.st; let bumps = 0, wasStun = false, maxErr = 0;
       // deer walk across the lanes on purpose: the bot hops over one that is about to cross in front of it
       const deerAhead = st => [...D.chunks.values()].some(c => c.animals.some(a => a.d - st.d > 0 && a.d - st.d < 2 + st.v * 0.35 && Math.abs(a.x - st.x) < 3));
-      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir && (!st.soft || st.spinArm) ? 0 : Math.max(-1, Math.min(1, (want - st.th) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air and on hill flights before a spin is armed, not on trick jumps (that would spin)
+      const ctl = st => { const look = st.d + 6 + st.v * 0.4, tx = D.laneX(lane, look), want = Math.atan2(tx - st.x, look - st.d); return { steer: st.air && st.rampAir && (!st.soft || st.spinArm) ? 0 : Math.max(-1, Math.min(1, (want - (st.surf === 2 ? st.md : st.th)) * 4)), tuck: true, jump: deerAhead(st) }; }; // steer in plain air and on hill flights before a spin is armed, not on trick jumps (that would spin)
       s.x = D.laneX(lane, 0); D.movers(false); // the lane guarantee is about static obstacles
       for (let n = 0; n < 60 * 240 && D.phase === 'play' && !s.finished && s.d < maxD; n++) {
         if (n % 30 === 0) D.ensure();
@@ -813,8 +813,8 @@ await test('highlights: a built scene every ~150 m, road jump clears the traffic
       const ride = (x, d, v, n, god) => { __dd.god(); T.place({ x, d, v }); if (!god) __dd.ungod(); __dd.st.inv = 0; const c0 = __dd.st.coins; for (let k = 0; k < n && __dd.phase === 'play'; k++) __dd.drive(1, () => ({ steer: 0, jump: false, flip: 0 })); const res = { phase: __dd.phase, coins: __dd.st.coins - c0, d: Math.round(__dd.st.d) }; __dd.ungod(); return res; };
       const rj = ps.find(p => p.type === 'Road jump');
       if (rj) { const k = rj.ramps[0]; out.road = { ...ride(k.x, k.d - 20, 22, 150), c: rj.c }; }
-      const jl = ps.find(p => p.type === 'Jump line') || ps.find(p => p.ramps);
-      if (jl) { const k = jl.ramps[0]; out.arc = ride(k.x, k.d - 70, 17, 300, true); } // arrive at the speed limit
+      // the best arc of the kickers (not the road jump just ridden: its coins are taken); arrive at the speed limit
+      for (const p of ps.filter(q => q.ramps && q !== rj)) { const k = p.ramps[0], a = ride(k.x, k.d - 70, 17, 300, true); if (!out.arc || a.coins > out.arc.coins) out.arc = a; }
       return out;
     });
     r.types.forEach(t => types.add(t)); minPer = Math.min(minPer, r.n); if (r.gaps.length) jumpGap = Math.min(jumpGap, ...r.gaps);

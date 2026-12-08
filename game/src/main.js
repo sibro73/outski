@@ -724,7 +724,7 @@ function moveNpc(an, t) {
     const okLo = Math.abs(lo) <= PLAY - 1, okHi = Math.abs(hi) <= PLAY - 1;
     if (px <= lo && x > lo && okLo) x = lo;
     else if (px >= hi && x < hi && okHi) x = hi;
-    else if (x > lo && x < hi) {
+    else if (x > lo && x < hi || (px > lo && px < hi && (x <= lo ? px - lo > hi - px : px - lo < hi - px))) { // into the band, or the band moved under it and the wish is across it
       const ok = [okLo && lo, okHi && hi].filter(v => v !== false);
       if (!ok.length) continue;
       const to = ok.reduce((p, q) => (Math.abs(q - px) < Math.abs(p - px) ? q : p));
