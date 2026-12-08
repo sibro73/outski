@@ -1,0 +1,91 @@
+package ch.silvanbrors.dailydescent.friend;
+
+import ch.silvanbrors.dailydescent.config.GameClock;
+import ch.silvanbrors.dailydescent.player.PlayerController;
+import ch.silvanbrors.dailydescent.player.PlayerService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Friends of the signed-in player (header X-Player-Token):
+ * GET /api/friends (your code, friends, requests in and out), POST /api/friends {code} (send a request),
+ * POST /api/friends/{id}/accept, DELETE /api/friends/{id} (remove, decline or take back),
+ * GET /api/friends/leaderboard/{daily|endless}?key= (you and your friends).
+ */
+@RestController
+@RequestMapping("/api/friends")
+public class FriendController {
+
+    private final FriendService friends;
+    private final PlayerService players;
+    private final GameClock clock;
+
+    public FriendController(FriendService friends, PlayerService players, GameClock clock) {
+        this.friends = friends;
+        this.players = players;
+        this.clock = clock;
+    }
+
+    public record CodeRequest(@NotBlank @Size(max = 12) String code) {
+    }
+
+    @GetMapping
+    public FriendService.Overview overview(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token) {
+        return friends.overview(me(token));
+    }
+
+    @PostMapping
+    public FriendService.Overview request(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token,
+                                          @Valid @RequestBody CodeRequest body) {
+        return friends.requestByCode(me(token), body.code());
+    }
+
+    @PostMapping("/{id}/accept")
+    public FriendService.Overview accept(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token, @PathVariable UUID id) {
+        return friends.accept(me(token), id);
+    }
+
+    @DeleteMapping("/{id}")
+    public FriendService.Overview remove(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token, @PathVariable UUID id) {
+        return friends.remove(me(token), id);
+    }
+
+    @GetMapping("/leaderboard/{mode}")
+    public List<FriendService.Entry> leaderboard(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token,
+                                                 @PathVariable String mode, @RequestParam(required = false) String key) {
+        UUID me = me(token);
+        return switch (mode) {
+            case "daily" -> friends.daily(me, day(key));
+            case "endless" -> friends.endless(me, key == null ? clock.currentWeek() : key);
+            default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown mode");
+        };
+    }
+
+    private UUID me(String token) {
+        return players.authenticate(token).getId();
+    }
+
+    private LocalDate day(String key) {
+        try {
+            return key == null ? clock.today() : LocalDate.parse(key);
+        } catch (DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date");
+        }
+    }
+}

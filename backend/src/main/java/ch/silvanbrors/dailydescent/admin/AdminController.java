@@ -76,6 +76,7 @@ public class AdminController {
         for (String table : PLAYER_TABLES) {
             out.put(table, rows("SELECT * FROM " + table + " WHERE player_id = ?", id));
         }
+        out.put("friendships", rows("SELECT * FROM friendships WHERE requester_id = ? OR addressee_id = ?", id, id));
         return out;
     }
 
@@ -88,6 +89,7 @@ public class AdminController {
         for (String table : PLAYER_TABLES) {
             deleted.put(table, jdbc.update("DELETE FROM " + table + " WHERE player_id = ?", id));
         }
+        deleted.put("friendships", jdbc.update("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?", id, id));
         int players = jdbc.update("DELETE FROM players WHERE id = ?", id);
         if (players == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown player");
         deleted.put("players", players);

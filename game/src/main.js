@@ -793,6 +793,9 @@ function pulse(id) { const el = $(id); el.classList.remove('pulse'); void el.off
 let api = null, profile = { name: LS.get('dd2:name') || '', coins: 0, owned: [], loadout: { ...SHOP.defaults } };
 const lbCache = { daily: null, endless: null }, lbReal = { daily: null, endless: null }; // lbCache = real + mock riders
 let lbTab = 'daily';
+// friends: the leaderboard shows everyone or just you and your friends (rest backend only, no mock riders there)
+let lbScope = 'all', friendsData = null, pendingFriends = false;
+const lbFriends = { daily: null, endless: null };
 let runReq = Promise.resolve(null), runStartErr = null; // runReq resolves to the server's runId for the current run (null when offline)
 const apiReady = createApi();
 apiReady.then(async a => {
@@ -825,15 +828,31 @@ async function refreshBoards() {
     try { lbReal[m] = await api.list(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbReal[m] = lbReal[m] || []; }
     lbCache[m] = withMocks(m, lbReal[m]);
   }
+  if (api.kind === 'rest' && LS.get('dd2:token')) {
+    for (const m of ['daily', 'endless']) {
+      try { lbFriends[m] = await api.listFriends(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbFriends[m] = lbFriends[m] || []; }
+    }
+    try { friendsData = await api.friends(); } catch (e) {}
+  }
+  updateFriendBadge();
   renderBoard();
 }
 function renderBoard() {
-  const list = $('lbList'), rows = lbCache[lbTab];
+  const friends = lbScope === 'friends', online = api && api.kind === 'rest', list = $('lbList');
+  const rows = friends ? (online && LS.get('dd2:token') ? lbFriends[lbTab] : []) : lbCache[lbTab];
   $('tabDaily').setAttribute('aria-selected', String(lbTab === 'daily'));
   $('tabEndless').setAttribute('aria-selected', String(lbTab === 'endless'));
+  $('scopeAll').setAttribute('aria-pressed', String(!friends)); $('scopeFriends').setAttribute('aria-pressed', String(friends));
   list.textContent = '';
-  if (!rows) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Loading leaderboard …'; list.appendChild(li); return; }
-  if (!rows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = lbTab === 'daily' ? 'Nobody has finished yet. Be the first!' : 'No scores this week yet.'; list.appendChild(li); return; }
+  const note = (text, button) => {
+    const li = document.createElement('li'); li.className = 'empty'; li.textContent = text;
+    if (button) { const b = document.createElement('button'); b.className = 'lnk'; b.textContent = ' ' + button; b.onclick = openFriends; li.appendChild(b); }
+    list.appendChild(li);
+  };
+  if (friends && api && !online) { note('Friends need the online leaderboard (offline right now).'); return; }
+  if (!rows) { note('Loading leaderboard …'); return; }
+  const lonely = friends && !(friendsData && friendsData.friends.length);
+  if (!rows.length) { note(friends ? (lbTab === 'daily' ? 'No times from you or your friends today.' : 'No scores from you or your friends this week.') : lbTab === 'daily' ? 'Nobody has finished yet. Be the first!' : 'No scores this week yet.', lonely ? 'Add friends →' : null); return; }
   rows.slice(0, 100).forEach((r, i) => {
     const li = document.createElement('li'); if (r.me) li.className = 'me';
     li.style.animationDelay = `${Math.min(i, 14) * 30}ms`; // the first rows come in one after the other
@@ -843,6 +862,55 @@ function renderBoard() {
     const v = document.createElement('span'); v.className = 'vl'; v.textContent = lbTab === 'daily' ? fmtTime(r.value) : fmt(r.value);
     li.append(a, n, ld, v); list.appendChild(li);
   });
+  if (lonely) note('Compare your times with friends:', 'Add friends →');
+}
+// ---------- friends panel: your code, requests in and out, your friends ----------
+function updateFriendBadge() {
+  const n = friendsData ? friendsData.incoming.length : 0;
+  $('friendBadge').hidden = !n; $('friendBadge').textContent = n;
+}
+function openFriends() {
+  showSettings(false); $('menu').hidden = true; $('friendsPanel').hidden = false;
+  $('friendsMsg').textContent = ''; loadFriends();
+}
+function closeFriends() {
+  $('friendsPanel').hidden = true; $('menu').hidden = false; refreshBoards();
+}
+async function loadFriends() {
+  const a = await apiReady;
+  if (a.kind !== 'rest') { friendsMsg('Friends need the online leaderboard (offline right now).', true); renderFriends(); return; }
+  if (!LS.get('dd2:token')) {
+    // friends belong to a player: pick a name first (then we come back here), or register the one you have
+    if (!profile.name) { pendingFriends = true; $('friendsPanel').hidden = true; $('namePanel').hidden = false; $('nameInput').value = ''; $('nameInput').focus(); return; }
+    try { await a.setName(profile.name); } catch (e) { friendsMsg(e.message || 'Could not sign you up.', true); return; }
+  }
+  try { friendsData = await a.friends(); } catch (e) { friendsMsg(e.message || 'Could not load your friends.', true); }
+  renderFriends(); updateFriendBadge();
+}
+function friendsMsg(text, err = false) { const m = $('friendsMsg'); m.textContent = text; m.classList.toggle('err', err); }
+function renderFriends() {
+  const d = friendsData || { code: '', friends: [], incoming: [], outgoing: [] };
+  $('myCode').textContent = d.code || '······';
+  const fill = (ul, people, actions, empty) => {
+    const el = $(ul); el.textContent = '';
+    if (!people.length && empty) { const li = document.createElement('li'); li.className = 'none'; li.textContent = empty; el.appendChild(li); }
+    for (const f of people) {
+      const li = document.createElement('li'), nm = document.createElement('span'); nm.textContent = f.name; li.appendChild(nm);
+      for (const [label, fn, done] of actions) { const b = document.createElement('button'); b.className = 'lnk'; b.type = 'button'; b.textContent = label; b.onclick = () => friendDo(() => fn(f.playerId), done(f.name)); li.appendChild(b); }
+      el.appendChild(li);
+    }
+  };
+  const a = api;
+  fill('incomingList', d.incoming, [['Accept', id => a.acceptFriend(id), n => `You and ${n} are friends now.`], ['Decline', id => a.removeFriend(id), () => 'Request declined.']]);
+  fill('friendsList', d.friends, [['Remove', id => a.removeFriend(id), n => `${n} removed.`]], 'No friends yet. Share your code!');
+  fill('outgoingList', d.outgoing, [['Cancel', id => a.removeFriend(id), () => 'Request taken back.']]);
+  $('incomingBox').hidden = !d.incoming.length; $('outgoingBox').hidden = !d.outgoing.length;
+}
+let friendBusy = false;
+async function friendDo(fn, okText) {
+  if (friendBusy) return; friendBusy = true;
+  try { friendsData = await fn(); if (okText) friendsMsg(okText); } catch (e) { friendsMsg(e.message || 'That did not work.', true); }
+  friendBusy = false; renderFriends(); updateFriendBadge();
 }
 const myRank = (m, value) => { const rows = lbCache[m] || []; const isBetter = m === 'daily' ? (a, b) => a < b : (a, b) => a > b; return { rank: rows.filter(r => !r.me && isBetter(r.value, value)).length + 1, total: rows.filter(r => !r.me).length + 1 }; };
 
@@ -1196,6 +1264,21 @@ $('menuBtn').onclick = toMenu;
 $('mute').onclick = toggleMute;
 $('tabDaily').onclick = () => { lbTab = 'daily'; renderBoard(); };
 $('tabEndless').onclick = () => { lbTab = 'endless'; renderBoard(); };
+$('scopeAll').onclick = () => { lbScope = 'all'; renderBoard(); };
+$('scopeFriends').onclick = () => { lbScope = 'friends'; renderBoard(); };
+$('friendsBtn').onclick = openFriends;
+$('friendsBack').onclick = closeFriends;
+$('copyCode').onclick = async () => {
+  const code = friendsData && friendsData.code; if (!code) return;
+  try { await navigator.clipboard.writeText(code); friendsMsg(`Copied ${code} – send it to your friends.`); } catch (e) { friendsMsg(`Your code: ${code}`); }
+};
+$('addFriendForm').onsubmit = e => {
+  e.preventDefault();
+  const code = $('friendCodeInput').value.trim(); if (!code || !api || api.kind !== 'rest') return;
+  const before = new Set(((friendsData && friendsData.friends) || []).map(f => f.playerId));
+  friendDo(async () => { const d = await api.addFriend(code); $('friendCodeInput').value = '';
+    const added = d.friends.find(f => !before.has(f.playerId)); friendsMsg(added ? `You and ${added.name} are friends now.` : 'Request sent – they have to accept it.'); return d; }, null);
+};
 $('changeName').onclick = () => { pendingMode = null; showSettings(false); $('menu').hidden = true; $('namePanel').hidden = false; $('nameInput').value = profile.name; $('nameInput').focus(); };
 $('nameForm').onsubmit = async e => {
   e.preventDefault();
@@ -1206,9 +1289,10 @@ $('nameForm').onsubmit = async e => {
     if (e.status === 400) { $('nameErr').textContent = e.message; $('nameErr').hidden = false; return; }
   }
   profile.name = n; LS.set('dd2:name', n);
+  if (pendingFriends) { pendingFriends = false; $('namePanel').hidden = true; openFriends(); return; } // came from the friends panel
   if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); if (pendingBuy) { shopSel = pendingBuy; pendingBuy = null; shopAction(); } }
 };
-$('nameCancel').onclick = () => { pendingBuy = null; $('namePanel').hidden = true; $('menu').hidden = false; };
+$('nameCancel').onclick = () => { pendingBuy = null; pendingFriends = false; $('namePanel').hidden = true; $('menu').hidden = false; };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }

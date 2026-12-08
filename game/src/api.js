@@ -9,6 +9,7 @@
 //   startRun(mode, key, name) -> runId | null,
 //   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly, trace}),   trace: trace.js, base64
 //   list(mode, key) -> [{name, value, me}]   (sorted best first)
+// rest only: friends(), addFriend(code), acceptFriend(id), removeFriend(id), listFriends(mode, key) (see restApi)
 // Errors from the server carry .status and the server's message.
 import RULES from '../../rules.json';
 import SHOP from '../../shop.json';
@@ -100,6 +101,16 @@ function restApi(base, outdated) {
     },
     async list(mode, key) {
       const j = await call('GET', `/api/leaderboard/${mode}?key=${encodeURIComponent(key)}`);
+      const me = LS.get('dd2:pid');
+      return j.map(e => ({ name: String(e.name), value: Number(e.value), me: e.playerId === me }));
+    },
+    // friends (need a registered player): {code, friends, incoming, outgoing: [{playerId, name}]}; every change returns the new lists
+    friends: () => call('GET', '/api/friends'),
+    addFriend: code => call('POST', '/api/friends', { code }),
+    acceptFriend: id => call('POST', `/api/friends/${encodeURIComponent(id)}/accept`),
+    removeFriend: id => call('DELETE', `/api/friends/${encodeURIComponent(id)}`),
+    async listFriends(mode, key) {
+      const j = await call('GET', `/api/friends/leaderboard/${mode}?key=${encodeURIComponent(key)}`);
       const me = LS.get('dd2:pid');
       return j.map(e => ({ name: String(e.name), value: Number(e.value), me: e.playerId === me }));
     },
