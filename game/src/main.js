@@ -603,14 +603,29 @@ function step(dt, inp) {
   }
 }
 // NPC skier: slow carving down the slope, pushed out of the safe lanes so they never block them
+// Both lanes (plus a margin) are blocked bands, merged when they touch. A skier never crosses a band: coming from the
+// left it waits at the left edge until its carve swings back, same on the right (snapping to the nearest edge made
+// it jump across the band as soon as the carve passed the middle). One caught between two lanes that join further
+// down stops where the gap closes instead of jumping across a lane; only on its first frame (or with a lane drifting
+// onto it, a small step) does it go to the nearest edge.
+const NPC_MAX_STEP = 1; // m sideways per physics step, more than that would be a visible jump
 function moveNpc(an, t) {
-  const d = an.d0 + an.sp * t; let x = an.x0 + an.amp * Math.sin(an.w * t + an.ph);
-  // both lanes (plus a margin) as blocked bands, merged when they touch; a skier inside moves to the nearest free edge
+  const first = an.lt === undefined, dt = first ? 0 : t - an.lt; an.lt = t;
+  const d = first ? an.d0 + an.sp * t : an.d + an.sp * dt; let x = an.x0 + an.amp * Math.sin(an.w * t + an.ph);
   const m = laneHalf(d) + 1.2, bands = [0, 1].map(k => [laneX(k, d) - m, laneX(k, d) + m]).sort((p, q) => p[0] - q[0]), merged = [];
   for (const bd of bands) { const l = merged[merged.length - 1]; if (l && bd[0] <= l[1]) l[1] = Math.max(l[1], bd[1]); else merged.push([...bd]); }
-  for (const [lo, hi] of merged) if (x > lo && x < hi) {
-    const ok = [lo, hi].filter(v => Math.abs(v) <= PLAY - 1);
-    if (ok.length) x = ok.reduce((p, q) => (Math.abs(q - x) < Math.abs(p - x) ? q : p));
+  const px = first ? x : an.x;
+  for (const [lo, hi] of merged) {
+    const okLo = Math.abs(lo) <= PLAY - 1, okHi = Math.abs(hi) <= PLAY - 1;
+    if (px <= lo && x > lo && okLo) x = lo;
+    else if (px >= hi && x < hi && okHi) x = hi;
+    else if (x > lo && x < hi) {
+      const ok = [okLo && lo, okHi && hi].filter(v => v !== false);
+      if (!ok.length) continue;
+      const to = ok.reduce((p, q) => (Math.abs(q - px) < Math.abs(p - px) ? q : p));
+      if (!first && Math.abs(to - px) > NPC_MAX_STEP) { an.heading = 0; return; } // squeezed: stand still at the end of the gap
+      x = to;
+    }
   }
   x = clamp(x, -PLAY + 1, PLAY - 1);
   an.heading = Math.atan2(x - an.x, Math.max(0.01, d - an.d)); an.x = x; an.d = d;
