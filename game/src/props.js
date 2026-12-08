@@ -8,6 +8,7 @@ const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const cyl = (rt, rb, h, x = 0, y = 0, z = 0, seg = 8) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
 const merge = list => mergeGeometries(list);
+const RAIL_TOP = 0.8; // = world.js RAIL_H
 
 const matBark = M(0x5b3a22, { flatShading: true }), matWoodEnd = M(0xc9a26b), matSnowCap = M(0xf6f9fc, { roughness: 0.95 });
 const matSteel = M(0x6f7780, { metalness: 0.5, roughness: 0.5 }), matDarkSteel = M(0x30343a, { metalness: 0.4, roughness: 0.6 });
@@ -63,6 +64,12 @@ const PROPS = {
   pylon: [{ geo: merge([cyl(0.22, 0.3, 9, 0, 4.5, 0, 8), box(5, 0.3, 0.3, 0, 9, 0), cyl(0.5, 0.6, 0.3, 0, 0.15, 0, 8)]), mat: matSteel }],
   chair: [{ geo: merge([box(0.05, 1.6, 0.05, 0, -0.8, 0), box(1.3, 0.1, 0.55, 0, -1.6, 0), box(1.3, 0.6, 0.08, 0, -1.3, 0.27)]), mat: matDarkSteel },
     { geo: box(1.25, 0.08, 0.5, 0, -1.52, 0), mat: matRedPaint }],
+  // funpark rail: a 1 m piece of the bar (pieces follow the slope) and its posts; flags in the park colours
+  rail: [{ geo: box(0.12, 0.1, 1.04, 0, RAIL_TOP - 0.05, 0), mat: M(0xd8dde3, { metalness: 0.8, roughness: 0.25 }) }],
+  railpost: [{ geo: cyl(0.045, 0.045, RAIL_TOP - 0.1, 0, (RAIL_TOP - 0.1) / 2, 0, 6), mat: matDarkSteel }],
+  parkflag: [{ geo: cyl(0.035, 0.035, 3.2, 0, 1.6, 0, 6), mat: matDarkSteel }, { geo: box(0.02, 1.1, 0.7, 0, 2.6, 0.35), mat: matWhiteFlag, colors: [0xff3d8b, 0x18c6d8, 0xffd23a].map(c => new THREE.Color(c)) }],
+  // frozen falls: a tall icicle column (unit size, scaled per instance)
+  icicle: [{ geo: merge([new THREE.ConeGeometry(0.55, 1, 6).translate(0, 0.5, 0), new THREE.ConeGeometry(0.3, 0.7, 5).translate(0.45, 0.35, 0.2), new THREE.ConeGeometry(0.28, 0.6, 5).translate(-0.4, 0.3, -0.25)]), mat: matIce }],
   // slalom gate: pole with a flag panel (colour per instance)
   gate: [{ geo: cyl(0.03, 0.03, 1.9, 0, 0.95, 0, 6), mat: matDarkSteel }, { geo: box(0.02, 0.55, 0.75, 0, 1.55, 0), mat: matWhiteFlag, colors: [0xd8262f, 0x1f5fd0].map(c => new THREE.Color(c)) }],
   // wooden footbridge over a creek: deck spans local z (downhill) and is 7 m wide

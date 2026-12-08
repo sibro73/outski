@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 /**
  * What happened in one submitted run, for the daily quests and the badge counters. Distance, coins and the finish come
  * from the result (already checked by RunService); tricks, close calls, gates and huge airs from the award events in the
- * run trace (game/src/main.js award(): "Double Backflip + 360° to switch", "Close Call", "Gate", "Huge Air" …).
+ * run trace (game/src/main.js award(): "Double Backflip + 360° to switch", "Rail Grind 12 m", "Close Call", "Gate", "Huge Air" …).
  * No trace or a broken one: no tricks, the rest still counts.
  */
 public record RunFacts(String mode, boolean finished, long distance, int coins, int flips, int tricks, int closeCalls, int gates, int hugeAirs) {
@@ -31,7 +31,7 @@ public record RunFacts(String mode, boolean finished, long distance, int coins, 
                             int f = 0;
                             while (m.find()) f += m.group(1) == null ? 1 : m.group(1).equals("Double") ? 2 : 3;
                             flips += f;
-                            if (f > 0 || label.contains("Air Roll") || SPIN.matcher(label).find()) tricks++;
+                            if (f > 0 || label.contains("Air Roll") || label.startsWith("Rail Grind") || SPIN.matcher(label).find()) tricks++;
                         }
                     }
                 }

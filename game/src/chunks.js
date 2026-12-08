@@ -4,7 +4,7 @@ import { makeDeer, makeNpcSkier, makeSnowmobile } from './movers.js';
 import { CAR_COLORS, CAR_TYPES, CHURCH, PROPS, matCable, matLip, matSnowBridge, matWater } from './props.js';
 import { matKerb, matZebra, flagGeo, lipStripeGeo, RAMP_MATS, TREES, coinGeo, coinStarGeo, matCoinStar, finishBannerGeo, finishBannerMats, finishPostGeo, matCap, matCoin, matFinish, matPiste, matRamp, matRed, matRoad, matRock, matSnow, STD, poleGeo, rampGeo, rockCapGeo, rockGeo, scene } from './render.js';
 import { clamp, lerp, rngFor } from './util.js';
-import { forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
+import { RAIL_H, forkAt, forkSide, ridgeHalf, baseSpeedAt, laneHalf, piecesIn, rampLaunchV, slopeSpeed, cliffNear, evenAt, secEdges, slopeAt, laneX, EDGE, FIN, FOREST, GLACIER, L, PISTE_W, PORTAL_X, crossRoadNear, innOf, rampZone, rampsOf, PLAINS, PLAY, RW, S, VILLAGE, biome, boxInLane, cell, crevDist, creekD, difficulty, height, inLane, lakeMask, liftsIn, nearFinish, onBridge, onRoad, pisteMask, smooth, wallLiftsIn, world, zoneAt } from './world.js';
 // ---------- chunks ----------
 const chunks = new Map();
 // flat ribbon from (ax,ad) to (bx,bd), w wide, draped yo above the terrain; u runs along the ribbon in units of uScale metres
@@ -261,6 +261,7 @@ function terrainGeo(i, step) {
 }
 // everything on the slope is drawn this much bigger than the base models; sizes are rolled with it, so hitboxes match
 const AS = 1.5, HOUSE_SCALE = 1.3, COIN_SCALE = 0.9;
+const matIceRamp = STD(0xa9dcf5, { roughness: 0.2, metalness: 0.1, emissive: 0x123a55, emissiveIntensity: 0.3 }); // frozen falls kicker
 // rocks: the dodecahedron is only 0.8 of its radius wide between its corners and sinks into the slope on the uphill
 // side, so the hit circle is a bit smaller than the drawn radius (plus 0.35 m for the skier). Big rocks are at most
 // ROCK_TOP high: a hop (1.4 m, landing assist 0.3 m) gets you on top.
@@ -277,7 +278,7 @@ function buildChunk(i) {
   // Obstacle density is the same along the whole run (only the first ~120 m stay open); jump sizes come from rampsOf.
   const r = rngFor(world.seed + ':c' + i), d0 = i * L, d1 = d0 + L;
   const coins = [], obs = [], ramps = [], animals = [], trees = [], huts = [], rocks = [], wallRocks = [], roads = [], cars = [], gates = [], chairs = [], inns = [];
-  const P = { lamp: [], log: [], stump: [], fence: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], icespike: [], warnsign: [], portal: [], pistepole: [], barrier: [], station: [], plinth: [], net: [], cannon: [], sign: [], snowman: [] };
+  const P = { lamp: [], log: [], stump: [], fence: [], snowcat: [], serac: [], pylon: [], gate: [], bridge: [], church: [], icespike: [], warnsign: [], portal: [], pistepole: [], barrier: [], station: [], plinth: [], net: [], cannon: [], sign: [], snowman: [], rail: [], railpost: [], parkflag: [], icicle: [] };
   const g = new THREE.Group(), disposables = [];
   const rx = m => (r() * 2 - 1) * (PLAY - m), rd = () => d0 + r() * L;
   // rectangles already taken, used for spacing
@@ -353,6 +354,48 @@ function buildChunk(i) {
       if (Math.abs(x) < PLAY - 1) coins.push({ x, d, kind: 'fork' });
     }
     if (p.a + 1 >= d0 && p.a + 1 < d1) P.warnsign.push({ x: p.xr, d: p.a + 1 }); // marks the tip of the ridge
+  }
+  // highlight "Funpark": rails (rideable bars 0.8 m high: hop on, grind down) and park flags at the start; coins over the rails
+  for (const p of pieces) if (p.type === 'Funpark') {
+    for (const rl of p.rails) {
+      const mid = (rl.d0 + rl.d1) / 2;
+      if (mid < d0 || mid >= d1) continue;
+      for (let d = rl.d0; d < rl.d1; d += 1) { const h1 = height(rl.x, d), h2 = height(rl.x, d + 1); P.rail.push({ x: rl.x, d: d + 0.5, y: (h1 + h2) / 2, rx: -Math.atan(h1 - h2) }); }
+      for (let d = rl.d0 + 0.6; d <= rl.d1 - 0.5; d += 3) P.railpost.push({ x: rl.x, d });
+      obs.push(withTop({ ...boxObs('rail', rl.x, mid, 0.22, (rl.d1 - rl.d0) / 2, 0, RAIL_H), rail: rl }, boxTop(RAIL_H)));
+      for (let d = rl.d0 + 2; d < rl.d1 - 1; d += 2.5) coins.push({ x: rl.x, d, y: height(rl.x, d) + RAIL_H + 1.1, kind: 'rail' });
+    }
+    const fd = p.a + 2;
+    if (fd >= d0 && fd < d1) for (const s of [-1, 1]) { const fx = p.x + s * 5.5; if (!inLane(fx, fd, 0.6)) P.parkflag.push({ x: fx, d: fd, color: s < 0 ? 0 : 1 }); }
+  }
+  // highlight "Couloir": boulders on the rock walls, rubble from rockfall beside the lane (hop it), warning signs at the top
+  for (const p of pieces) if (p.type === 'Couloir') {
+    for (let d = p.a + 8; d < p.a + p.len - 6; d += 5 + r() * 3) {
+      if (d < d0 || d >= d1) continue;
+      for (const side of [-1, 1]) {
+        const rr = 0.9 + r() * 0.8, x = laneX(p.k, d) + side * (laneHalf(d) + 3.6 + r() * 2.5);
+        if (Math.abs(x) > PLAY - 1 || inLane(x, d, rr + 0.8) || !free(x, d, rr, rr, 0.3)) continue;
+        rocks.push({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: 99 }); block(x, d, rr, rr);
+      }
+      if (r() < 0.45) { // rubble: a small snowy boulder at the edge of the gully
+        const rr = 0.45 + r() * 0.2, side = r() < 0.5 ? -1 : 1, x = laneX(p.k, d) + side * (laneHalf(d) + 1 + r() * 1.4);
+        if (!inLane(x, d, rr + 0.6) && free(x, d, rr, rr, 0.2)) { rocks.push(withTop({ kind: 'rock', x, d, r: rr, rad: rr * ROCK_HIT, h: rr * 0.6 }, domeTop)); block(x, d, rr, rr); }
+      }
+    }
+    if (p.a + 2 >= d0 && p.a + 2 < d1) for (const side of [-1, 1]) P.warnsign.push({ x: laneX(p.k, p.a + 2) + side * (laneHalf(p.a + 2) + 1.5), d: p.a + 2 });
+  }
+  // highlight "Frozen falls": icicle columns line the run-in to the ice kicker on both sides
+  for (const p of pieces) if (p.type === 'Frozen falls') {
+    const rp = p.ramps[0];
+    for (let d = p.a + 4; d < rp.d - rp.len / 2 - 2; d += 4.5 + r() * 2) {
+      if (d < d0 || d >= d1) continue;
+      for (const side of [-1, 1]) {
+        const rad = 0.7 + r() * 0.4, hgt = 3.5 + r() * 3.5, x = p.x + side * (rp.w + 1.6 + rad);
+        if (Math.abs(x) > PLAY - 1 || inLane(x, d, rad + 0.6) || inAnyCrev(x, d, rad + 1) || !free(x, d, rad, rad, 0.2)) continue;
+        P.icicle.push({ x, d, y: height(x, d) - 0.2, ry: r() * 6, sx: rad * 1.6, sy: hgt, sz: rad * 1.6 }); obs.push({ kind: 'icicle', x, d, rad: rad * 0.9, h: 99 }); block(x, d, rad, rad);
+      }
+    }
+    for (let d = p.a + 10; d < rp.d - rp.len / 2 - 3; d += 3.2) if (d >= d0 && d < d1) coins.push({ x: p.x, d, kind: 'ice' });
   }
   // highlight "Slalom": six gates swinging around a safe lane; "Hollow way": coins up on the snow banks
   for (const p of pieces) {
@@ -673,7 +716,7 @@ function buildChunk(i) {
   const chairMeshes = addInstances(g, PROPS.chair, chairs.map(ch => ({ x: ch.x, d: ch.ad, y: ch.ay })), false);
   for (const rp of ramps) {
     // kickers: sides and lip face in the size colour, bright stripe on the lip (box faces: +x, -x, top, bottom, back, lip)
-    const col = RAMP_MATS[rp.size] || matRamp;
+    const col = rp.ice ? matIceRamp : RAMP_MATS[rp.size] || matRamp;
     const m = new THREE.Mesh(rampGeo, rp.lip ? matLip : [col, col, matRamp, matRamp, col, col]); m.position.set(rp.x, height(rp.x, rp.d) - 0.05, -rp.d); m.rotation.set(-Math.atan(slopeAt(rp.d)), 0, 0, 'YXZ');
     m.scale.set(rp.w / 1.6, rp.h, rp.len / 4.5); m.castShadow = !rp.lip; m.receiveShadow = true; g.add(m);
     if (rp.lip) continue;

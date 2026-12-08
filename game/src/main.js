@@ -375,6 +375,11 @@ function newState() {
     aD: -130, aV: 12, growth: 0, drop: S, boost: 0, bonus: 0, mult: 1, multT: 0, finished: false, finishMs: 0, seen: new Set(), revived: false, settled: false, sw: false, swY: 0, landed: false, bestTrick: 0, flips: 0, closeCalls: 0,
     gvy: 0, flip: 0, roll: 0, swT: 0, swPts: 0, swSec: 0, soft: false, spinArm: false, crest: false, crestHold: 0, jumpBuf: 0, ollie: false, lastTrick: '', splash: 0, wob: 0, gates: 0, n: 0, rec: [0, 0, 0, 0], tr: newTrace() };
 }
+// the funpark rail you ride on at (x, d) and height y over the snow, or null
+function railAt(near, x, d, y) {
+  for (const c of near) for (const o of c.obs) if (o.kind === 'rail' && Math.abs(y - o.h) < 0.2 && inBox(o, x, d, 0.3)) return o;
+  return null;
+}
 // highest snow surface on an obstacle (roof, rock, log, snowcat …) under (x, d) that is not above maxY, 0 = plain snow
 function surfaceAt(near, x, d, maxY) {
   let y = 0;
@@ -622,6 +627,15 @@ function step(dt, inp) {
   }
 
   st.tgv = gv; st.hPrev = hNow; st.lastD = st.d; st.lastX = st.x;
+  // funpark rails: grinding = riding along a rail's top (sparks); leaving it pays by the metres ground
+  const railNow = !st.air && st.yOff > 0.4 ? railAt(near, st.x, st.d, st.yOff) : null;
+  if (railNow) {
+    if (!st.grind || st.grind.o !== railNow) st.grind = { o: railNow, d0: st.d };
+    if (!SIM && Math.random() < 0.7) emit(st.x, height(st.x, st.d) + st.yOff, -st.d, (Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, 2 + Math.random() * 3, 0xffc65a);
+  } else if (st.grind) {
+    const m = st.d - st.grind.d0; st.grind = null;
+    if (m > 2 && phase === 'play' && !st.finished) award(`Rail Grind ${Math.round(m)} m`, 200 + Math.round(m * 45), 0.8, 0.5);
+  }
   for (const p of piecesIn(st.d + 20, st.d + 22)) if (!st.seen.has(p.a)) { st.seen.add(p.a); popup(p.type + '!', p.type === 'Fork' ? `${p.risky < 0 ? 'Left' : 'Right'}: fast & icy · ${p.risky < 0 ? 'right' : 'left'}: safe powder` : 'Coming up'); } // highlight ahead
 
   // obstacles, close calls, coins (nothing can hit you after the finish line)

@@ -115,8 +115,13 @@ const rampLaunchV = (r, v) => RAMP_LIFT * (r.vy0 + v * r.vyk * (1 + 0.6 * clamp(
 // Chosen from the seed and the surroundings: villages get a jump over the cross road or a chain of rideable roofs,
 // glaciers an ice canyon (seracs walling in a safe lane), open ground a line of three kickers, a slalom or a hollow
 // way (the safe lane sunk between snow banks). Generated in order, like zones and sections.
-const PIECES = ['Jump line', 'Road jump', 'Roof chain', 'Ice canyon', 'Hollow way', 'Slalom', 'Fork'];
-const [JUMP_LINE, ROAD_JUMP, ROOF_CHAIN, ICE_CANYON, HOLLOW, SLALOM, FORK] = PIECES;
+// Funpark (kickers and rails to grind beside the lanes), Couloir (a safe lane between rock walls, fast) and Frozen falls
+// (glacier: icicle columns and a big ice kicker) came later: daily mountains get them from NEW_PIECES_FROM on, so the
+// days before keep their maps (and their leaderboards and videos); endless maps always have them.
+const PIECES = ['Jump line', 'Road jump', 'Roof chain', 'Ice canyon', 'Hollow way', 'Slalom', 'Fork', 'Funpark', 'Couloir', 'Frozen falls'];
+const [JUMP_LINE, ROAD_JUMP, ROOF_CHAIN, ICE_CANYON, HOLLOW, SLALOM, FORK, FUNPARK, COULOIR, FROZEN] = PIECES;
+const NEW_PIECES_FROM = '2026-12-11';
+const newPieces = () => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(world.seed); return !m || m[1] >= NEW_PIECES_FROM; };
 function pieceList(upTo) {
   const w = world, list = w.pieces, r = w.pieceRng;
   while (!list.length || list[list.length - 1].a < upTo) {
@@ -128,12 +133,13 @@ function pieceList(upTo) {
     else if (z && z.type === VILLAGE) {
       const c = z.cross.find(q => q > a + 20 && q < a + 80);
       p = (c !== undefined && u < 0.55 && roadJump(a, c, r)) || roofChain(a, z, r);
-    } else if (z) p = z.b - a > 60 ? { a, len: Math.min(80, z.b - a - 5), type: ICE_CANYON, k } : null;
+    } else if (z) p = z.b - a > 60 ? (newPieces() && z.b - a > 115 && u < 0.5 && frozenFalls(a, k, r)) || { a, len: Math.min(80, z.b - a - 5), type: ICE_CANYON, k } : null;
     else if (!cliffNear(a + 40, 50)) {
       const room = zNext ? zNext.a - a - 10 : 999; // open ground before the next village / glacier
       const tries = [() => room > 95 && fork(a, r), () => room > 140 && jumpLine(a, r), () => room > 85 && biome(laneX(k, a + 40), a + 40) === FOREST && [a, a + 40, a + 80].every(evenAt) && { a, len: 80, type: HOLLOW, k },
-        () => room > 85 && { a, len: 80, type: SLALOM, k }];
-      const order = u < 0.4 ? [0, 1, 2, 3] : u < 0.65 ? [1, 0, 2, 3] : u < 0.85 ? [2, 0, 1, 3] : [3, 0, 1, 2];
+        () => room > 85 && { a, len: 80, type: SLALOM, k }, () => room > 160 && funpark(a, r), () => room > 115 && couloir(a, k)];
+      let order = u < 0.4 ? [0, 1, 2, 3] : u < 0.65 ? [1, 0, 2, 3] : u < 0.85 ? [2, 0, 1, 3] : [3, 0, 1, 2];
+      if (newPieces()) { const v = r(); if (v < 0.4) order = [v < 0.2 ? 4 : 5, ...order]; }
       for (const t of order) { p = tries[t](); if (p) break; }
     }
     list.push(p || { a, len: 0, type: null });
@@ -177,7 +183,35 @@ function forkSide(x, d) {
   return Math.sign(off) === p.risky ? 'fast' : 'safe';
 }
 const forkAt = d => { if (d < 150) return null; const p = [pieceAt(d - 2), pieceAt(d + 2), pieceAt(d + 15)].find(q => q && q.type === FORK); return p || null; }; // incl. 15 m above it
-const forkSpeed = (x, d) => { const s = forkSide(x, d); return s === 'fast' ? 1.2 : s === 'safe' ? 0.85 : 1; };
+const forkSpeed = (x, d) => {
+  const s = forkSide(x, d); if (s) return s === 'fast' ? 1.2 : 0.85;
+  const p = d >= 150 && pieceAt(d); return p && p.type === COULOIR && inCouloir(p, x, d) ? 1.12 : 1; // the couloir is steep and fast
+};
+
+// ---------- funpark: two kickers and two rails in a line beside the safe lanes ----------
+// Rails are 0.8 m high: hop or fly onto them (riding into one crashes) and grind down to the end for points.
+const RAIL_H = 0.8, FUN_LEN = 150;
+function funpark(a, r) {
+  if (![a, a + 50, a + 100, a + 150].every(evenAt)) return null;
+  const x = offLaneX(a, a + FUN_LEN, 4.2, r);
+  if (x === null) return null;
+  const ramps = [{ x, d: a + 10, size: 0, ...RAMPS[0] }, { x, d: a + 100, size: 1, ...RAMPS[1] }];
+  const rails = [{ x: x + (r() - 0.5) * 1.5, d0: a + 52, d1: a + 64 }, { x: x + (r() - 0.5) * 1.5, d0: a + 74, d1: a + 88 }];
+  return { a, len: FUN_LEN, type: FUNPARK, x, ramps, rails };
+}
+// ---------- couloir: the slope closes in to a gully between rock walls around one safe lane; fast inside ----------
+const COUL_LEN = 110, COUL_WALL = 3.6;
+function couloir(a, k) {
+  if (![a, a + 55, a + 110].every(evenAt) || biome(laneX(k, a + 55), a + 55) === GLACIER) return null;
+  return { a, len: COUL_LEN, type: COULOIR, k };
+}
+const inCouloir = (p, x, d) => Math.abs(x - laneX(p.k, d)) < laneHalf(d) + 3;
+// ---------- frozen falls (glaciers): icicle columns line a run-in beside the lane to a big ice kicker ----------
+function frozenFalls(a, k, r) {
+  const x = offLaneX(a, a + 100, 4.5, r);
+  if (x === null) return null;
+  return { a, len: 100, type: FROZEN, k, x, ramps: [{ x, d: a + 45, size: 1, ...RAMPS[1], ice: true }] }; // crevasses keep out of its flight (cell)
+}
 
 // an x for something of half width hw that stays out of both safe lanes from d0 to d1
 function offLaneX(d0, d1, hw, r) {
@@ -218,6 +252,10 @@ function pieceShape(x, d) {
   if (p && p.type === FORK) {
     const env = smooth((d - p.a) / 12) * smooth((p.a + p.len - d) / 12), off = (x - p.xr) * p.risky, hw = ridgeHalf(p, d);
     return env * (1.2 * Math.max(0, 1 - Math.abs(off) / (hw + 1.5)) - 1.3 * smooth((off - hw - 1) / 5)); // ridge bump, fast side sunk
+  }
+  if (p && p.type === COULOIR) { // rock walls up to COUL_WALL m on both sides of the lane
+    const env = smooth((d - p.a) / 14) * smooth((p.a + p.len - d) / 14);
+    return COUL_WALL * env * smooth((Math.abs(x - laneX(p.k, d)) - laneHalf(d) - 3) / 5);
   }
   if (!p || p.type !== HOLLOW) return 0;
   const env = smooth((d - p.a) / 10) * smooth((p.a + p.len - d) / 10);
@@ -374,7 +412,8 @@ function cell(i) {
     if (d < 150 || nearFinish(d) || biome(x, d) !== GLACIER || r() > 0.35 + 0.35 * diff) continue;
     const a = (r() - 0.5) * 0.6, cv = { x, d, len: 6 + r() * 10 + diff * 6, wid: 1.8 + r() * 1.0 + diff * 0.8, ca: Math.cos(a), sa: Math.sin(a) };
     if (cv.len >= 9 && r() < 0.45) cv.bridge = { t: (r() - 0.5) * 0.4 * cv.len, w: 2.6 };
-    if (c.crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + cv.len) / 2 + 4) || boxInLane(x, d, cv.len / 2, cv.wid / 2, a, 1)) continue;
+    if (c.crevs.some(o => Math.hypot(o.x - x, o.d - d) < (o.len + cv.len) / 2 + 4) || boxInLane(x, d, cv.len / 2, cv.wid / 2, a, 1) ||
+      (newPieces() && piecesIn(d - 200, d + 20).some(p => p.type === FROZEN && p.ramps.some(rp => rampZone(rp, x, d, cv.len / 2 + 2))))) continue; // not in the flight off a frozen falls kicker
     c.crevs.push(cv);
   }
   return c;
@@ -502,4 +541,4 @@ function pisteMask(x, d) {
 }
 const liftsIn = (d0, d1) => liftList(d1 + 600).filter(f => f.b > d0 - 60 && f.a < d1 + 60 && !(world.finite && f.a > FIN - 100));
 
-export { THEMES, forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
+export { RAIL_H, inCouloir, THEMES, forkAt, forkSide, forkSpeed, ridgeHalf, PIECES, piecesIn, pieceAt, baseSpeedAt, slopeSpeed, rampLaunchV, secEdges, profile, slopeAt, launchSec, cliffNear, evenAt, sectionAt, laneHalf, PORTAL_X, crossRoadNear, innOf, RAMPS, rampZone, rampsOf, CREV_SAG, crevDist, boxInLane, wallLiftsIn, pisteMask, PISTE_W, creekD, onBridge, creekAt, lakeMask, setWorld, S, L, PLAY, EDGE, STEP, FIN, world, makeWorld, height, nearFinish, LANE, laneX, inLane, difficulty, FOREST, PLAINS, GLACIER, VILLAGE, BIOME_NAMES, BW, BD, RW, ihash, biome, zoneAt, onRoad, SNOW, ROAD, ICE, surface, mogulAt, lakeAt, cell, liftsIn, smooth };
