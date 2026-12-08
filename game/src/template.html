@@ -178,7 +178,15 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #settings .legal{text-align:right;margin-top:auto}
 .shopv .legal{margin:0;text-align:left}
 .nolegal .legal{display:none!important}
-body:not([data-mode]) #mute{display:none} /* start screen: sound is in the settings */
+body:not([data-mode]) :is(#mute,#pauseBtn){display:none} /* start screen: sound is in the settings */
+/* pause: the II button while riding (touch has no Esc), the panel over the frozen slope */
+#pauseBtn{position:fixed;right:14px;bottom:56px;z-index:5;width:44px;height:44px;border:0;border-radius:50%;background:rgba(7,15,30,.35);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}
+#pauseBtn i{width:5px;height:16px;border-radius:1px;background:#fff}
+#pausePanel{position:fixed;inset:0;z-index:8;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 70% 60% at 50% 50%,rgba(7,15,30,.72),rgba(7,15,30,.45) 80%)}
+#pausePanel h2{font:italic 800 clamp(54px,11vw,90px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.03em;margin:0}
+#pausePanel .sub{margin:10px 0 0;max-width:420px;opacity:.9;min-height:1.4em}
+#pausePanel .pbtns{display:flex;flex-direction:column;align-items:center;gap:14px;margin:22px 0 10px}
+#pausePanel .pbtns .slant{min-width:230px}
 .err{color:var(--red);font-size:14px;margin:0 0 6px}
 #fakeAd{position:fixed;inset:0;z-index:50;background:#10202f;color:#fff;display:grid;place-content:center;justify-items:center;gap:14px;font:700 22px Barlow,sans-serif}
 #fakeAd span{font:800 64px 'Barlow Condensed',sans-serif}
@@ -248,7 +256,7 @@ body[data-mode=endless] #progLabel{font:italic 800 24px/1 'Barlow Condensed',san
 #over{position:fixed;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 18px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 62% 70% at 50% 48%,rgba(7,15,30,.7),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2));animation:overIn .35s ease-out}
 @keyframes overIn{from{opacity:0}}
 #hud,#pops,#mute{transition:opacity .3s}
-body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result screen stands alone */
+body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the result screen stands alone */
 #overTitle{margin:0;font:700 14px/1.2 Barlow,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:#ff9ba0;display:flex;align-items:center;gap:10px}
 #overTitle::before,#overTitle::after{content:'';width:22px;height:4px;background:currentColor;transform:skewX(-24deg)}
 #overTitle.good{color:#8ff0b0}
@@ -301,6 +309,17 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
   </div>
 </div>
 <button id="mute" aria-pressed="false">Sound on</button>
+<button id="pauseBtn" aria-label="Pause" title="Pause (Esc)"><i></i><i></i></button>
+<section id="pausePanel" hidden aria-label="Paused">
+  <h2>Paused</h2>
+  <p class="sub" id="pauseNote"></p>
+  <div class="pbtns">
+    <button class="slant" type="button" id="resumeBtn">Resume (Esc)</button>
+    <button class="slant ghost" type="button" id="pauseRestart">Restart (R)</button>
+    <button class="slant ghost" type="button" id="pauseMenu">Main menu</button>
+  </div>
+  <button class="lnk" type="button" id="pauseSound" data-sound>Sound on</button>
+</section>
 <div id="tut" hidden role="status"><b id="tutTitle"></b><span id="tutText"></span><small id="tutHint"></small></div>
 
 <section id="menu" aria-label="Start">

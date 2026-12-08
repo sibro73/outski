@@ -284,6 +284,8 @@ addEventListener('keydown', e => {
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
+  if ((e.code === 'Escape' || e.code === 'KeyP') && phase === 'play' && !adPlaying) { e.preventDefault(); setPause(!paused); return; }
+  if (paused) { if (e.code === 'KeyR' && !roomRun) { setPause(false); restartRun(); } else if (e.code === 'KeyM') toggleMute(); return; }
   keys[e.code] = true;
   tutKey(e.code);
   if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) jumpQ = true;
@@ -1158,6 +1160,7 @@ function requestStart(m) {
 }
 let pendingMode = 'daily';
 function startRun(m, seed) { // seed only used by tests
+  setPause(false);
   settleRun(); // the previous run, if a revive was still on offer
   tutorialStart();
   fall = null;
@@ -1182,6 +1185,7 @@ function startRun(m, seed) { // seed only used by tests
 async function endRun(reason) {
   if (phase !== 'play') return;
   if (SIM) { phase = 'over'; overReason = reason; tev('end', reason); st.settled = true; return; } // bot run: no result screen, ghost or upload
+  setPause(false);
   phase = 'over'; overT = 0; overReason = reason;
   tev('end', reason);
   tutFinish(); // the tutorial only runs in the first run
@@ -1211,6 +1215,49 @@ async function endRun(reason) {
   if (roomRun) roomRunEnded(finished, score, dist);
   if (finished || st.revived || roomRun) settleRun(); else offerRevive(); // a death can still be undone with an ad: settle later
 }
+
+// ---------- pause: Esc / P, the II button, or leaving the tab ----------
+// Solo runs stand still (physics, run time, avalanche, sound): the run time is game time, so the result is the same.
+// The server allows 15 minutes between its clock and the run time (anti-cheat max-idle-ms), hence the hint.
+// In a room race time cannot stop for everyone: the menu opens, the race goes on.
+let paused = false, pausedSince = 0, pauseTimer = null;
+function setPause(on) {
+  if (on === paused || (on && (phase !== 'play' || adPlaying))) return;
+  paused = on;
+  $('pausePanel').hidden = !on;
+  clearInterval(pauseTimer);
+  if (on) {
+    pausedSince = performance.now();
+    for (const k in keys) keys[k] = false; jumpQ = false; touches.clear(); updTouch();
+    if (!roomRun && AU.ctx && AU.ctx.suspend) AU.ctx.suspend();
+    $('resumeBtn').focus({ preventScroll: true });
+    renderPause(); pauseTimer = setInterval(renderPause, 1000);
+  } else {
+    acc = 0;
+    if (AU.ctx && AU.ctx.resume && !AU.muted) AU.ctx.resume();
+  }
+}
+function renderPause() {
+  const mins = (performance.now() - pausedSince) / 60000;
+  $('pauseRestart').hidden = !!roomRun;
+  $('pauseMenu').textContent = roomRun ? 'Back to the room' : 'Main menu';
+  $('pauseNote').textContent = roomRun ? 'The race goes on – the others keep riding.'
+    : mins > 10 ? `Paused for ${Math.floor(mins)} min – after 15 minutes this run no longer counts for the leaderboard.` : 'Your run is on hold.';
+}
+// leaving mid-run books it like R does (coins, endless points; an unfinished daily has no time)
+function quitRun() {
+  setPause(false);
+  if (phase === 'play' && !st.finished) {
+    tev('end', 'quit'); phase = 'over'; overReason = 'quit'; tutFinish(); settleRun();
+    if (roomRun && link) link.done(mode === 'daily' ? null : Math.floor(st.maxD) + st.bonus, true);
+  }
+}
+$('pauseBtn').onclick = () => setPause(true);
+$('resumeBtn').onclick = () => setPause(false);
+$('pauseRestart').onclick = () => { setPause(false); restartRun(); };
+$('pauseMenu').onclick = () => { const inRoom = !!roomRun; quitRun(); if (inRoom) backToRoom(); else toMenu(); };
+$('pauseSound').onclick = toggleMute;
+document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'play' && !roomRun) setPause(true); });
 
 // ---------- revive: watch an ad and keep going (once per run, daily and endless, no time penalty) ----------
 let reviveShow = null, adPlaying = false;
@@ -1569,7 +1616,7 @@ function frame(nowT) {
   const dt = Math.min(0.1, (nowT - last) / 1000); last = nowT; clock += dt;
   watchFps(dt); updateStats(dt);
 
-  if (phase === 'play' || (phase === 'over' && overReason === 'finish')) {
+  if ((phase === 'play' || (phase === 'over' && overReason === 'finish')) && !(paused && !roomRun)) {
     tutWatch();
     acc += dt * (tut.cur ? TUT_SLOWMO : 1); let n = 0; // tutorial: slow motion until a key is pressed
     while (acc >= STEP && n < 6 && (phase === 'play' || st.finished)) { lastIn = phase === 'play' ? readInput() : { steer: 0, jump: false, flip: 0 }; if (lastIn.steer % 1) st.analog++; step(STEP, lastIn); acc -= STEP; n++; }
