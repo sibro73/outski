@@ -149,7 +149,7 @@ public class QuestService {
     }
 
     /** Old days are of no use: gone after a week. */
-    @org.springframework.scheduling.annotation.Scheduled(fixedRate = 6, timeUnit = java.util.concurrent.TimeUnit.HOURS)
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 1, fixedRate = 6, timeUnit = java.util.concurrent.TimeUnit.HOURS) // not at start-up: tests move the clock then
     @Transactional
     public void purgeOld() {
         if (clock.now() == null) return; // a mocked clock in tests
