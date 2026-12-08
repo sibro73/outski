@@ -55,7 +55,7 @@ public class RunService {
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
-    public UUID start(String token, String mode, String key, int version, boolean automated) {
+    public UUID start(String token, String mode, String key, int version) {
         if (version != RunRules.VERSION) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Outdated game version, please reload");
         }
@@ -63,10 +63,6 @@ public class RunService {
         if (player.isBanned()) {
             log.warn("Rejected start: player {} ({}) is banned", player.getId(), player.getName());
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed");
-        }
-        if (automated) {
-            log.warn("Rejected start: player {} ({}) plays in a remote-controlled browser (navigator.webdriver)", player.getId(), player.getName());
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, REJECTED);
         }
         Instant now = clock.now();
         // today / this week; the previous one only shortly after it ended (a tab opened before midnight UTC)
@@ -78,14 +74,10 @@ public class RunService {
             log.warn("Rejected start: player {} ({}): {} {} is not open", player.getId(), player.getName(), mode, key);
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, REJECTED);
         }
-        if (mode.equals("daily") && sessions.countStarts(player.getId(), mode, key) >= limits.maxDailyStarts()) {
-            log.warn("Rejected start: player {} ({}) already started {} daily runs on {}", player.getId(), player.getName(), limits.maxDailyStarts(), key);
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "That's all runs for today, come back tomorrow");
-        }
         // at most maxOpenRuns open runs: drop the oldest (a quick "again" while a result is still on its way keeps working)
         List<RunSession> openRuns = sessions.findOpen(player.getId());
         int drop = openRuns.size() - limits.maxOpenRuns() + 1;
-        if (drop > 0) sessions.drop(openRuns.subList(0, drop).stream().map(RunSession::getId).toList());
+        if (drop > 0) sessions.deleteAll(openRuns.subList(0, drop));
         return sessions.save(new RunSession(player, mode, key, now)).getId();
     }
 
@@ -143,9 +135,7 @@ public class RunService {
     @Scheduled(fixedRate = 1, timeUnit = TimeUnit.HOURS)
     @Transactional
     public void purgeExpiredSessions() {
-        // kept for the daily start limit while their day can still be played (a day + the grace after midnight)
-        Duration keep = Duration.ofHours(24).plus(limits.keyGrace()).plusHours(1);
-        sessions.deleteStartedBefore(clock.now().minus(keep.compareTo(limits.sessionTtl()) > 0 ? keep : limits.sessionTtl()));
+        sessions.deleteStartedBefore(clock.now().minus(limits.sessionTtl()));
     }
 
     /** A submitted run being checked: a rejection is logged with all numbers and answered with a generic 422. */
@@ -187,7 +177,6 @@ public class RunService {
         if (c.elapsedMs > limits.sessionTtl().toMillis()) c.reject("run expired");
         if (run.durationMs() > c.elapsedMs + limits.clockSlackMs()) c.reject("duration longer than the time since the start");
         if (c.elapsedMs - run.durationMs() > limits.maxIdleMs()) c.reject("duration far shorter than the time since the start");
-        if (run.analog() > 0) c.reject(run.analog() + " ticks with analog steering (keys and touch only give -1, 0, 1: a script steered)");
         return c;
     }
 
