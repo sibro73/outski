@@ -10,7 +10,9 @@
 // One video per page load: then the frames are the same on every run (the chunks' instance pools live on between
 // inits and fill up in another order, which changes a few pixels).
 //
-// Config: { video: 'daily-result' | 'daily-teaser' | 'endless-week', seed (random seed, e.g. the date),
+// The videos of the morning run are the shows in shows.js (race-recap, mountain-pov, room-*, endless-tricks); the three
+// planned here (daily-result, daily-teaser, endless-week) are the first ones, stashed: still there, rendered only by hand.
+// Config: { video: 'daily-result' | 'daily-teaser' | 'endless-week' | a show, seed (random seed, e.g. the date),
 //   daily-result: mapSeed, dayNum, riders: [{rank, name, value (ms), trace}]  (trace: trace.js unpacked, metres)
 //   daily-teaser: mapSeed, dayNum, best: {name, value}  (yesterday's winner)
 //   endless-week: week, riders: [{rank, name, value (points), trace}]  (the top 3; each trace has its own map seed)
@@ -20,6 +22,7 @@
 import * as THREE from 'three';
 import { clamp, ease, fmt, fmtTime, lerp, mulberry32, xmur3 } from './util.js';
 import { FIN, height, laneHalf, laneX, makeWorld, piecesIn, setWorld, slopeAt, world } from './world.js';
+import { SHOWS, SHOW_CSS, pickSide, showCamera, showPose } from './shows.js';
 
 const FPS = 30, TWO_PI = Math.PI * 2;
 const PODIUM = [ // jacket, pants, helmet of the top 3
@@ -124,12 +127,13 @@ const CSS = `
 @keyframes rvIn{from{opacity:0;transform:translateY(calc(30*var(--u)))}}
 `;
 function overlayRoot() {
-  const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+  const st = document.createElement('style'); st.textContent = CSS + SHOW_CSS; document.head.appendChild(st);
   const root = document.createElement('div'); root.id = 'rv'; document.body.appendChild(root);
+  const free = document.createElement('div'); root.appendChild(free); // full-frame things of a show (split screen)
   const safe = document.createElement('div'); safe.className = 'safe'; root.appendChild(safe);
   const el = (parent, cls) => { const e = document.createElement('div'); e.className = cls; parent.appendChild(e); return e; };
   const top = el(safe, 'box'), bottom = el(safe, 'box');
-  return { hook: el(top, 'hookBox'), top: el(top, 'mainTop'), main: el(bottom, 'mainBottom'), cap: el(bottom, 'capBox') };
+  return { hook: el(top, 'hookBox'), top: el(top, 'mainTop'), main: el(bottom, 'mainBottom'), cap: el(bottom, 'capBox'), free };
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -263,6 +267,7 @@ function initReplay(env) {
   const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 60 };
   const api = {
     simulateRider: o => env.simulateRider(o),
+    simulateCrash: o => env.simulateCrash(o),
     botEndlessSeed: (name, week) => env.botEndlessSeed(name, week),
     dailySeed: date => env.dailySeed(date),
     async init(config) {
@@ -270,36 +275,62 @@ function initReplay(env) {
       Math.random = mulberry32(xmur3('replay:' + (config.seed || config.mapSeed || config.week || ''))()); // same frames every time
       for (const id of ['menu', 'hud', 'speedlines', 'dust', 'flash', 'banner', 'pops', 'tut', 'over', 'namePanel']) { const el = document.getElementById(id); if (el) el.hidden = true; }
       if (!safe) safe = overlayRoot();
-      if (safe) for (const k of ['hook', 'top', 'main', 'cap']) safe[k].innerHTML = '';
+      if (safe) for (const k of ['hook', 'top', 'main', 'cap', 'free']) safe[k].innerHTML = '';
       R = { env, config, video: config.video, hookText: '', capText: '', riders: (config.riders || []).slice().sort((a, b) => a.rank - b.rank), tv: 0, shot: -1, models: [], ghosts: null, worldKey: null, overlayKey: '' };
       R.mapSeed = config.mapSeed;
-      if (R.video !== 'endless-week') loadWorld(R.mapSeed, true);
-      const plan = R.video === 'daily-result' ? planDailyResult(R) : R.video === 'daily-teaser' ? planDailyTeaser(R) : planEndless(R);
+      R.show = SHOWS[R.video] || null;
+      let plan;
+      if (R.show) {
+        const sapi = { env, loadWorld, buildRiders };
+        R.show.setup(R, sapi); plan = R.show.plan(R, sapi);
+      } else {
+        if (!['daily-result', 'daily-teaser', 'endless-week'].includes(R.video)) throw new Error('unknown video ' + R.video);
+        if (R.video !== 'endless-week') loadWorld(R.mapSeed, true);
+        plan = R.video === 'daily-result' ? planDailyResult(R) : R.video === 'daily-teaser' ? planDailyTeaser(R) : planEndless(R);
+      }
       R.shots = plan.shots; R.highlights = plan.highlights;
       let s = 0; for (const sh of R.shots) { sh.start = s; s += sh.dur; } R.duration = s;
       if (R.video === 'daily-result') buildRiders(R.riders);
-      return { duration: +R.duration.toFixed(3), fps: FPS, shots: R.shots.map(x => ({ type: x.type, start: +x.start.toFixed(2), dur: +x.dur.toFixed(2), label: x.label || null })), highlights: R.highlights, facts: facts() };
+      R.pose = R.show ? showPose : (rd, t) => poseAt(rd.trace, t);
+      return { duration: +R.duration.toFixed(3), fps: FPS, shots: R.shots.map(x => ({ type: x.type, start: +x.start.toFixed(2), dur: +x.dur.toFixed(2), label: x.label || null, rider: x.world ?? x.target ?? null })), highlights: R.highlights, facts: facts() };
     },
     step(dtMs = 1000 / FPS) {
       if (!R) throw new Error('call init first');
       const dt = dtMs / 1000;
       const i = R.shots.findIndex(x => R.tv >= x.start && R.tv < x.start + x.dur), k = i < 0 ? R.shots.length - 1 : i, sh = R.shots[k];
-      const u = clamp((R.tv - sh.start) / sh.dur, 0, 1), rt = (sh.rt0 || 0) + (R.tv - sh.start) * (sh.rate || 1);
+      const u = clamp((R.tv - sh.start) / sh.dur, 0, 1), rt = (sh.rt0 || 0) + (R.tv - sh.start) * (sh.rate ?? 1);
       if (sh.world !== undefined && R.worldKey !== 'rider' + sh.world) { // endless: every rider has their own map
         const rd = R.riders[sh.world];
         loadWorld(rd.trace.seed, false); R.worldKey = 'rider' + sh.world; buildRiders([rd], sh.world);
       }
       const cut = k !== R.shot; R.shot = k;
-      updateRiders(rt, dt * (sh.rate || 1));
-      const c = shotCamera(sh, R, rt, u);
-      if (cut || !c.smooth) { cam.pos.copy(c.pos); cam.look.copy(c.look); cam.fov = c.fov; }
-      else { const a = 1 - Math.exp(-dt * c.smooth); cam.pos.lerp(c.pos, a); cam.look.lerp(c.look, a); cam.fov = lerp(cam.fov, c.fov, a); }
-      env.camera.position.copy(cam.pos); env.camera.lookAt(cam.look);
-      if (Math.abs(env.camera.fov - cam.fov) > 0.01) { env.camera.fov = cam.fov; env.camera.updateProjectionMatrix(); }
+      updateRiders(rt, dt * (sh.rate ?? 1));
+      const focus = focusOf(sh, rt);
+      if (R.show) {
+        if (cut && env.ensure) env.ensure(focus.d); // the trees around the new shot, for the cameras that dodge them
+        for (const s2 of [sh, ...(sh.views || [])]) if (s2.type === 'side' && s2.side == null) { const m = { ...sh, ...s2 }; s2.side = pickSide(m, R, env); s2.fallback = m.fallback; }
+      }
+      const c = R.show ? showCamera(sh, R, rt, u, env) || shotCamera(sh, R, rt, u) : shotCamera(sh, R, rt, u);
+      let views = null;
+      if (c.views) { // split screen: a camera per view, each smoothed on its own
+        R.splitCams = R.splitCams || [];
+        views = c.views.map((v, j) => {
+          const sc = R.splitCams[j] = R.splitCams[j] || { camera: env.camera.clone(), pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 60 };
+          moveCam(sc, v.cam, cut, dt); sc.camera.position.copy(sc.pos); sc.camera.lookAt(sc.look);
+          if (Math.abs(sc.camera.fov - sc.fov) > 0.01) { sc.camera.fov = sc.fov; sc.camera.updateProjectionMatrix(); }
+          return { camera: sc.camera, y: v.y, h: v.h, before: () => showOnly(v.hide) };
+        });
+      } else {
+        moveCam(cam, c, cut, dt);
+        env.camera.position.copy(cam.pos); env.camera.lookAt(cam.look);
+        if (Math.abs(env.camera.fov - cam.fov) > 0.01) { env.camera.fov = cam.fov; env.camera.updateProjectionMatrix(); }
+        showOnly(sh.hide);
+      }
+      tagSizes(views ? views[0].camera : env.camera);
+      if (R.show) tagsOn(sh.type !== 'orbit');
       avalanche(rt);
       overlays(sh, rt, u);
-      const focus = focusOf(sh, rt);
-      env.frame(dt * (sh.rate || 1), focus.x, focus.d, rt, !!focus.rider);
+      env.frame(dt * (sh.rate ?? 1), focus.x, focus.d, rt, !!focus.rider, views);
       R.tv += dt;
       return api.getFrame();
     },
@@ -307,6 +338,18 @@ function initReplay(env) {
     getFrame() { if (!R) return null; const sh = R.shots[Math.max(0, R.shot)]; return { t: +R.tv.toFixed(4), shot: R.shot, type: sh && sh.type, done: R.tv >= R.duration - 1e-6 }; },
   };
 
+  function moveCam(c, to, cut, dt) {
+    if (cut || !to.smooth) { c.pos.copy(to.pos); c.look.copy(to.look); c.fov = to.fov; return; }
+    const a = 1 - Math.exp(-dt * to.smooth); c.pos.lerp(to.pos, a); c.look.lerp(to.look, a); c.fov = lerp(c.fov, to.fov, a);
+  }
+  // the POV hides the rider whose eyes the camera is in
+  function showOnly(hide) { if (R.view) for (const v of R.view) if (v.model) v.model.group.visible = v.idx !== hide; }
+  // no name tags in close-ups (the bullet-time orbits): they would cover the rider
+  function tagsOn(on) { if (R.view) for (const v of R.view) if (v.model) for (const c of v.model.group.children) if (c.isSprite) c.visible = on && !v.model.noTag; }
+  // name tags stay readable from far away (the top-down shots)
+  function tagSizes(camera) {
+    if (R.view) for (const v of R.view) { const t = v.model && v.model.tag; if (!t) continue; const k = clamp(camera.position.distanceTo(v.model.group.position) / 13, 1, 3.4); t.scale.set(t.userData.base[0] * k, t.userData.base[1] * k, 1); }
+  }
   function loadWorld(seed, finite) {
     for (const m of R.models) env.scene.remove(m.group);
     R.models = [];
@@ -325,8 +368,18 @@ function initReplay(env) {
     if (!R.view) return;
     let g = 0;
     for (const v of R.view) {
-      const P = poseAt(v.rd.trace, rt), air = P.h > 0.25, gone = P.done && P.over > 1.5 && R.video === 'daily-result' && v.rd.rank > 3;
-      if (v.model) {
+      const P = R.pose(v.rd, rt), air = P.h > 0.25, gone = P.done && P.over > 1.5 && (R.video === 'daily-result' || R.video === 'race-recap') && v.rd.rank > 3;
+      if (v.model && P.fall) { // crashed: the tumble, then lying in the snow
+        const F = P.fall, M = v.model, pivot = lerp(0.9, 0.3, F.lie);
+        M.group.position.set(P.x, height(P.x, P.d) + P.h + pivot, -P.d);
+        M.group.rotation.set(F.rx, -P.yaw, F.rz, 'YXZ');
+        M.body.rotation.set(0, 0, 0); M.body.position.y = -pivot; M.body.scale.y = 1;
+        if (F.landed && !v.puffed && dt > 0) { // impact: a big snow puff
+          v.puffed = true; const gy = height(P.x, P.d);
+          for (let q = 0; q < 60; q++) env.emit(P.x, gy + 0.3, -P.d, (Math.random() - 0.5) * 7, 1 + Math.random() * 4, (Math.random() - 0.5) * 7);
+        }
+        if (F.landed && F.v > 1 && dt > 0 && Math.random() < 0.5) env.emit(P.x, height(P.x, P.d) + 0.2, -P.d, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2);
+      } else if (v.model) {
         const M = v.model, pivot = air ? 0.9 : 0;
         M.group.position.set(P.x, height(P.x, P.d) + P.h + pivot, -P.d);
         M.group.rotation.set(-Math.atan(slopeAt(P.d)) * (air ? 0.5 : 1) - P.pitch, -P.yaw, -P.roll, 'YXZ');
@@ -334,7 +387,7 @@ function initReplay(env) {
         const yr = M.yawPrev === null || dt <= 0 ? 0 : (P.yaw - M.yawPrev) / dt; M.yawPrev = P.yaw;
         M.lean = lerp(M.lean, air ? 0 : clamp(-yr * 0.35, -0.5, 0.5), 1 - Math.exp(-dt * 8));
         M.body.position.y = -pivot; M.body.rotation.set(-M.tuck * 0.35, 0, M.lean); M.body.scale.y = 1 - M.tuck * 0.25;
-        if (!air && !P.done && dt > 0 && Math.random() < 0.8) env.emit(P.x + (Math.random() - 0.5) * 0.4, height(P.x, P.d) + 0.1, -P.d + 0.6, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, 4);
+        if (!air && (!P.done || (R.show && P.over < 1.2)) && dt > 0 && Math.random() < 0.8) env.emit(P.x + (Math.random() - 0.5) * 0.4, height(P.x, P.d) + 0.1, -P.d + 0.6, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, 4);
       } else if (R.ghosts) {
         _e.set(-Math.atan(slopeAt(P.d)) - P.pitch, -P.yaw, -P.roll, 'YXZ'); _q.setFromEuler(_e);
         _p.set(P.x, height(P.x, P.d) + P.h, -P.d);
@@ -348,19 +401,27 @@ function initReplay(env) {
   function avalanche(rt) {
     const st = env.st;
     if (R.video === 'daily-teaser') { st.growth = 0; return; }
-    const ds = R.view ? R.view.map(v => dAt(v.rd.trace, rt)) : [0];
+    const ds = R.view ? R.view.filter(v => !v.rd.fall).map(v => R.pose(v.rd, rt).d) : [0];
+    if (!ds.length) ds.push(0);
     const tail = Math.min(...ds);
     st.growth = clamp((rt - 0.5) / 0.8, 0, 1);
     st.aD = Math.min(tail - 45, -60 + 14 * Math.max(0, rt - 0.5));
     st.aV = 14;
   }
   function focusOf(sh, rt) {
+    if (R.show && R.view && sh.type !== 'drone') {
+      const ids = sh.views ? sh.views.map(v => v.target) : sh.targets || (sh.target != null ? [sh.target] : R.view.map(v => v.idx));
+      const ps = ids.map(i => { const v = R.view.find(q => q.idx === i) || R.view[0]; return R.pose(v.rd, rt); });
+      if (sh.type === 'ground' || sh.type === 'finish') return { x: sh.x, d: FIN - 30, rider: true };
+      return { x: ps.reduce((a, p) => a + p.x, 0) / ps.length, d: Math.min(...ps.map(p => p.d)), rider: true };
+    }
     if (sh.target != null && R.view) { const v = R.view.find(q => q.idx === sh.target) || R.view[0]; const P = poseAt(v.rd.trace, rt); return { x: P.x, d: P.d, rider: true }; }
     if (sh.type === 'drone') { const d = lerp(sh.d0, sh.d1, clamp((R.tv - sh.start) / sh.dur, 0, 1)); return { x: laneX(sh.lane || 0, d), d }; }
     if (sh.type === 'front') return { x: laneX(sh.lane, sh.camD), d: sh.camD - 20 };
     return { x: 0, d: 10 };
   }
   function facts() {
+    if (R.show) return { video: R.video, ...R.show.facts(R, world) };
     const f = R.video === 'endless-week' ? { video: R.video } : { video: R.video, theme: world.theme.name, themeDesc: world.theme.desc };
     if (R.video === 'daily-result' && R.riders.length) {
       const [a, b] = R.riders;
@@ -377,7 +438,10 @@ function initReplay(env) {
   function overlays(sh, rt, u) {
     let html = '', key = '';
     const cfg = R.config, cta = esc(cfg.cta || 'outski.ch');
-    if (R.video === 'daily-result') {
+    if (R.show) {
+      const o = R.show.overlay(sh, rt, R) || { key: '' };
+      if (o.key !== R.overlayKey) { R.overlayKey = o.key; safe.top.innerHTML = o.top || ''; safe.main.innerHTML = o.main || ''; safe.free.innerHTML = o.free || ''; }
+    } else if (R.video === 'daily-result') {
       const a = R.riders[0];
       if (sh.time && rt >= endTime(a.trace)) { key = 'time'; html = `<div class="time fade">${fmtTime(a.value)}</div><div class="who fade">${esc(a.name)}</div>`; }
       if (sh.podium) {
@@ -400,7 +464,7 @@ function initReplay(env) {
         html = `<div class="card fade"><h2>Week ${esc(String(cfg.week || '').split('-W')[1] || '')} · #${rd.rank}</h2><div class="row r${rd.rank}"><span class="rk">${rd.rank}</span><span class="nm">${esc(rd.name)}</span><span class="vl">${fmt(rd.value)}</span></div><div class="sub">${fmt(dist)} m${rd.rank === 1 ? ` · Beat it → <b>${cta}</b>` : ''}</div></div>${sh.trick && rt >= sh.trickAt ? `<div class="trick fade" style="margin-top:calc(40*var(--u))">${esc(sh.trick)}</div>` : ''}`;
       }
     }
-    if (key !== R.overlayKey) { // cards: at the top in the endless video (the rider is in the middle), else at the bottom
+    if (!R.show && key !== R.overlayKey) { // cards: at the top in the endless video (the rider is in the middle), else at the bottom
       R.overlayKey = key;
       const into = R.video === 'endless-week' ? safe.top : safe.main;
       safe.top.innerHTML = safe.main.innerHTML = ''; into.innerHTML = html;

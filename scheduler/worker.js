@@ -1,7 +1,7 @@
 // Cloudflare Worker: the clock of the daily Telegram jobs. GitHub's own schedule was hours late (07:00 videos came at
 // 16:00), Cloudflare cron triggers run on time. Every hour at :00 (UTC) it checks the time in Zurich and starts the
 // GitHub workflows through the API (workflow_dispatch):
-//   06:00  video-render.yml  (morning=true: result of yesterday, teaser of today, endless on Mondays; takes ~20 min)
+//   06:00  video-render.yml  (morning=true: recap of yesterday, POV and race room of today, endless on Mondays; ~20 min)
 //   07:00  video-deliver.yml (sends those videos) and daily-players.yml (real players of yesterday)
 // Secret GITHUB_TOKEN: fine-grained token for the repository with "Actions: Read and write". Setup: scheduler/README.md.
 
