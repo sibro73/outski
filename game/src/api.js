@@ -98,7 +98,7 @@ function restApi(base, outdated) {
     },
     async finishRun(r) {
       if (!r.runId) throw new Error('Run was not registered with the server');
-      await call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs), trace: r.trace || undefined });
+      return call('POST', `/api/runs/${r.mode}`, { runId: r.runId, value: r.coinsOnly ? null : r.value, distance: Math.floor(r.distance), coins: r.coins, durationMs: Math.round(r.durationMs), trace: r.trace || undefined }); // {…, quests: finished quests}
     },
     async list(mode, key) {
       const j = await call('GET', `/api/leaderboard/${mode}?key=${encodeURIComponent(key)}`);
@@ -110,6 +110,7 @@ function restApi(base, outdated) {
     addFriend: code => call('POST', '/api/friends', { code }),
     addFriendById: id => call('POST', `/api/friends/player/${encodeURIComponent(id)}`),
     friendStats: id => call('GET', `/api/friends/${encodeURIComponent(id)}/stats`),
+    quests: () => call('GET', '/api/quests'), // {day, endsInMs, quests: [{id, text, target, progress, reward, done}], bonus, bonusDone}
     invites: () => call('GET', '/api/invites'),
     dismissInvite: code => call('DELETE', `/api/invites/${encodeURIComponent(code)}`),
     acceptFriend: id => call('POST', `/api/friends/${encodeURIComponent(id)}/accept`),

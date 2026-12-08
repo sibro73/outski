@@ -5,6 +5,8 @@ import ch.silvanbrors.dailydescent.player.Player;
 import ch.silvanbrors.dailydescent.player.PlayerRepository;
 import ch.silvanbrors.dailydescent.player.PlayerService;
 import ch.silvanbrors.dailydescent.player.PlayerStats;
+import ch.silvanbrors.dailydescent.quest.QuestService;
+import ch.silvanbrors.dailydescent.quest.RunFacts;
 import ch.silvanbrors.dailydescent.trace.TraceService;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,10 +44,11 @@ public class RunService {
     private final AntiCheatProperties limits;
     private final TraceService traces;
     private final PlayerStats stats;
+    private final QuestService quests;
 
     public RunService(PlayerService playerService, PlayerRepository players, DailyBestRepository daily,
                       EndlessBestRepository endless, RunSessionRepository sessions, GameClock clock, AntiCheatProperties limits,
-                      TraceService traces, PlayerStats stats) {
+                      TraceService traces, PlayerStats stats, QuestService quests) {
         this.playerService = playerService;
         this.players = players;
         this.daily = daily;
@@ -55,6 +58,7 @@ public class RunService {
         this.limits = limits;
         this.traces = traces;
         this.stats = stats;
+        this.quests = quests;
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
@@ -100,10 +104,11 @@ public class RunService {
             if (time > run.durationMs() + limits.timeOverDurationMs()) c.reject("time longer than the run duration");
             if (run.distance() < RunRules.DAILY_FINISH_M - 5) c.reject("finish not reached");
         }
+        List<QuestService.Done> done = quests.onRun(player, RunFacts.of("daily", run.value() != null, run.distance(), run.coins(), run.trace()));
         creditCoins(player, run);
         if (run.value() == null) { // DNF: only coins count
             stats.died(player.getId());
-            return new RunResult(null, null, null, player.getCoins());
+            return new RunResult(null, null, null, player.getCoins(), done);
         }
         long time = run.value();
         LocalDate day = LocalDate.parse(c.session.getKey());
@@ -112,7 +117,7 @@ public class RunService {
         daily.save(best);
         long rank = daily.countByDayAndPlayerBannedFalseAndBestTimeMsLessThan(day, best.getBestTimeMs()) + 1;
         traces.onResult(player, c.session, run, improved, rank);
-        return new RunResult(best.getBestTimeMs(), rank, daily.countByDayAndPlayerBannedFalse(day), player.getCoins());
+        return new RunResult(best.getBestTimeMs(), rank, daily.countByDayAndPlayerBannedFalse(day), player.getCoins(), done);
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
@@ -126,9 +131,10 @@ public class RunService {
             if (score < distance) c.reject("score below the distance");
             if (score > distance + distance * limits.endlessBonusPerM() + limits.endlessBonusSlack()) c.reject("bonus too high for the distance");
         }
+        List<QuestService.Done> done = quests.onRun(player, RunFacts.of("endless", false, run.distance(), run.coins(), run.trace()));
         creditCoins(player, run);
         if (run.value() == null) {
-            return new RunResult(null, null, null, player.getCoins());
+            return new RunResult(null, null, null, player.getCoins(), done);
         }
         String week = c.session.getKey();
         EndlessBest best = endless.findByPlayerAndWeek(player, week).orElseGet(() -> new EndlessBest(player, week));
@@ -136,7 +142,7 @@ public class RunService {
         endless.save(best);
         long rank = endless.countByWeekAndPlayerBannedFalseAndBestScoreGreaterThan(week, best.getBestScore()) + 1;
         traces.onResult(player, c.session, run, improved, rank);
-        return new RunResult(best.getBestScore(), rank, endless.countByWeekAndPlayerBannedFalse(week), player.getCoins());
+        return new RunResult(best.getBestScore(), rank, endless.countByWeekAndPlayerBannedFalse(week), player.getCoins(), done);
     }
 
     @Scheduled(fixedRate = 1, timeUnit = TimeUnit.HOURS)

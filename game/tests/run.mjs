@@ -1116,6 +1116,64 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
   }
 });
 
+await test('daily quests and badges: the line on the start screen, the panel, finished quests and a new badge after a run (fake server)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  let submitted = null, flips = 20;
+  const quests = () => ({ day: '2026-12-09', endsInMs: 5 * 3600000 + 12 * 60000, bonus: 75, bonusDone: false, quests: [
+    { id: 'flips2', text: 'Land 2 flips in one run', target: 2, progress: submitted ? 2 : 1, reward: 40, done: !!submitted },
+    { id: 'coins150', text: 'Collect 150 coins today', target: 150, progress: 60, reward: 40, done: false },
+    { id: 'runs5', text: 'Play 5 runs today', target: 5, progress: 2, reward: 30, done: false }] });
+  const fake = route => {
+    const u = new URL(route.request().url()), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/friends') return json({ code: 'ABC234', friends: [], incoming: [], outgoing: [] });
+    if (u.pathname === '/api/quests') return json(quests());
+    if (u.pathname === '/api/runs/start') return json({ runId: '00000000-0000-0000-0000-000000000001' });
+    if (u.pathname === '/api/runs/endless') { submitted = JSON.parse(route.request().postData()); flips = 30; return json({ best: 5, rank: 1, total: 1, coins: 40, quests: [{ id: 'flips2', text: 'Land 2 flips in one run', reward: 40 }] }); }
+    if (u.pathname === '/api/friends/pid/stats') return json({ stats: { playerId: 'pid', name: 'Tester', played: 12, died: 3, dailies: 1, streak: 1, flips, roomRaces: 0, roomWins: 0, friends: 0, questsDone: 1 }, look: {} });
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); localStorage.setItem('dd2:name', 'Tester'); localStorage.removeItem('dd2:badges'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && !document.getElementById('questBtn').hidden);
+    assert(await ev(() => document.getElementById('questCount').textContent) === '0 / 3', 'quest line');
+    await ev(() => document.getElementById('questBtn').click());
+    await page.waitForFunction(() => document.getElementById('questList').children.length === 4);
+    const panel = await ev(() => document.getElementById('questPanel').textContent);
+    assert(/Land 2 flips in one run/.test(panel) && /1 \/ 2/.test(panel) && /\+75 coins/.test(panel) && /New quests in 5 h 12 min/.test(panel), `panel ${panel}`);
+    await ev(() => document.getElementById('questBack').click());
+    // the badges seen so far are remembered once (no pop-up for what you already had)
+    await ev(() => __dd.start('endless')); await page.waitForFunction(() => __dd.phase === 'play');
+    await ev(() => { __dd.god(); if (__dd.tut.cur) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' })); });
+    await page.waitForFunction(() => __dd.st.t > 0.4, null, { timeout: 30000 }); // a bit of a run, so it has a trace (slow on CI)
+    await ev(() => localStorage.setItem('dd2:badges', JSON.stringify({ flipper: 0, rider: 1 })));
+    await ev(() => { __dd.ungod(); __dd.st.revived = true; __dd.st.aD = __dd.st.d; });
+    await page.waitForFunction(() => __dd.phase === 'over');
+    await page.waitForFunction(() => !document.getElementById('overQuest').hidden, null, { timeout: 20000 });
+    const over = await ev(() => document.getElementById('overQuest').textContent);
+    assert(/Quest: Land 2 flips in one run · \+40 coins/.test(over) && /New badge: Flipper · Bronze/.test(over) && !/Rider/.test(over), `result ${over}`);
+    assert(submitted && submitted.trace, 'the trace goes with the run');
+    await page.waitForFunction(() => document.getElementById('questCount').textContent === '1 / 3');
+    // your own card: all badges, with what the next tier needs
+    await ev(() => __dd && document.getElementById('menuBtn').click());
+    await ev(() => document.getElementById('friendsBtn').click());
+    await page.waitForFunction(() => !document.getElementById('myStats').hidden);
+    await ev(() => document.getElementById('myStats').click());
+    await page.waitForFunction(() => document.getElementById('fcBadges').children.length >= 9);
+    const card = await ev(() => document.getElementById('fcBadges').textContent);
+    assert(/FlipperBronze · 30 \/ 250/.test(card) && /RiderBronze · 12 \/ 100/.test(card) && /ChampionLocked/.test(card), `badges ${card}`);
+    return `quest line, panel, quest +40 and Flipper bronze after a run, ${await ev(() => document.getElementById('fcBadges').children.length)} badges on the card`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { for (const k of ['dd2:token', 'dd2:pid', 'dd2:badges']) localStorage.removeItem(k); });
+    await page.reload(); await page.waitForFunction(() => window.__dd);
+  }
+});
+
 await test('pause: Esc freezes the run, P / Resume go on, the II button, Main menu ends the run', async () => {
   await ev(() => __dd.start('daily'));
   await page.waitForFunction(() => __dd.phase === 'play');
