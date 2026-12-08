@@ -1094,10 +1094,21 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     await page.waitForFunction(() => document.getElementById('overRoomList').textContent.includes('Ben'));
     const over = await ev(() => ({ again: document.getElementById('again').textContent, revive: document.getElementById('revive').hidden }));
     assert(over.again === 'Back to the room' && over.revive, `result screen ${JSON.stringify(over)}`);
+    // the host can start the next race from here; reactions go to the room (key 2) and come in from the others
+    assert(await ev(() => !document.getElementById('rematch').hidden), 'no Race again for the host');
+    await page.keyboard.press('Digit2');
+    for (let k = 0; k < 20 && !got.some(m => m.t === 'emote'); k++) await page.waitForTimeout(50);
+    assert(got.some(m => m.t === 'emote' && m.e === 1), 'the reaction was not sent');
+    sock.send(JSON.stringify({ t: 'emote', id: 'p2', e: 3 }));
+    await page.waitForFunction(() => /Ben.*🔥/.test(document.getElementById('emoteFeed').textContent));
+    await ev(() => document.getElementById('rematch').click());
+    for (let k = 0; k < 20 && !got.some(m => m.t === 'start'); k++) await page.waitForTimeout(50);
+    assert(got.filter(m => m.t === 'start').length === 2, 'Race again did not start a race');
+    sock.send(JSON.stringify(room('results', { results: [{ ...ben, value: 999999, status: 'lobby' }, { id: 'pid', name: 'Tester', value: done.value, out: true }] })));
     await ev(() => document.getElementById('again').click());
     await page.waitForFunction(() => !document.getElementById('roomPanel').hidden);
     assert(await ev(() => !document.getElementById('roomResults')), 'the lobby shows the last race again'); // results only after the race
-    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, watched Ben, back in the room`;
+    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, watched Ben, reactions, race again, back in the room`;
   } finally {
     await page.unroute('**/api/**', fake);
     await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });

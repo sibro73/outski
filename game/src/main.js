@@ -284,6 +284,7 @@ addEventListener('keydown', e => {
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
+  if (/^Digit[1-6]$/.test(e.code) && link && roomState) { link.emote(+e.code.slice(5) - 1); return; } // a reaction to the room
   if (spec) { // watching the race: switch riders, Esc back to the results
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') specStep(-1); else if (e.code === 'ArrowRight' || e.code === 'KeyD') specStep(1);
     else if (e.code === 'Escape') stopSpectate();
@@ -846,7 +847,7 @@ async function refreshBoards() {
     lbCache[m] = withMocks(m, lbReal[m]);
   }
   if (api.kind === 'rest' && LS.get('dd2:token')) {
-    for (const m of ['daily', 'endless']) {
+    for (const m of ['daily', 'endless', 'rooms']) {
       try { lbFriends[m] = await api.listFriends(m, m === 'daily' ? TODAY : WEEK); } catch (e) { lbFriends[m] = lbFriends[m] || []; }
     }
     try { friendsData = await api.friends(); } catch (e) {}
@@ -856,9 +857,11 @@ async function refreshBoards() {
 }
 function renderBoard() {
   const friends = lbScope === 'friends', online = api && api.kind === 'rest', list = $('lbList');
+  if (!friends && lbTab === 'rooms') lbTab = 'daily'; // room wins: only among friends
   const rows = friends ? (online && LS.get('dd2:token') ? lbFriends[lbTab] : []) : lbCache[lbTab];
   $('tabDaily').setAttribute('aria-selected', String(lbTab === 'daily'));
   $('tabEndless').setAttribute('aria-selected', String(lbTab === 'endless'));
+  $('tabRooms').hidden = !friends; $('tabRooms').setAttribute('aria-selected', String(lbTab === 'rooms'));
   $('scopeAll').setAttribute('aria-pressed', String(!friends)); $('scopeFriends').setAttribute('aria-pressed', String(friends));
   list.textContent = '';
   const note = (text, button) => {
@@ -869,14 +872,14 @@ function renderBoard() {
   if (friends && api && !online) { note('Friends need the online leaderboard (offline right now).'); return; }
   if (!rows) { note('Loading leaderboard …'); return; }
   const lonely = friends && !(friendsData && friendsData.friends.length);
-  if (!rows.length) { note(friends ? (lbTab === 'daily' ? 'No times from you or your friends today.' : 'No scores from you or your friends this week.') : lbTab === 'daily' ? 'Nobody has finished yet. Be the first!' : 'No scores this week yet.', lonely ? 'Add friends →' : null); return; }
+  if (!rows.length) { note(friends ? (lbTab === 'daily' ? 'No times from you or your friends today.' : lbTab === 'rooms' ? 'No room races with your friends this week yet.' : 'No scores from you or your friends this week.') : lbTab === 'daily' ? 'Nobody has finished yet. Be the first!' : 'No scores this week yet.', lonely ? 'Add friends →' : null); return; }
   rows.slice(0, 100).forEach((r, i) => {
     const li = document.createElement('li'); if (r.me) li.className = 'me';
     li.style.animationDelay = `${Math.min(i, 14) * 30}ms`; // the first rows come in one after the other
     const a = document.createElement('span'); a.className = 'rk'; a.textContent = i + 1;
     const n = document.createElement('span'); n.className = 'nm'; n.textContent = r.name + (r.me ? ' (you)' : '');
     const ld = document.createElement('span'); ld.className = 'ld'; // dotted leader, like a results board
-    const v = document.createElement('span'); v.className = 'vl'; v.textContent = lbTab === 'daily' ? fmtTime(r.value) : fmt(r.value);
+    const v = document.createElement('span'); v.className = 'vl'; v.textContent = lbTab === 'daily' ? fmtTime(r.value) : lbTab === 'rooms' ? `${fmt(r.value)} ${r.value === 1 ? 'win' : 'wins'}` : fmt(r.value);
     li.append(a, n, ld, v); list.appendChild(li);
   });
   if (lonely) note('Compare your times with friends:', 'Add friends →');
@@ -989,6 +992,28 @@ const others = new Map(); // player id -> { g, buf: [{t, x, d, y, r, f, o, b, h,
 const invitedNow = new Set(); // friends invited from this lobby
 const INVITE_BASE = window.DD_API_BASE ? 'https://outski.ch' : location.origin; // the CrazyGames upload links to the site
 const ROOM_MAX = 10; // riders per room (RoomService.MAX_PLAYERS)
+const EMOTES = ['👍', '😂', '😮', '🔥', '👏', '😭']; // by number (RoomService.EMOTES); keys 1–6 in a room
+document.querySelectorAll('.emotes').forEach(bar => EMOTES.forEach((ch, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = ch; b.title = `Key ${i + 1}`;
+  b.onclick = () => { if (link) link.emote(i); }; bar.appendChild(b);
+}));
+function showEmote(id, e) {
+  const ch = EMOTES[e]; if (!ch) return;
+  const p = statusOf(id), feed = $('emoteFeed'), div = document.createElement('div'), i = document.createElement('i');
+  div.textContent = id === roomMe ? 'You' : p ? p.name : '…'; i.textContent = ch; div.appendChild(i);
+  feed.appendChild(div); while (feed.children.length > 5) feed.firstChild.remove();
+  setTimeout(() => div.remove(), 3000);
+  // on the slope: a bubble over the rider for a moment
+  const o = others.get(id); if (!o) return;
+  if (o.bubble) { o.g.remove(o.bubble); o.bubble.material.map.dispose(); }
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 128;
+  x.font = "96px 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif"; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(ch, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(1.1, 1.1, 1); s.position.set(0, 3.2, 0); s.renderOrder = 11; s.name = 'emote';
+  o.g.add(s); o.bubble = s;
+  setTimeout(() => { if (o.bubble === s) { o.g.remove(s); t.dispose(); o.bubble = null; } }, 2600);
+}
 function roomMsg(text, err = false) { const m = $('roomMsg'); m.textContent = text; m.classList.toggle('err', err); }
 let roomOpening = Promise.resolve();
 function openRoom(joinCode) { roomOpening = openRoomNow(joinCode); return roomOpening; } // buttons wait for it (slow sign-up)
@@ -1016,6 +1041,7 @@ async function openRoomNow(joinCode) {
       if (phase !== 'play' && $('roomPanel').hidden) openRoom();
     },
     invited: m => { invitedNow.add(m.id); renderRoom(); const f = friendsData && friendsData.friends.find(q => q.playerId === m.id); roomMsg(`Invite sent${f ? ' to ' + f.name : ''} – it pops up on their screen.`); },
+    emote: m => showEmote(m.id, m.e),
     error: m => roomMsg(m.message, true),
     status: s => {
       if (s === 'lost') roomMsg('Connection lost – trying again …', true);
@@ -1156,8 +1182,10 @@ function renderOverRoom() {
   const box = $('overRoom');
   box.hidden = !roomRun || !roomState;
   $('watchBtn').hidden = box.hidden || !others.size;
+  $('rematch').hidden = box.hidden || roomState.state !== 'results' || roomState.host !== roomMe; // the host: the next race right from here
   if (box.hidden) return;
   const r = roomState, list = $('overRoomList'); list.textContent = '';
+  $('overRoomHead').textContent = r.state === 'results' && r.host !== roomMe ? 'Room · the host can start the next race' : 'Room';
   const rows = r.state === 'results' ? r.results : r.players.filter(p => p.status !== 'lobby');
   const sorted = r.state === 'results' ? rows : [...rows].sort((p, q) => (p.status === 'racing') - (q.status === 'racing') || (r.mode === 'daily' ? (p.out - q.out) || (p.value ?? 1e12) - (q.value ?? 1e12) : (q.value ?? -1) - (p.value ?? -1)));
   sorted.forEach((p, i) => {
@@ -1721,11 +1749,13 @@ function toMenu() {
 $('dailyBtn').onclick = () => requestStart('daily');
 $('endlessBtn').onclick = () => requestStart('endless');
 $('again').onclick = () => (roomRun ? backToRoom() : startRun(mode));
+$('rematch').onclick = () => { if (link) link.start(); };
 initAds();
 $('menuBtn').onclick = () => (roomRun ? backToRoom() : toMenu());
 $('mute').onclick = toggleMute;
 $('tabDaily').onclick = () => { lbTab = 'daily'; renderBoard(); };
 $('tabEndless').onclick = () => { lbTab = 'endless'; renderBoard(); };
+$('tabRooms').onclick = () => { lbTab = 'rooms'; renderBoard(); };
 $('scopeAll').onclick = () => { lbScope = 'all'; renderBoard(); };
 $('scopeFriends').onclick = () => { lbScope = 'friends'; renderBoard(); };
 $('friendsBtn').onclick = openFriends;

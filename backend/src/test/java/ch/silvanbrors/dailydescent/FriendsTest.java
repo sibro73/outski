@@ -37,6 +37,9 @@ class FriendsTest {
     @Autowired
     GameClock clock;
 
+    @Autowired
+    ch.silvanbrors.dailydescent.player.PlayerStats stats;
+
     record P(String token, String id) {
     }
 
@@ -66,6 +69,21 @@ class FriendsTest {
         mvc.perform(delete("/api/friends/" + ben.id()).header("X-Player-Token", anna.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.friends", hasSize(0)));
         friends(ben).andExpect(jsonPath("$.friends", hasSize(0)));
+    }
+
+    @Test
+    void roomWinsThisWeekForYouAndYourFriends() throws Exception {
+        P a = player("Fritz"), b = player("Gina"), c = player("Hugo");
+        req(a, code(b)).andExpect(status().isOk());
+        req(b, code(a)).andExpect(status().isOk()); // friends
+        UUID ia = UUID.fromString(a.id()), ib = UUID.fromString(b.id()), ic = UUID.fromString(c.id());
+        stats.roomRace(java.util.List.of(ia, ib, ic), ib);
+        stats.roomRace(java.util.List.of(ia, ib), ib);
+        stats.roomRace(java.util.List.of(ia, ib), ia);
+        mvc.perform(get("/api/friends/leaderboard/rooms").header("X-Player-Token", a.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].name").value("Gina")).andExpect(jsonPath("$[0].value").value(2))
+                .andExpect(jsonPath("$[1].name").value("Fritz")).andExpect(jsonPath("$[1].value").value(1));
     }
 
     @Test

@@ -3,7 +3,7 @@
 // server; main.js draws the lobby and the other riders.
 //   const link = roomLink({ base, token, on: { room, go, pos, error, status } })
 //   link.create(mode) · link.join(code) · link.start() · link.kick(id) · link.invite(id) · link.pos({x, d, y, r, f, o, b, h, v})
-//   · link.done(value, out) · link.leave()
+//   · link.done(value, out) · link.emote(n) · link.leave()
 // status(text) reports the connection ('connecting', 'open', 'lost', 'closed'). A dropped connection is opened again
 // (a few times, with a growing pause) and the room joined again, so a short network hiccup does not throw you out.
 export function roomLink({ base, token, on }) {
@@ -46,6 +46,7 @@ export function roomLink({ base, token, on }) {
     kick: id => send({ t: 'kick', id }),
     invite: id => send({ t: 'invite', id }),
     pos: p => send({ t: 'pos', ...p }),
+    emote: e => send({ t: 'emote', e }),
     done: (value, out) => send({ t: 'done', value, out }),
     leave() { code = null; send({ t: 'leave' }); closedByUs = true; clearInterval(ping); if (ws) ws.close(); },
     get code() { return code; },

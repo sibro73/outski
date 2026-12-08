@@ -1,5 +1,6 @@
 package ch.silvanbrors.dailydescent.player;
 
+import ch.silvanbrors.dailydescent.config.GameClock;
 import java.util.Collection;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,9 +11,11 @@ import org.springframework.stereotype.Component;
 public class PlayerStats {
 
     private final JdbcTemplate jdbc;
+    private final GameClock clock;
 
-    public PlayerStats(JdbcTemplate jdbc) {
+    public PlayerStats(JdbcTemplate jdbc, GameClock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     /** A run was started. */
@@ -26,9 +29,15 @@ public class PlayerStats {
     }
 
     /** A race-room race is over: everyone who rode it gets a race, the winner (if any) a win. */
-    public void roomRace(Collection<UUID> riders, UUID winner) {
+    public synchronized void roomRace(Collection<UUID> riders, UUID winner) {
+        String week = clock.currentWeek();
         for (UUID id : riders) {
-            jdbc.update("UPDATE players SET room_races = room_races + 1, room_wins = room_wins + ? WHERE id = ?", id.equals(winner) ? 1 : 0, id);
+            int win = id.equals(winner) ? 1 : 0;
+            jdbc.update("UPDATE players SET room_races = room_races + 1, room_wins = room_wins + ? WHERE id = ?", win, id);
+            // this week's line (friends board): add to it, or start it
+            if (jdbc.update("UPDATE room_weeks SET races = races + 1, wins = wins + ? WHERE player_id = ? AND week = ?", win, id, week) == 0) {
+                jdbc.update("INSERT INTO room_weeks (player_id, week, races, wins) VALUES (?, ?, 1, ?)", id, week, win);
+            }
         }
     }
 }

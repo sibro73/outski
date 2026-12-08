@@ -187,6 +187,13 @@ public class FriendService {
                 + "WHERE e.week = ? AND p.banned = FALSE AND " + MINE + " ORDER BY e.best_score DESC LIMIT 100", week, me);
     }
 
+    /** You and your friends: race-room wins in a week, most first (fewer races first on a tie). */
+    @Transactional(readOnly = true)
+    public List<Entry> roomWins(UUID me, String week) {
+        return board("SELECT p.id, p.name, w.wins AS v FROM room_weeks w JOIN players p ON p.id = w.player_id "
+                + "WHERE w.week = ? AND p.banned = FALSE AND " + MINE + " ORDER BY w.wins DESC, w.races, p.name LIMIT 100", week, me);
+    }
+
     private static final String MINE = "(p.id = ? OR p.id IN (SELECT addressee_id FROM friendships WHERE requester_id = ? AND accepted) "
             + "OR p.id IN (SELECT requester_id FROM friendships WHERE addressee_id = ? AND accepted))";
 

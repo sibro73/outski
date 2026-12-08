@@ -82,6 +82,7 @@ public class RoomSocket extends TextWebSocketHandler implements RoomService.Outb
             case "kick" -> rooms.kick(id, String.valueOf(m.get("id")));
             case "invite" -> invite(id, m.get("id"));
             case "pos" -> rooms.position(id, m);
+            case "emote" -> rooms.emote(id, m.get("e"));
             case "done" -> rooms.done(id, m.get("value") instanceof Number n ? n : null, Boolean.TRUE.equals(m.get("out")));
             case "leave" -> rooms.leave(id);
             case "ping" -> send(id, Map.of("t", "pong"));
