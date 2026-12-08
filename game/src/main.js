@@ -1423,7 +1423,7 @@ function renderMenu() {
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
   $('dailyBest').textContent = mine ? `Your best ${fmtTime(mine.value)}` : 'Same map for all';
   $('dailyBtn').title = world.theme.desc;
-  $('endlessBest').textContent = mineE ? `Week best ${fmt(mineE.value)}` : 'New map every run';
+  $('endlessBest').textContent = mineE ? `Week best ${fmt(mineE.value)}` : 'New map each run';
   $('ridersToday').textContent = swiss(ridersToday());
   $('backendNote').textContent = !api ? 'Connecting …' : api.outdated ? 'New version available – reload the page' : api.kind === 'rest' ? 'Leaderboard live' : 'Offline: only your own results';
   renderBoard();

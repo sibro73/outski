@@ -1060,9 +1060,14 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     const run = await ev(() => ({ seed: __dd.st.seed, mode: __dd.mode, tut: __dd.tut.on }));
     assert(run.seed === 'endless-12345' && run.mode === 'endless' && !run.tut, `room run ${JSON.stringify(run)}`);
     // Ben rides 20 m ahead: drawn on our slope, in his outfit, with a name tag
-    for (let k = 0; k < 6; k++) { const d = await ev(() => __dd.st.d); sock.send(JSON.stringify({ t: 'pos', id: 'p2', x: 1, d: d + 20, y: 0, r: 0 })); await page.waitForTimeout(60); }
-    const drawn = await ev(() => { let n = 0; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene) n++; }); return n; });
-    assert(drawn === 1, `Ben is not drawn (${drawn})`);
+    // drawn by the frame loop: on a slow machine (SwiftShader on CI) that takes a few frames, so Ben keeps sending
+    let drawn = false;
+    for (let k = 0; k < 80 && !drawn; k++) {
+      const d = await ev(() => __dd.st.d); sock.send(JSON.stringify({ t: 'pos', id: 'p2', x: 1, d: d + 20, y: 0, r: 0 }));
+      await page.waitForTimeout(80);
+      drawn = await ev(() => { let n = 0; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene) n++; }); return n === 1; });
+    }
+    assert(drawn, 'Ben is not drawn');
     assert(got.some(m => m.t === 'pos' && typeof m.d === 'number'), 'our position was not sent');
     // caught by the avalanche: the points go to the room, no revive, back to the room from the result screen
     await ev(() => { __dd.ungod(); __dd.st.aD = __dd.st.d; });

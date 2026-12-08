@@ -76,13 +76,11 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #lbList li:nth-child(1){font-size:23px}
 #lbList li.me{color:#ffb9bc}#lbList li.me .ld{border-color:rgba(255,120,126,.6)}
 #lbList li.empty{display:block;text-align:center;font:500 15px Barlow,sans-serif;opacity:.85;padding:36px 8px}
-.go{display:grid;grid-template-columns:1.3fr 1fr .78fr;gap:clamp(12px,2.2vw,20px);width:calc(100% - 16px);margin-top:clamp(10px,2.4vh,22px)}
+.go{display:grid;grid-template-columns:1.2fr 1fr 1fr .78fr;gap:clamp(12px,2.2vw,20px);width:calc(100% - 16px);margin-top:clamp(10px,2.4vh,22px)}
 .go button{position:relative;isolation:isolate;border:0;background:none;color:#fff;cursor:pointer;text-align:left;padding:11px 8px 10px 16px;text-shadow:0 1px 8px rgba(5,12,24,.35)}
 .go button::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-13deg);border:2px solid rgba(255,255,255,.9);background:rgba(7,15,30,.12);transition:transform .16s,background .16s}
 .go button:hover::before,.go button:focus-visible::before{transform:skewX(-13deg) translateY(-3px);background:rgba(255,255,255,.16)}
 .go button:active::before{transform:skewX(-13deg) translateY(1px)}
-.go button.wide{grid-column:1/-1;display:flex;align-items:baseline;gap:14px;padding:8px 8px 8px 16px}
-.go button.wide b{font-size:clamp(20px,3.4vw,26px)}
 /* race rooms: lobby (same look as the friends panel), countdown, the room on the result screen */
 :is(#friendsPanel,#roomPanel) .rbtns{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:16px}
 #roomPanel li.host span::after{content:' ★';color:var(--gold)}
@@ -97,8 +95,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #overRoom li.me{color:#ffd24a}
 #dailyBtn::before{background:var(--red);border-color:var(--red);box-shadow:0 12px 34px rgba(227,38,47,.42)}
 #dailyBtn:hover::before{background:#f0313a}
-.go b{display:block;font:italic 800 clamp(26px,4.2vw,38px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.01em}
-.go small{display:block;margin-top:5px;font:500 12.5px/1.25 Barlow,sans-serif;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.go b{display:block;font:italic 800 clamp(24px,3.3vw,31px)/.9 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.01em}
+.go small{display:block;margin-top:5px;font:500 11.5px/1.25 Barlow,sans-serif;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .corner{position:absolute;top:14px;left:18px;font:800 24px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;text-shadow:var(--shade);display:flex;align-items:center}
 #gear{position:absolute;top:8px;right:10px;width:48px;height:48px;border:0;background:none;cursor:pointer;color:#fff;filter:drop-shadow(0 2px 8px rgba(5,12,24,.55));z-index:2}
 #gear svg{width:28px;height:28px;transition:transform .5s}
@@ -169,7 +167,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 :is(#friendsPanel,#roomPanel) li.none{border:0;font:500 14px Barlow,sans-serif;text-transform:none;opacity:.7}
 @media(max-width:700px){
   .home{padding-top:52px}.tracks{height:22px}.live{font-size:13.5px}#lbList li{font-size:17px}#lbList li:nth-child(1){font-size:20px}
-  .go{grid-template-columns:1.2fr 1fr .8fr;gap:12px}.go button{padding:9px 4px 8px 12px}.go small{font-size:11px}
+  .go{grid-template-columns:1fr 1fr;gap:10px 14px}.go button{padding:8px 4px 7px 12px}.go b{font-size:28px}.go small{font-size:11px}
   .shopv{top:auto;height:60vh;width:100vw;padding:46px 18px 14px;background:linear-gradient(0deg,rgba(7,15,30,.85),rgba(7,15,30,.65) 75%,rgba(7,15,30,0))}
   .shopv .back{top:10px;left:18px}.shoph{font-size:44px}
 }
@@ -336,9 +334,9 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute){opacity:0} /* the result scr
     </div>
     <nav class="go" aria-label="Play">
       <button id="dailyBtn"><b>Daily</b><small id="dailyBest">Same map for all</small></button>
-      <button id="endlessBtn"><b>Endless</b><small id="endlessBest">New map every run</small></button>
+      <button id="endlessBtn"><b>Endless</b><small id="endlessBest">New map each run</small></button>
+      <button id="roomBtn"><b>Friends</b><small>Lobby · up to 8</small></button>
       <button id="shopBtn"><b>Shop</b><small><i class="coin"></i><span id="shopCoins">0</span></small></button>
-      <button id="roomBtn" class="wide"><b>Race friends</b><small>Up to 8 riders on one map, live</small></button>
     </nav>
     <p class="legal" id="legalHome"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
   </div>
