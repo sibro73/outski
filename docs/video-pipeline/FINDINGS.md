@@ -85,7 +85,7 @@ Nebenbefund: Ein einfacher Spur-folgender Bot mit bewegten Hindernissen crasht a
 - Auftauchen: `arrive` ∈ [0, 1] Anteil des Tages/der Woche (jeder 12. früh), danach verbessern sie sich während `grow` (0.15–0.45 des Tages) von +6 % (Endless −40 %) auf ihre Endzeit. Am Tagesende gilt `value = final`.
 - Mischen (`withMocks`): Jedes echte Resultat entfernt den ersten Fake, den es schlägt; Namen, die real vorkommen, fallen weg; dann Top 100.
 - → Für die Pipeline: Die Endrangliste von gestern lässt sich exakt nachrechnen, **aber nur mit dem Spielcode**. Empfehlung: Mock-Code in ein eigenes Modul `mocks.js` mit Datum als Parameter auslagern (ohne Verhaltensänderung), das Pipeline (Node) und Spiel importieren. `world.js` braucht dafür kein three.js. Der Server muss Fakes dann nicht kennen; `/api/video/...` liefert nur echte Fahrer + Spuren, die Pipeline mischt.
-- `ridersToday()` (Startbildschirm) ist ebenfalls erfunden (2 500–10 000) → passt zur Regel, solche Zahlen nie im Video zu nennen.
+- `ridersToday()` (Startbildschirm) ist ebenfalls erfunden (100–1 000) → passt zur Regel, solche Zahlen nie im Video zu nennen.
 
 ## 6. Map aus Seed
 

@@ -1,15 +1,27 @@
-# Player names containing one of these are refused (POST/PUT /api/players).
-# Matched as substrings of each word of the name (words split at space _ . -), after lowercasing and mapping
-# 0→o 1→i 3→e 4→a 5→s 7→t, so "5h1tface" is caught too. Avoid short words that occur inside normal names
-# ("ass" is in "Cassandra", "cock" in "Hancock", "hure" in "Churer", "nazi" in "Ignazio").
-# Starter list: extend it as needed.
+# Player names matching one of these are refused (POST/PUT /api/players), and existing players with such a name are
+# renamed on startup (NameCleanup). See NameFilter for how names are compared. In short, before matching a name is
+#   - folded to plain lower-case Latin letters: accents dropped (fück → fuck), look-alike Cyrillic/Greek letters mapped
+#     (fuсk with a Cyrillic с), digits read as letters (0→o 1→i/l 3→e 4→a 5→s 7→t 8→b 9→g),
+#   - and a letter written several times still matches once (fuuuuck); a double letter in an entry must stay double
+#     ("nigger" does not catch "Niger").
+# Words are split at spaces, _ . - and digits that are not read as letters. Letters spelled out one or two at a time
+# ("f u c k", "s.h.i.t", "fu ck") are joined first, and entries of 7+ letters are also searched across the whole name
+# ("Huren Sohn", "Arsch Loch"; shorter ones would hit normal names: "Rene Gerber").
+#
+# Plain lines match anywhere inside a word. Lines starting with "=" only match a whole word: for short words that occur
+# inside normal names ("ass" in Cassandra, "cock" in Hancock, "nazi" in Ignazio, "anal" in Analena, "sex" in Sussex,
+# "spic" in Spicy, "dick" in Dickson, "nutte" in Nutter).
+# Lines starting with "#" are comments.
 
 # reserved
 administrator
 moderator
 dailydescent
+=admin
+=outski
+=system
 
-# English
+# English: sexual
 fuck
 shit
 cunt
@@ -19,15 +31,66 @@ slut
 pussy
 penis
 porn
+vagina
+dildo
+blowjob
+handjob
+cumshot
+boobs
+pedophil
+paedophil
+=pedo
+=cum
+=dick
+=dicks
+=cock
+=cocks
+=tits
+=titty
+=sex
+=sexy
+=anal
+=anus
+=ass
+=asshole
+=milf
+=horny
+=nude
+=nudes
+=rape
+=rapist
+=boob
+
+# English: slurs and hate
 nigger
 nigga
 faggot
 retard
+tranny
+wetback
 hitler
+siegheil
+holocaust
+auschwitz
+nsdap
+killyourself
+=fag
+=fags
+=kike
+=chink
+=spic
+=dyke
+=coon
+=nazi
+=nazis
+=kkk
+=kys
 
 # German / Swiss German
 ficken
+ficker
 wichser
+wixer
 hurensohn
 fotze
 schlampe
@@ -36,4 +99,19 @@ schwuchtel
 spast
 missgeburt
 scheiss
+schaiss
 neger
+kanake
+zigeuner
+behindert
+vergewalt
+judensau
+=fick
+=hure
+=huren
+=nutte
+=pimmel
+=titten
+=schwanz
+=kacke
+=arsch

@@ -730,7 +730,10 @@ apiReady.then(async a => {
   renderMenu(); refreshBoards();
 });
 async function loadProfile() {
-  try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; } catch (e) {}
+  try {
+    const p = await api.profile(); profile = { ...p, name: p.name || profile.name };
+    if (p.name && api.kind === 'rest') LS.set('dd2:name', p.name); // the server may have renamed the player (name filter)
+  } catch (e) {}
   if (phase === 'menu' && menuView === 'shop') renderShop(); else applyLoadout(profile.loadout);
 }
 // ---------- MOCK leaderboard entries (mocks.js): made-up riders so the board lives, client side only ----------
@@ -1074,11 +1077,12 @@ function updateFlight(dt) {
   camera.position.copy(camPos); camera.lookAt(camLook);
   if (camera.fov !== 58) { camera.fov = 58; camera.updateProjectionMatrix(); }
 }
-// MOCK DATA: how many people rode today. Not real numbers: a seeded value for the day (2'500-10'000 by midnight),
-// growing through the day from 500. Replace with a server count when there is one.
+// MOCK DATA: how many people rode today. Not real numbers: a seeded value for the day (100-1'000 by midnight),
+// growing through the day from a tenth of it. Replace with a server count when there is one.
 function ridersToday() {
-  const peak = 2500 + rngFor('riders:' + TODAY)() * 7500, t = new Date(), f = (t.getUTCHours() * 60 + t.getUTCMinutes()) / 1440;
-  return clamp(Math.round(500 + (peak - 500) * f), 500, 10000);
+  const peak = 100 + rngFor('riders:' + TODAY)() * 900, start = Math.max(15, peak * 0.1);
+  const t = new Date(), f = (t.getUTCHours() * 60 + t.getUTCMinutes()) / 1440;
+  return Math.round(start + (peak - start) * f);
 }
 const swiss = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2019'); // 4'812, the Swiss way
 setInterval(() => {

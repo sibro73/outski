@@ -49,6 +49,20 @@ class LegalPagesTest {
                 .andExpect(content().string("google.com, pub-7470573943745887, DIRECT, f08c47fec0942fa0\n"));
     }
 
+    /** Search engines: robots.txt points to the sitemap, the sitemap lists the pages with absolute URLs. */
+    @Test
+    void robotsAndSitemapAreServed() throws Exception {
+        mvc.perform(get("/robots.txt"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+                .andExpect(content().string(containsString("Disallow: /api/")))
+                .andExpect(content().string(containsString("Sitemap: https://outski.ch/sitemap.xml")));
+        mvc.perform(get("/sitemap.xml"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<loc>https://outski.ch/</loc>")))
+                .andExpect(content().string(containsString("<loc>https://outski.ch/about</loc>")));
+    }
+
     @Test
     void stylesheetIsServed() throws Exception {
         mvc.perform(get("/legal.css")).andExpect(status().isOk());
