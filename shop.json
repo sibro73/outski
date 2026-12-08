@@ -1,8 +1,12 @@
 {
   "_comment": "Shop catalog, shared by the game (game/src) and the server (ShopCatalog.java). Prices in coins; price 0 = everybody owns it. Never reuse or rename an id that has been sold: players own items by id.",
-  "slots": ["jacket", "pants", "helmet", "skis", "trail"],
-  "defaults": { "jacket": "jacket-red", "pants": "pants-navy", "helmet": "helmet-navy", "skis": "skis-white", "trail": "trail-snow" },
+  "slots": ["ride", "jacket", "pants", "helmet", "skis", "trail"],
+  "defaults": { "ride": "ride-ski", "jacket": "jacket-red", "pants": "pants-navy", "helmet": "helmet-navy", "skis": "skis-white", "trail": "trail-snow" },
   "items": [
+    { "id": "ride-ski", "slot": "ride", "name": "Skis", "price": 0, "ride": "ski", "color": "#dfe8f2" },
+    { "id": "ride-snowboard", "slot": "ride", "name": "Snowboard", "price": 0, "ride": "snowboard", "color": "#dfe8f2" },
+    { "id": "ride-sled", "slot": "ride", "name": "Sled", "price": 0, "ride": "sled", "color": "#dfe8f2" },
+
     { "id": "jacket-red", "slot": "jacket", "name": "Race Red", "price": 0, "color": "#e3262f" },
     { "id": "jacket-blue", "slot": "jacket", "name": "Glacier Blue", "price": 0, "color": "#1f5fd0" },
     { "id": "jacket-green", "slot": "jacket", "name": "Pine Green", "price": 60, "color": "#2f9e44" },

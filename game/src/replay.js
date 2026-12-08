@@ -53,6 +53,7 @@ function podiumModel(env, rank, name) {
   const swap = new Map([[L.jacket, new THREE.MeshStandardMaterial({ color: jc, roughness: rank === 1 ? 0.35 : 0.7, metalness: rank === 1 ? 0.45 : 0 })],
     [L.pants, new THREE.MeshStandardMaterial({ color: pc, roughness: 0.7 })], [L.head, new THREE.MeshStandardMaterial({ color: hc, roughness: 0.5 })]]);
   m.traverse(o => { if (o.isMesh && swap.has(o.material)) o.material = swap.get(o.material); });
+  L.showRide(m, 'ski'); // the podium always skis, whatever this browser wears
   m.visible = true;
   m.add(nameTag(rank, name));
   env.scene.add(m);
