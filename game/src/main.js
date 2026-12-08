@@ -259,8 +259,9 @@ const G = 13.7;              // gravity in the air (m/s²)
 const HOP_V = 6.2;          // hop take-off speed: ~1.4 m high, enough to get onto rocks, logs, solid house roofs
 const STEP_UP = 0.5;        // on the snow you ride up onto surfaces up to this much higher (rideable roofs from uphill)
 const AIR_ASSIST = 0.3;     // falling, you still land on a surface this much above you instead of hitting its edge
-const FLIP_PTS = 1200;      // points per flip (rolls 900) …
-const FLIP_KICK = 0.8;      // … and extra speed kick per flip (m/s) on top of every trick's
+const FLIP_PTS = 1500;      // flips are the big tricks: points per flip (rolls 900, a 360 300) …
+const FLIP_KICK = 2.5;      // … extra speed kick per flip (m/s) on top of every trick's …
+const FLIP_BOOST = 1.0;     // … and extra boost time per flip (a 360 or Big Air get much less)
 const BIG_AIR_H = 2.2;      // any flight this high above the snow (a plain hop is ~1.4 m) is Big Air: points or a speed boost …
 const HUGE_AIR_H = 4.5;     // … and this high Huge Air
 const DRIFT_POP = 3;        // riding over the top of a rock's snow drift lifts you at most this fast (~0.3 m)
@@ -348,7 +349,7 @@ function land() {
     const tricks = Math.ceil(k / 2) + fl + ro; // a 180 and a 360 are one trick each, a 540 two …
     // flips are the hardest: more points and a bit more speed than spins and rolls
     const pts = [0, 200, 300, 600, 800, 1100, 1500, 1900, 2500][Math.min(k, 8)] + fl * FLIP_PTS + ro * 900 + (tricks > 1 ? 500 : 0) + Math.round(st.airT * 100);
-    award(st.lastTrick, pts, 1.5 + tricks * 1.5 + fl * FLIP_KICK, 0.8 + 0.4 * tricks + fl * 0.2);
+    award(st.lastTrick, pts, 1 + tricks + fl * FLIP_KICK, 0.6 + 0.3 * tricks + fl * FLIP_BOOST);
   } else bigAir();
 }
 // high flights from anywhere (crests, pops, cliffs, roofs, kickers): by height above the snow, kickers also by air time
@@ -552,7 +553,7 @@ function step(dt, inp) {
         wipeout('crash'); return; // every hit ends the run
       }
       if (!o.shape && !o.cc && prevD < o.d && st.d >= o.d && !st.air && st.stun <= 0 && st.inv <= 0 && dx > o.rad + 0.35 && dx < o.rad + 1.3) {
-        o.cc = true; st.closeCalls++; award('Close Call', 50, 1.0, 0.6);
+        o.cc = true; st.closeCalls++; award('Close Call', 50, 0.4, 0.25); // a small push only
       }
     }
     for (const gt of c.gates) if (!gt.passed && prevD < gt.d && st.d >= gt.d && Math.abs(st.x - gt.x) < gt.w) { gt.passed = true; st.gates++; award('Gate', 60, 0.8, 0.4); }
