@@ -90,6 +90,26 @@ class RoomServiceTest {
     }
 
     @Test
+    void aFinishedRaceIsCountedForEveryRiderAndTheWinner() {
+        List<Object[]> told = new ArrayList<>();
+        rooms.onRaceOver((riders, winner) -> told.add(new Object[] {riders, winner}));
+        var a = player("A"); var b = player("B"); var late = player("Late");
+        String code = create(a, "daily");
+        rooms.join(b, code);
+        rooms.start(a.id());
+        rooms.join(late, code); // joins during the race: not in it
+        rooms.done(a.id(), 50_000, false);
+        rooms.done(b.id(), 0, true);
+        assertEquals(1, told.size());
+        assertEquals(List.of(a.id(), b.id()), told.get(0)[0]);
+        assertEquals(a.id(), told.get(0)[1]);
+        // a daily where everybody crashed has no winner
+        rooms.start(a.id());
+        rooms.done(a.id(), 0, true); rooms.done(b.id(), 0, true); rooms.done(late.id(), 0, true);
+        assertNull(told.get(1)[1]);
+    }
+
+    @Test
     void endlessRoundsHaveTheirOwnMapAndHighestScoreWins() {
         var a = player("A"); var b = player("B");
         String code = create(a, "endless");
@@ -113,7 +133,7 @@ class RoomServiceTest {
         for (int i = 0; i < RoomService.MAX_PLAYERS - 1; i++) { var p = player("P" + i); others.add(p); rooms.join(p, code); }
         var late = player("Late");
         rooms.join(late, code);
-        assertEquals("This room is full (8 players)", last(late.id(), "error").get("message"));
+        assertEquals("This room is full (" + RoomService.MAX_PLAYERS + " players)", last(late.id(), "error").get("message"));
         rooms.join(late, "NOPE22");
         assertEquals("No room with this code", last(late.id(), "error").get("message"));
 
@@ -132,7 +152,7 @@ class RoomServiceTest {
     }
 
     @Test
-    void theHostKicksAndTheKickedStayOut() {
+    void theHostKicksAndTheKickedMayComeBack() {
         var host = player("Host"); var troll = player("Troll"); var ok = player("Ok");
         String code = create(host, "daily");
         rooms.join(troll, code); rooms.join(ok, code);
@@ -141,9 +161,8 @@ class RoomServiceTest {
         rooms.kick(host.id(), troll.id().toString());
         assertNotNull(last(troll.id(), "kicked"));
         assertEquals(2, list(last(host.id(), "room"), "players").size());
-        rooms.join(troll, code);
-        assertEquals("You were removed from this room", last(troll.id(), "error").get("message"));
-        assertEquals(2, list(last(host.id(), "room"), "players").size());
+        rooms.join(troll, code); // no ban: back in with the code
+        assertEquals(3, list(last(host.id(), "room"), "players").size());
     }
 
     @Test

@@ -1095,7 +1095,8 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     const over = await ev(() => ({ again: document.getElementById('again').textContent, revive: document.getElementById('revive').hidden }));
     assert(over.again === 'Back to the room' && over.revive, `result screen ${JSON.stringify(over)}`);
     await ev(() => document.getElementById('again').click());
-    await page.waitForFunction(() => !document.getElementById('roomPanel').hidden && document.getElementById('roomResults').textContent.includes('Ben'));
+    await page.waitForFunction(() => !document.getElementById('roomPanel').hidden);
+    assert(await ev(() => !document.getElementById('roomResults')), 'the lobby shows the last race again'); // results only after the race
     return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, watched Ben, back in the room`;
   } finally {
     await page.unroute('**/api/**', fake);
@@ -1141,7 +1142,7 @@ await test('pop-ups: a friend request and a room invite; a friend card with stat
     if (u.pathname === '/api/friends' && m === 'GET') return json(view());
     if (u.pathname === '/api/friends/p2/accept') { st.accepted = true; st.friends = [...st.friends, { playerId: 'p2', name: 'Ben' }]; st.incoming = []; return json(view()); }
     if (u.pathname === '/api/invites') return json(st.invites);
-    if (u.pathname === '/api/friends/p3/stats') { st.statsAsked = true; return json({ stats: { playerId: 'p3', name: 'Cleo', since: '2026-11-02T10:00:00Z', todayMs: 46123, todayRank: 4, weekScore: 12345, bestDailyMs: 44000, bestEndless: 20000, dailies: 12, streak: 3 }, look: { jacket: 'jacket-yellow', ride: 'ride-snowboard' } }); }
+    if (u.pathname === '/api/friends/p3/stats') { st.statsAsked = true; return json({ stats: { playerId: 'p3', name: 'Cleo', since: '2026-11-02T10:00:00Z', todayMs: 46123, todayRank: 4, weekScore: 12345, bestDailyMs: 44000, bestEndless: 20000, dailies: 12, streak: 3, played: 40, died: 10, roomRaces: 7, roomWins: 3 }, look: { jacket: 'jacket-yellow', ride: 'ride-snowboard' } }); }
     if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
     return route.fulfill({ status: 404, body: '{}' });
   };
@@ -1170,9 +1171,9 @@ await test('pop-ups: a friend request and a room invite; a friend card with stat
     await ev(() => document.getElementById('friendsBtn').click());
     await page.waitForFunction(() => document.getElementById('friendsList').textContent.includes('Cleo'));
     await ev(() => [...document.querySelectorAll('#friendsList li')].find(li => li.textContent.includes('Cleo')).querySelector('.act').click());
-    await page.waitForFunction(() => document.getElementById('fcStats').children.length >= 8);
+    await page.waitForFunction(() => document.getElementById('fcStats').children.length >= 11);
     const cardText = await ev(() => document.getElementById('fcStats').textContent);
-    assert(st.statsAsked && /0:46\.12/.test(cardText) && /#4/.test(cardText) && /3 🔥/.test(cardText) && /Snowboard/.test(cardText), `card ${cardText}`);
+    assert(st.statsAsked && /0:46\.12/.test(cardText) && /#4/.test(cardText) && /3 🔥/.test(cardText) && /Snowboard/.test(cardText) && /Runs played40/.test(cardText) && /Died10 ?25%/.test(cardText) && /3 won · 4 lost/.test(cardText), `card ${cardText}`);
     await ev(() => document.getElementById('friendsBack').click());
     return `request accepted from the pop-up, invite shown ("${t2}"), card: ${cardText.slice(0, 60)} …`;
   } finally {
@@ -1180,6 +1181,37 @@ await test('pop-ups: a friend request and a room invite; a friend card with stat
     await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
     await page.reload(); await page.waitForFunction(() => window.__dd);
   }
+});
+
+await test('hills: a hop with ↑ / W does not start a backflip by itself; let go and press ↑ again and it does', async () => {
+  const r = await ev(async () => {
+    const D = __dd;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const place = o => { Object.assign(D.st, { th: 0, md: 0, sv: 0, air: false, yOff: 0, vy: 0, gvy: 0, inv: 0, stun: 0, spin: 0, warn: 0 }, o); D.st.aD = D.st.d - 80; D.ensure(); };
+    for (const seed of ['test-alpha', 'test-bravo', 'test-charlie', 'test-delta']) {
+      D.start('endless', seed); for (let k = 0; k < 400 && D.phase !== 'play'; k++) await wait(25); D.ensure(); D.god(); // (T is gone after the reloads of the tests above)
+      let hill = null;
+      for (let d = 60; d < 2500 && hill === null; d += 5) if (D.section(d) === 'Rollers' || D.section(d) === 'Cliff') hill = d;
+      if (hill === null) continue;
+      place({ x: D.laneX(0, hill + 2), d: hill + 2, v: 14 });
+      // hop with ↑ (it is the jump key too) and keep holding it
+      D.drive(1, () => ({ steer: 0, jump: true, flip: -1, upKey: true }));
+      if (!D.st.air || !D.st.rampAir) { D.ungod(); continue; }
+      D.drive(18, () => ({ steer: 0, jump: false, flip: -1, upKey: true }));
+      const held = D.st.flip;
+      // let go, press ↑ again: now it flips
+      D.drive(1, () => ({ steer: 0, jump: false, flip: 0, upKey: false }));
+      D.drive(10, () => ({ steer: 0, jump: false, flip: -1, upKey: true }));
+      const pressed = D.st.flip, air = D.st.air;
+      D.ungod();
+      return { seed, held, pressed, air };
+    }
+    return null;
+  });
+  assert(r, 'no hill to hop on');
+  assert(Math.abs(r.held) < 1e-6, `holding the ↑ that hopped started a backflip (${r.held.toFixed(2)} rad)`);
+  assert(r.pressed < -0.3 || !r.air, `pressing ↑ again did not flip (${r.pressed.toFixed(2)} rad)`);
+  return `held ↑ after the hop: no flip; pressed again: ${r.pressed.toFixed(2)} rad (${r.seed})`;
 });
 
 await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {

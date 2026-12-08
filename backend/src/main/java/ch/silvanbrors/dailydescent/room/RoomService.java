@@ -16,7 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * Race rooms: up to 8 players on one map, joined with a code. Kept in memory (one server instance; a deploy ends the
+ * Race rooms: up to 10 players on one map, joined with a code. Kept in memory (one server instance; a deploy ends the
  * rooms, races are short). Everyone rides the same map with the normal game: daily = today's mountain, endless = one
  * map per round, picked here. Positions are only passed on to the others in the room (for drawing them); results that
  * count for the leaderboards still go through the normal run API and its checks. The room ranking is what the
@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class RoomService {
 
-    public static final int MAX_PLAYERS = 8;
+    public static final int MAX_PLAYERS = 10;
     static final int MAX_ROOMS = 500;
     static final long COUNTDOWN_MS = 3000;          // 3 · 2 · 1 · go
     static final long POS_EVERY_MS = 60;            // positions faster than that are dropped
@@ -38,8 +38,11 @@ public class RoomService {
     static final long INVITE_MS = 10 * 60_000L;     // a room invite is shown this long
     static final Map<String, Long> RACE_LIMIT_MS = Map.of("daily", 5 * 60_000L, "endless", 45 * 60_000L);
     private static final String CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    /** x, d: where; y: height over the snow; r, f, o: turn, flip, roll; b, h: body roll and height (lying in the snow); v: 0 = hidden (buried). */
-    private static final Set<String> POS_KEYS = Set.of("x", "d", "y", "r", "f", "o", "b", "h", "v");
+    /**
+     * x, d: where; y: height over the snow; r, f, o: turn, flip, roll; b, h: body roll and height (lying in the snow);
+     * v: 0 = hidden (buried); k: speed (m/s), a: metres ahead of the avalanche, m: run time (ms) or points (for spectators).
+     */
+    private static final Set<String> POS_KEYS = Set.of("x", "d", "y", "r", "f", "o", "b", "h", "v", "k", "a", "m");
 
     /** Sends a message to a player (if connected). */
     public interface Outbox {
@@ -82,7 +85,6 @@ public class RoomService {
         String seed;
         long raceStart, lastActive;
         List<Map<String, Object>> results = List.of();
-        final Set<UUID> kicked = new java.util.HashSet<>(); // may not come back
 
         Room(String code, String mode) {
             this.code = code;
@@ -96,6 +98,8 @@ public class RoomService {
     private final SecureRandom random = new SecureRandom();
     private final LongSupplier clock;
     private Outbox outbox = (p, m) -> { };
+    /** Told when a race is over: who rode it and who won (null: nobody, e.g. a daily where all crashed). */
+    private java.util.function.BiConsumer<List<UUID>, UUID> raceOver = (riders, winner) -> { };
 
     @Autowired
     public RoomService() {
@@ -108,6 +112,10 @@ public class RoomService {
 
     public void setOutbox(Outbox outbox) {
         this.outbox = outbox;
+    }
+
+    public void onRaceOver(java.util.function.BiConsumer<List<UUID>, UUID> raceOver) {
+        this.raceOver = raceOver;
     }
 
     // ---------- player actions ----------
@@ -131,14 +139,13 @@ public class RoomService {
         String code = rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.ROOT);
         Room r = rooms.get(code);
         if (r == null) { error(p.id(), "No room with this code"); return; }
-        if (r.kicked.contains(p.id())) { error(p.id(), "You were removed from this room"); return; }
         Member m = r.members.get(p.id());
         if (m != null) { // back after a lost connection (or a second tab)
             m.connected = true;
             m.name = p.name();
             m.look = p.look();
         } else {
-            if (r.members.size() >= MAX_PLAYERS) { error(p.id(), "This room is full (8 players)"); return; }
+            if (r.members.size() >= MAX_PLAYERS) { error(p.id(), "This room is full (" + MAX_PLAYERS + " players)"); return; }
             if (!code.equals(roomOf.get(p.id()))) leave(p.id());
             r.members.put(p.id(), new Member(p));
             roomOf.put(p.id(), code);
@@ -198,7 +205,7 @@ public class RoomService {
         broadcastRoom(r);
     }
 
-    /** The host removes a player; they cannot come back into this room. */
+    /** The host removes a player from the room (they can join again with the code). */
     public synchronized void kick(UUID host, String target) {
         Room r = roomFor(host);
         if (r == null) return;
@@ -206,7 +213,6 @@ public class RoomService {
         UUID id;
         try { id = UUID.fromString(String.valueOf(target)); } catch (IllegalArgumentException e) { return; }
         if (id.equals(host) || !r.members.containsKey(id)) return;
-        r.kicked.add(id);
         outbox.send(id, Map.of("t", "kicked", "code", r.code));
         leave(id);
     }
@@ -251,19 +257,18 @@ public class RoomService {
         Room r = roomFor(from);
         if (r == null || friend.equals(from)) return;
         if (r.members.containsKey(friend)) { error(from, "Already in the room"); return; }
-        if (r.kicked.contains(friend)) { error(from, "This player was removed from the room"); return; }
         invites.computeIfAbsent(friend, k -> new HashMap<>()).put(r.code, new Invite(r.code, r.mode, r.members.get(from).name, now()));
         outbox.send(from, Map.of("t", "invited", "id", friend.toString()));
     }
 
-    /** Your open invites: rooms that still exist, have a free seat and did not remove you, newest first. */
+    /** Your open invites: rooms that still exist and have a free seat, newest first. */
     public synchronized List<Invite> invitesFor(UUID player) {
         Map<String, Invite> mine = invites.get(player);
         if (mine == null) return List.of();
         long t = now();
         mine.values().removeIf(i -> {
             Room r = rooms.get(i.code());
-            return t - i.at() > INVITE_MS || r == null || r.kicked.contains(player) || r.members.size() >= MAX_PLAYERS || r.members.containsKey(player);
+            return t - i.at() > INVITE_MS || r == null || r.members.size() >= MAX_PLAYERS || r.members.containsKey(player);
         });
         if (mine.isEmpty()) invites.remove(player);
         return mine.values().stream().sorted(Comparator.comparingLong(Invite::at).reversed()).toList();
@@ -314,6 +319,10 @@ public class RoomService {
         List<Map<String, Object>> rows = new ArrayList<>();
         r.members.values().stream().filter(m -> m.status.equals("done")).sorted(order).forEach(m -> rows.add(row(m)));
         r.results = rows;
+        List<UUID> riders = r.members.values().stream().filter(m -> m.status.equals("done")).map(m -> m.id).toList();
+        Member first = r.members.values().stream().filter(m -> m.status.equals("done")).sorted(order).findFirst().orElse(null);
+        UUID winner = first == null || first.value == null || (daily && first.out) ? null : first.id;
+        try { raceOver.accept(riders, winner); } catch (RuntimeException e) { /* stats only: never stop the room */ }
         for (Member m : r.members.values()) if (m.status.equals("done")) m.status = "lobby";
     }
 

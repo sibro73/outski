@@ -123,15 +123,15 @@ public class FriendService {
         return n != null && n > 0;
     }
 
-    /** A friend's card: today, this week, best ever, activity, since when. Only for friends (and yourself). */
+    /** A friend's card (or your own): today, this week, best ever, activity, runs and deaths, room races. Only for friends and yourself. */
     public record Stats(UUID playerId, String name, Instant since, Long todayMs, Integer todayRank, Long weekScore,
-                        Long bestDailyMs, Long bestEndless, int dailies, int streak) {
+                        Long bestDailyMs, Long bestEndless, int dailies, int streak, int played, int died, int roomRaces, int roomWins) {
     }
 
     @Transactional(readOnly = true)
     public Stats stats(UUID me, UUID other, LocalDate today, String week) {
         if (!me.equals(other) && !areFriends(me, other)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not your friend");
-        List<Map<String, Object>> p = jdbc.queryForList("SELECT name, created_at FROM players WHERE id = ? AND banned = FALSE", other);
+        List<Map<String, Object>> p = jdbc.queryForList("SELECT name, created_at, runs_played, runs_died, room_races, room_wins FROM players WHERE id = ? AND banned = FALSE", other);
         if (p.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown player");
         Long todayMs = one("SELECT best_time_ms FROM daily_best WHERE player_id = ? AND race_day = ?", other, today);
         Integer rank = todayMs == null ? null : jdbc.queryForObject("SELECT COUNT(*) + 1 FROM daily_best d JOIN players q ON q.id = d.player_id "
@@ -141,7 +141,8 @@ public class FriendService {
         Long bestEndless = one("SELECT MAX(best_score) FROM endless_best WHERE player_id = ?", other);
         List<LocalDate> days = jdbc.queryForList("SELECT race_day FROM daily_best WHERE player_id = ? ORDER BY race_day DESC", LocalDate.class, other);
         return new Stats(other, (String) p.get(0).get("name"), toInstant(p.get(0).get("created_at")), todayMs, rank, week1,
-                bestDaily, bestEndless, days.size(), streak(days, today));
+                bestDaily, bestEndless, days.size(), streak(days, today), num(p.get(0).get("runs_played")), num(p.get(0).get("runs_died")),
+                num(p.get(0).get("room_races")), num(p.get(0).get("room_wins")));
     }
 
     /** Days in a row with a finished daily, up to today (or up to yesterday, if today is still open). */
@@ -155,6 +156,10 @@ public class FriendService {
             expect = expect.minusDays(1);
         }
         return n;
+    }
+
+    private static int num(Object v) {
+        return v instanceof Number n ? n.intValue() : 0;
     }
 
     private Long one(String sql, Object... args) {
