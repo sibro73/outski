@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApi } from './api.js';
 import './legal.js';
 import { botEndlessSeed, makeBot, simulateRider } from './bot.js';
+import { roomLink } from './room.js';
 import { initReplay } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
@@ -82,7 +83,7 @@ const LOOK = (() => {
   add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.52, -0.3);
   add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.53, -0.13, 0.08);
   // head wear: one group per style, only the worn one is visible
-  const head = style => { const g = new THREE.Group(); headWrap.add(g); L.heads[style] = g; return g; };
+  const head = style => { const g = new THREE.Group(); g.name = 'head-' + style; headWrap.add(g); L.heads[style] = g; return g; };
   const helmet = head('helmet');
   add(new THREE.SphereGeometry(0.165, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), L.head, 0, 1.52, -0.13, 0, 0, helmet);
   add(new THREE.BoxGeometry(0.03, 0.02, 0.26), L.headAccent, 0, 1.685, -0.12, 0, 0, helmet); // stripe over the top
@@ -291,7 +292,7 @@ addEventListener('keydown', e => {
   const onButton = document.activeElement && document.activeElement.tagName === 'BUTTON' && ['Enter', 'Space', 'NumpadEnter'].includes(e.code); // the button handles that itself
   if (phase === 'over' && e.code === 'KeyC' && !$('revive').hidden) { watchReviveAd(); return; }
   // R: restart right away, while riding or on the result screen (same mode; an unfinished run just ends)
-  if (e.code === 'KeyR' && !adPlaying && (phase === 'play' || phase === 'over')) { e.preventDefault(); restartRun(); return; }
+  if (e.code === 'KeyR' && !adPlaying && !roomRun && (phase === 'play' || phase === 'over')) { e.preventDefault(); restartRun(); return; }
   if (phase === 'over' && !adPlaying && !$('over').hidden && !onButton && overT - overShownT > 0.25 && !['KeyM', 'Tab', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) { e.preventDefault(); $('again').click(); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -906,6 +907,183 @@ function renderFriends() {
   fill('outgoingList', d.outgoing, [['Cancel', id => a.removeFriend(id), () => 'Request taken back.']]);
   $('incomingBox').hidden = !d.incoming.length; $('outgoingBox').hidden = !d.outgoing.length;
 }
+// ---------- race rooms (room.js): lobby, countdown, the other riders on your slope ----------
+// The room is on the server; here: the lobby panel, the countdown, a normal run on the room's map (no tutorial, ghost,
+// revive or R restart: everyone rides the same race), your position 10 times a second, and the others drawn from
+// theirs (a little behind, smoothed). The result goes to the room; for the leaderboards the run counts like any other.
+let link = null, roomState = null, roomRun = null, roomMe = null, roomSentAt = 0;
+const others = new Map(); // player id -> { g, buf: [{t, x, d, y, r, f, o}] }
+const INVITE_BASE = window.DD_API_BASE ? 'https://outski.ch' : location.origin; // the CrazyGames upload links to the site
+function roomMsg(text, err = false) { const m = $('roomMsg'); m.textContent = text; m.classList.toggle('err', err); }
+let roomOpening = Promise.resolve();
+function openRoom(joinCode) { roomOpening = openRoomNow(joinCode); return roomOpening; } // buttons wait for it (slow sign-up)
+async function openRoomNow(joinCode) {
+  showSettings(false); $('menu').hidden = true; $('roomPanel').hidden = false; roomMsg('');
+  const a = await apiReady;
+  if (a.kind !== 'rest') { roomMsg('Rooms need the online server (offline right now).', true); renderRoom(); return; }
+  if (!LS.get('dd2:token')) {
+    if (!profile.name) { pendingRoom = joinCode || true; $('roomPanel').hidden = true; $('namePanel').hidden = false; $('nameInput').value = ''; $('nameInput').focus(); return; }
+    try { await a.setName(profile.name); } catch (e) { roomMsg(e.message || 'Could not sign you up.', true); return; }
+  }
+  if (!link) link = roomLink({ base: String(window.DD_API_BASE || ''), token: LS.get('dd2:token'), on: {
+    room: m => { roomState = m; roomMe = m.you; renderRoom(); renderOverRoom(); },
+    go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
+    pos: m => { const o = others.get(m.id); if (o) { o.buf.push({ ...m, t: performance.now() }); if (o.buf.length > 30) o.buf.shift(); } },
+    error: m => roomMsg(m.message, true),
+    status: s => {
+      if (s === 'lost') roomMsg('Connection lost – trying again …', true);
+      else if (s === 'open' && $('roomMsg').textContent.startsWith('Connection')) roomMsg('');
+      else if (s === 'closed') { roomMsg('No connection to the room server.', true); link = null; roomState = null; renderRoom(); }
+    },
+  } });
+  if (joinCode && joinCode !== true) link.join(joinCode);
+  renderRoom();
+}
+const lookItem = (look, slot) => SHOP_ITEMS.get((look || {})[slot]) || SHOP_ITEMS.get(SHOP.defaults[slot]);
+const roomValue = (p, m) => p.out && m === 'daily' ? 'DNF' : p.value == null ? '' : m === 'daily' ? fmtTime(p.value) : fmt(p.value) + ' pts';
+function renderRoom() {
+  const r = roomState, inRoom = !!r;
+  $('roomStart').hidden = inRoom; $('roomLobby').hidden = !inRoom; $('roomLeave').hidden = !inRoom;
+  if (!inRoom) return;
+  $('roomCode').textContent = r.code; $('roomMode').textContent = r.mode === 'daily' ? 'Daily room' : 'Endless room';
+  const isFriend = id => friendsData && [...friendsData.friends, ...friendsData.outgoing].some(f => f.playerId === id);
+  const ul = $('roomPlayers'); ul.textContent = '';
+  for (const p of r.players) {
+    const li = document.createElement('li'); if (p.id === r.host) li.className = 'host';
+    const nm = document.createElement('span'); nm.textContent = p.name + (p.id === r.you ? ' (you)' : '');
+    const st = document.createElement('small');
+    st.textContent = !p.connected ? 'away' : p.status === 'racing' ? 'riding' : r.state === 'race' ? 'waits for the next race' : 'ready';
+    li.append(nm, st);
+    if (p.id !== r.you && api && api.kind === 'rest' && !isFriend(p.id)) { // met in a room: ask them to be friends
+      const b = document.createElement('button'); b.className = 'lnk'; b.type = 'button'; b.textContent = 'Add friend';
+      b.onclick = async () => { try { friendsData = await api.addFriendById(p.id); roomMsg(`Friend request sent to ${p.name}.`); } catch (e) { roomMsg(e.message, true); } renderRoom(); };
+      li.appendChild(b);
+    }
+    ul.appendChild(li);
+  }
+  const res = $('roomResults'); res.textContent = '';
+  $('roomResultsBox').hidden = !r.results.length;
+  r.results.forEach((p, i) => { const li = document.createElement('li'); const nm = document.createElement('span'); nm.textContent = `${i + 1}. ${p.name}`; const v = document.createElement('small'); v.textContent = roomValue(p, r.mode); li.append(nm, v); res.appendChild(li); });
+  const host = r.host === r.you, go = $('roomGo');
+  go.hidden = !host; go.disabled = r.state === 'race';
+  go.textContent = r.state === 'race' ? 'Race on …' : r.round ? 'Race again' : 'Start race';
+  if (!host && !$('roomMsg').classList.contains('err')) roomMsg(r.state === 'race' ? 'A race is on – you join the next one.' : 'Waiting for the host to start …');
+}
+function startCountdown(m) {
+  roomRun = { round: m.round, mode: m.mode };
+  $('roomPanel').hidden = true; $('menu').hidden = true; $('over').hidden = true; $('friendsPanel').hidden = true;
+  const cd = $('countdown'), end = performance.now() + m.inMs;
+  cd.hidden = false; initAudio();
+  const step = () => {
+    const left = end - performance.now();
+    if (left > 0) { cd.textContent = Math.ceil(left / 1000); setTimeout(step, 50); return; }
+    cd.textContent = 'GO!'; setTimeout(() => { cd.hidden = true; }, 700);
+    startRoomRun(m);
+  };
+  step();
+}
+function startRoomRun(m) {
+  startRun(m.mode, m.seed); // daily: no seed, today's mountain
+  tut.on = false; tut.cur = null; $('tut').hidden = true; // a race does not wait for the tutorial
+  ghostData = null; ghost.visible = false;
+  clearOthers();
+  for (const p of (roomState ? roomState.players : [])) if (p.id !== roomMe && p.status === 'racing') others.set(p.id, { g: makeRoomRider(p), buf: [] });
+}
+// another rider: a copy of the skier in their outfit (and ride), with a name tag
+function makeRoomRider(p) {
+  const g = skier.clone(true), b = g.children[0];
+  b.rotation.set(0, 0, 0); b.position.set(0, 0, 0); b.scale.set(1, 1, 1);
+  const mat = (item, accent) => new THREE.MeshStandardMaterial({ color: accent ? item.accent || '#ffffff' : item.color, roughness: item.metal ? 0.3 : 0.7, metalness: item.metal ? 0.8 : 0 });
+  const h = lookItem(p.look, 'helmet'), sk = lookItem(p.look, 'skis');
+  const swap = new Map([[LOOK.jacket, mat(lookItem(p.look, 'jacket'))], [LOOK.pants, mat(lookItem(p.look, 'pants'))], [LOOK.head, mat(h)], [LOOK.headAccent, mat(h, true)], [LOOK.skis, mat(sk)], [LOOK.skiAccent, mat(sk, true)]]);
+  g.traverse(o => {
+    if (o.isMesh && swap.has(o.material)) o.material = swap.get(o.material);
+    if (o.name && o.name.startsWith('head-')) o.visible = o.name === 'head-' + (h.style || 'helmet');
+  });
+  LOOK.showRide(g, lookItem(p.look, 'ride').ride || 'ski');
+  g.add(nameTag(p.name));
+  g.visible = false; scene.add(g);
+  return g;
+}
+function nameTag(name) {
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 512; c.height = 96;
+  x.font = "800 56px 'Barlow Condensed', Arial, sans-serif";
+  const label = name.toUpperCase(), w = Math.min(500, x.measureText(label).width + 44);
+  x.fillStyle = 'rgba(16,32,47,.8)'; x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 14); x.fill();
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(label, 256, 68, w - 30);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(2.6, 0.49, 1); s.position.set(0, 2.35, 0); s.renderOrder = 10;
+  return s;
+}
+function clearOthers() {
+  for (const o of others.values()) { scene.remove(o.g); o.g.traverse(x => { if (x.material && x.material !== ghostMat && x.material.map) x.material.map.dispose(); }); }
+  others.clear();
+}
+const DELAY_MS = 150; // the others are drawn this far in the past, between two positions that already arrived
+function roomFrame() {
+  if (!roomRun) return;
+  const now = performance.now();
+  if (phase === 'play' && link && now - roomSentAt > 100) {
+    roomSentAt = now;
+    link.pos({ x: skier.position.x, d: -skier.position.z, y: skier.position.y - height(skier.position.x, -skier.position.z), r: skier.rotation.y, f: skier.rotation.x, o: skier.rotation.z });
+  }
+  const at = now - DELAY_MS;
+  for (const o of others.values()) {
+    const buf = o.buf;
+    if (!buf.length) continue;
+    let a = buf[0], b = buf[buf.length - 1];
+    for (let i = buf.length - 1; i > 0; i--) if (buf[i - 1].t <= at) { a = buf[i - 1]; b = buf[i]; break; }
+    const k = b.t > a.t ? clamp((at - a.t) / (b.t - a.t), 0, 1) : 1, L = (p, q) => p + (q - p) * k;
+    const x = L(a.x, b.x), d = L(a.d, b.d);
+    o.g.position.set(x, height(x, d) + L(a.y || 0, b.y || 0), -d);
+    o.g.rotation.set(L(a.f || 0, b.f || 0), b.r || 0, L(a.o || 0, b.o || 0), 'YXZ');
+    o.g.visible = now - b.t < 4000; // gone quiet: out of the race (or the connection)
+  }
+}
+function roomRunEnded(finished, score, dist) {
+  if (!link) return;
+  link.done(mode === 'daily' ? (finished ? st.finishMs : Math.floor(dist)) : score, mode === 'daily' ? !finished : true);
+  $('again').textContent = 'Back to the room';
+  renderOverRoom();
+}
+// the room on the result screen: who is still riding, who finished where
+function renderOverRoom() {
+  const box = $('overRoom');
+  box.hidden = !roomRun || !roomState;
+  if (box.hidden) return;
+  const r = roomState, list = $('overRoomList'); list.textContent = '';
+  const rows = r.state === 'results' ? r.results : r.players.filter(p => p.status !== 'lobby');
+  const sorted = r.state === 'results' ? rows : [...rows].sort((p, q) => (p.status === 'racing') - (q.status === 'racing') || (r.mode === 'daily' ? (p.out - q.out) || (p.value ?? 1e12) - (q.value ?? 1e12) : (q.value ?? -1) - (p.value ?? -1)));
+  sorted.forEach((p, i) => {
+    const li = document.createElement('li'); if (p.id === roomMe) li.className = 'me';
+    const rk = document.createElement('span'), nm = document.createElement('span'), v = document.createElement('small');
+    rk.textContent = i + 1; nm.textContent = p.name; v.textContent = p.status === 'racing' ? 'riding …' : roomValue(p, r.mode);
+    li.append(rk, nm, v); list.appendChild(li);
+  });
+}
+function backToRoom() {
+  roomRun = null; clearOthers();
+  toMenu(); openRoom();
+}
+let pendingRoom = null;
+$('roomBtn').onclick = () => openRoom();
+$('roomBack').onclick = () => { $('roomPanel').hidden = true; $('menu').hidden = false; };
+$('roomLeave').onclick = () => { if (link) link.leave(); link = null; roomState = null; roomRun = null; clearOthers(); roomMsg(''); renderRoom(); };
+const withLink = fn => roomOpening.then(() => { if (link) fn(link); });
+$('newDaily').onclick = () => withLink(l => l.create('daily'));
+$('newEndless').onclick = () => withLink(l => l.create('endless'));
+$('joinForm').onsubmit = e => { e.preventDefault(); const c = $('roomCodeInput').value.trim(); if (c) { roomMsg(''); withLink(l => l.join(c)); } };
+$('roomGo').onclick = () => { if (link) link.start(); };
+$('copyRoom').onclick = async () => {
+  if (!roomState) return;
+  const text = `Race me on Outski! Room ${roomState.code}: ${INVITE_BASE}/?room=${roomState.code}`;
+  try { await navigator.clipboard.writeText(text); roomMsg('Invite copied – send it to your friends.'); } catch (e) { roomMsg(text); }
+};
+{ // an invite link: outski.ch/?room=CODE opens the room once the game is ready
+  const code = new URLSearchParams(location.search).get('room');
+  if (code && /^[A-Za-z0-9]{4,8}$/.test(code)) apiReady.then(() => openRoom(code.toUpperCase()));
+}
 let friendBusy = false;
 async function friendDo(fn, okText) {
   if (friendBusy) return; friendBusy = true;
@@ -1026,7 +1204,8 @@ async function endRun(reason) {
   $('shareText').textContent = mode === 'daily' ? `🎿 Outski #${DAYNUM} – ${shareMain} – 🪙 ${st.coins}` : `🎿 Outski Endless – ${shareMain} – 🪙 ${st.coins}`;
   $('copy').textContent = 'Copy result';
   $('revive').hidden = true;
-  if (finished || st.revived) settleRun(); else offerRevive(); // a death can still be undone with an ad: settle later
+  if (roomRun) roomRunEnded(finished, score, dist);
+  if (finished || st.revived || roomRun) settleRun(); else offerRevive(); // a death can still be undone with an ad: settle later
 }
 
 // ---------- revive: watch an ad and keep going (once per run, daily and endless, no time penalty) ----------
@@ -1258,9 +1437,9 @@ function toMenu() {
 
 $('dailyBtn').onclick = () => requestStart('daily');
 $('endlessBtn').onclick = () => requestStart('endless');
-$('again').onclick = () => startRun(mode);
+$('again').onclick = () => (roomRun ? backToRoom() : startRun(mode));
 initAds();
-$('menuBtn').onclick = toMenu;
+$('menuBtn').onclick = () => (roomRun ? backToRoom() : toMenu());
 $('mute').onclick = toggleMute;
 $('tabDaily').onclick = () => { lbTab = 'daily'; renderBoard(); };
 $('tabEndless').onclick = () => { lbTab = 'endless'; renderBoard(); };
@@ -1290,9 +1469,10 @@ $('nameForm').onsubmit = async e => {
   }
   profile.name = n; LS.set('dd2:name', n);
   if (pendingFriends) { pendingFriends = false; $('namePanel').hidden = true; openFriends(); return; } // came from the friends panel
+  if (pendingRoom) { const c = pendingRoom; pendingRoom = null; $('namePanel').hidden = true; openRoom(c); return; } // came from a room
   if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); if (pendingBuy) { shopSel = pendingBuy; pendingBuy = null; shopAction(); } }
 };
-$('nameCancel').onclick = () => { pendingBuy = null; pendingFriends = false; $('namePanel').hidden = true; $('menu').hidden = false; };
+$('nameCancel').onclick = () => { pendingBuy = null; pendingFriends = false; pendingRoom = null; $('namePanel').hidden = true; $('menu').hidden = false; };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
@@ -1391,6 +1571,7 @@ function frame(nowT) {
     if (n >= 6) acc = 0;
   }
   updateChunkAnims(clock, st ? st.t : 0);
+  roomFrame();
   if (phase === 'over') {
     overT += dt;
     if (overReason !== 'finish') st.aD += st.aV * dt * (fall ? fall.ts : 1);

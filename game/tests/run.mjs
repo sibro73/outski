@@ -1017,6 +1017,73 @@ await test('friends: code, requests, friends leaderboard (REST backend)', async 
   }
 });
 
+await test('race rooms: lobby, countdown, the same map, the others drawn, result to the room (fake server)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const fake = route => {
+    const u = new URL(route.request().url()), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/friends') return json({ code: 'ABC234', friends: [], incoming: [], outgoing: [] });
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  // the room server: answers like RoomSocket, with Ben as the second rider
+  const got = [];
+  let sock = null;
+  const ben = { id: 'p2', name: 'Ben', look: { jacket: 'jacket-yellow', ride: 'ride-snowboard' }, connected: true, out: false };
+  const room = (state, extra = {}) => ({ t: 'room', code: 'TEST22', mode: 'endless', host: 'pid', state, round: state === 'lobby' ? 0 : 1, you: 'pid',
+    players: [{ id: 'pid', name: 'Tester', look: {}, status: state === 'race' ? 'racing' : 'lobby', connected: true, out: false }, { ...ben, status: state === 'race' ? 'racing' : 'lobby' }], results: [], ...extra });
+  const wsRoute = ws => {
+    sock = ws;
+    ws.onMessage(raw => {
+      const m = JSON.parse(raw); got.push(m);
+      const send = o => ws.send(JSON.stringify(o));
+      if (m.t === 'hello') send({ t: 'hello', you: 'pid' });
+      if (m.t === 'create') send(room('lobby'));
+      if (m.t === 'start') { send({ t: 'go', round: 1, mode: 'endless', seed: 'endless-12345', inMs: 400 }); send(room('race')); }
+    });
+  };
+  await page.route('**/api/**', fake);
+  await page.routeWebSocket('**/ws/rooms', wsRoute);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && document.getElementById('backendNote').textContent === 'Leaderboard live');
+    await ev(() => document.getElementById('roomBtn').click());
+    await ev(() => document.getElementById('newEndless').click());
+    await page.waitForFunction(() => document.getElementById('roomCode').textContent === 'TEST22');
+    const lobby = await ev(() => document.getElementById('roomPlayers').textContent);
+    assert(/Tester \(you\)/.test(lobby) && /Ben.*Add friend/.test(lobby), `lobby ${lobby}`);
+    await ev(() => document.getElementById('roomGo').click());
+    await page.waitForFunction(() => !document.getElementById('countdown').hidden);
+    await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 5000 });
+    const run = await ev(() => ({ seed: __dd.st.seed, mode: __dd.mode, tut: __dd.tut.on }));
+    assert(run.seed === 'endless-12345' && run.mode === 'endless' && !run.tut, `room run ${JSON.stringify(run)}`);
+    // Ben rides 20 m ahead: drawn on our slope, in his outfit, with a name tag
+    for (let k = 0; k < 6; k++) { const d = await ev(() => __dd.st.d); sock.send(JSON.stringify({ t: 'pos', id: 'p2', x: 1, d: d + 20, y: 0, r: 0 })); await page.waitForTimeout(60); }
+    const drawn = await ev(() => { let n = 0; __dd.scene.traverse(o => { if (o.isSprite && o.parent && o.parent.visible && o.parent !== __dd.scene) n++; }); return n; });
+    assert(drawn === 1, `Ben is not drawn (${drawn})`);
+    assert(got.some(m => m.t === 'pos' && typeof m.d === 'number'), 'our position was not sent');
+    // caught by the avalanche: the points go to the room, no revive, back to the room from the result screen
+    await ev(() => { __dd.ungod(); __dd.st.aD = __dd.st.d; });
+    await page.waitForFunction(() => __dd.phase === 'over');
+    for (let k = 0; k < 30 && !got.some(m => m.t === 'done'); k++) await page.waitForTimeout(50);
+    const done = got.find(m => m.t === 'done');
+    assert(done && done.out === true && typeof done.value === 'number', `done ${JSON.stringify(done)}`);
+    sock.send(JSON.stringify(room('results', { results: [{ ...ben, value: 999999, status: 'lobby' }, { id: 'pid', name: 'Tester', value: done.value, out: true }] })));
+    await page.waitForFunction(() => document.getElementById('overRoomList').textContent.includes('Ben'));
+    const over = await ev(() => ({ again: document.getElementById('again').textContent, revive: document.getElementById('revive').hidden }));
+    assert(over.again === 'Back to the room' && over.revive, `result screen ${JSON.stringify(over)}`);
+    await ev(() => document.getElementById('again').click());
+    await page.waitForFunction(() => !document.getElementById('roomPanel').hidden && document.getElementById('roomResults').textContent.includes('Ben'));
+    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, back in the room`;
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
+    await page.reload(); await page.waitForFunction(() => window.__dd); // offline again for the tests below
+  }
+});
+
 await test('bot riders: same ride for the same seed, on their leaderboard time, no crash, tricks', async () => {
   const r = await ev(FIN => {
     const D = __dd, ro = D.roster('daily').slice().sort((a, b) => a.final - b.final), map = D.dailySeed;

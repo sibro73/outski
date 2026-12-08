@@ -25,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Friends of the signed-in player (header X-Player-Token):
  * GET /api/friends (your code, friends, requests in and out), POST /api/friends {code} (send a request),
+ * POST /api/friends/player/{id} (send a request to a player you raced with),
  * POST /api/friends/{id}/accept, DELETE /api/friends/{id} (remove, decline or take back),
  * GET /api/friends/leaderboard/{daily|endless}?key= (you and your friends).
  */
@@ -54,6 +55,12 @@ public class FriendController {
     public FriendService.Overview request(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token,
                                           @Valid @RequestBody CodeRequest body) {
         return friends.requestByCode(me(token), body.code());
+    }
+
+    /** A request to a player you met, e.g. in a race room (no code needed). */
+    @PostMapping("/player/{id}")
+    public FriendService.Overview requestPlayer(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token, @PathVariable UUID id) {
+        return friends.request(me(token), id);
     }
 
     @PostMapping("/{id}/accept")
