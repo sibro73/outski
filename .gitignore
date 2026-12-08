@@ -4,3 +4,5 @@ dist/
 .vscode/
 *.log
 game/tests/.out/
+dist-crazygames/
+docs/crazygames/*.mp4
