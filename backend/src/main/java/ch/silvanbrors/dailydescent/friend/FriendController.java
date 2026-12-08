@@ -95,6 +95,7 @@ public class FriendController {
         return switch (mode) {
             case "daily" -> friends.daily(me, day(key));
             case "endless" -> friends.endless(me, key == null ? clock.currentWeek() : key);
+            case "rooms" -> friends.roomWins(me, key == null ? clock.currentWeek() : key);
             default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown mode");
         };
     }

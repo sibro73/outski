@@ -29,6 +29,8 @@ import org.springframework.stereotype.Service;
 public class RoomService {
 
     public static final int MAX_PLAYERS = 10;
+    static final int EMOTES = 6;              // the reactions in main.js EMOTES
+    static final long EMOTE_EVERY_MS = 700;
     static final int MAX_ROOMS = 500;
     static final long COUNTDOWN_MS = 3000;          // 3 · 2 · 1 · go
     static final long POS_EVERY_MS = 60;            // positions faster than that are dropped
@@ -67,7 +69,7 @@ public class RoomService {
         String status = "lobby"; // lobby: waits for the next round · racing · done
         Long value;              // daily: ms, endless: points
         boolean out;             // daily: did not finish
-        long lastPos, doneAt;
+        long lastPos, doneAt, lastEmote;
 
         Member(PlayerInfo p) {
             id = p.id();
@@ -235,6 +237,18 @@ public class RoomService {
         }
         r.lastActive = t;
         for (Member o : r.members.values()) if (!o.id.equals(player) && o.connected) outbox.send(o.id, out);
+    }
+
+    /** A quick reaction (one of EMOTES, by number) to everyone in the room; at most one every EMOTE_EVERY_MS. */
+    public synchronized void emote(UUID player, Object e) {
+        Room r = roomFor(player);
+        if (r == null || !(e instanceof Number n) || n.doubleValue() != n.intValue() || n.intValue() < 0 || n.intValue() >= EMOTES) return;
+        Member m = r.members.get(player);
+        long t = now();
+        if (t - m.lastEmote < EMOTE_EVERY_MS) return;
+        m.lastEmote = t;
+        Map<String, Object> out = Map.of("t", "emote", "id", player.toString(), "e", n.intValue());
+        for (Member o : r.members.values()) if (o.connected) outbox.send(o.id, out);
     }
 
     /** Your run ended: daily = time in ms (out: did not finish), endless = points. */

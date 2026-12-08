@@ -90,6 +90,24 @@ class RoomServiceTest {
     }
 
     @Test
+    void emotesGoToEveryoneButNotTooOften() {
+        var a = player("A"); var b = player("B");
+        String code = create(a, "endless");
+        rooms.join(b, code);
+        rooms.emote(a.id(), 3);
+        assertEquals(3, last(b.id(), "emote").get("e"));
+        assertEquals(a.id().toString(), last(a.id(), "emote").get("id"));
+        int before = sent.size();
+        rooms.emote(a.id(), 1);          // too soon
+        rooms.emote(b.id(), 9);          // no such emote
+        rooms.emote(b.id(), "x");
+        assertEquals(before, sent.size());
+        now += 800;
+        rooms.emote(a.id(), 1);
+        assertEquals(1, last(b.id(), "emote").get("e"));
+    }
+
+    @Test
     void aFinishedRaceIsCountedForEveryRiderAndTheWinner() {
         List<Object[]> told = new ArrayList<>();
         rooms.onRaceOver((riders, winner) -> told.add(new Object[] {riders, winner}));

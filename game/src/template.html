@@ -61,7 +61,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 .live i{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 0 0 rgba(227,38,47,.7);animation:beat 1.8s infinite}
 @keyframes beat{70%{box-shadow:0 0 0 9px rgba(227,38,47,0)}100%{box-shadow:0 0 0 0 rgba(227,38,47,0)}}
 .board{width:100%;margin-top:clamp(12px,3vh,30px);display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-.bhead{display:flex;justify-content:center;gap:26px}
+.bhead{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 22px}
 .bhead button{position:relative;border:0;background:none;padding:4px 0 7px;cursor:pointer;color:rgba(255,255,255,.55);font:800 15px/1 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;text-shadow:var(--shade)}
 .bhead button[aria-selected=true]{color:#fff}
 .bhead button[aria-selected=true]::after,.slots button[aria-pressed=true]::after{content:'';position:absolute;left:-2px;right:-2px;bottom:0;height:3px;background:var(--red);transform:skewX(-24deg)}
@@ -167,7 +167,15 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #toast p b{font:italic 800 26px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#ffd24a}
 #toast .act{font-size:18px;padding:7px 16px}
 /* watching the others after your run: a band at the bottom */
-#specBar{position:fixed;left:0;right:0;bottom:0;z-index:7;display:flex;align-items:center;justify-content:center;gap:16px;padding:46px 16px clamp(14px,3vh,26px);color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:linear-gradient(rgba(7,15,30,0),rgba(7,15,30,.55) 45%,rgba(7,15,30,.82))}
+#specBar{position:fixed;left:0;right:0;bottom:0;z-index:7;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px;padding:46px 16px clamp(14px,3vh,26px);color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:linear-gradient(rgba(7,15,30,0),rgba(7,15,30,.55) 45%,rgba(7,15,30,.82))}
+.emotes{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 4px;margin:12px 0 0}
+.emotes button{border:0;background:none;cursor:pointer;padding:3px 6px;font:26px/1 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif;filter:drop-shadow(0 2px 6px rgba(5,12,24,.45));transition:transform .12s}
+.emotes button:hover,.emotes button:focus-visible{transform:scale(1.25) rotate(-6deg)}.emotes button:active{transform:scale(.9)}
+#specBar .emotes{margin:0}
+#emoteFeed{position:fixed;right:clamp(12px,3vw,32px);top:26%;z-index:9;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+#emoteFeed div{color:#fff;font:italic 800 19px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.04em;text-shadow:0 1px 2px rgba(5,12,24,.6),0 3px 18px rgba(5,12,24,.55);animation:emoteIn 3s both}
+#emoteFeed div i{font:normal 30px/1 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif;margin-left:8px;vertical-align:middle}
+@keyframes emoteIn{0%{opacity:0;transform:translateX(24px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
 #specBar .arr{position:relative;isolation:isolate;width:48px;height:44px;border:0;background:none;color:#fff;font:800 20px Barlow,sans-serif;cursor:pointer}
 #specBar .arr::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-13deg);border:2px solid rgba(255,255,255,.85)}
 #specBar .who{min-width:200px;text-align:center}
@@ -411,6 +419,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
       <div class="bhead" role="tablist" aria-label="Leaderboard">
         <button id="tabDaily" role="tab" aria-selected="true">Today</button>
         <button id="tabEndless" role="tab" aria-selected="false">Endless · week</button>
+        <button id="tabRooms" role="tab" aria-selected="false" hidden>Room wins</button>
       </div>
       <div class="scope" role="group" aria-label="Whose results">
         <button id="scopeAll" aria-pressed="true">Everyone</button><button id="scopeFriends" aria-pressed="false">Friends<i id="friendBadge" hidden></i></button>
@@ -474,7 +483,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   </div>
 </section>
 <div id="toast" hidden role="alertdialog" aria-live="polite"><p id="toastText"></p><button class="act ok" type="button" id="toastYes">Accept</button><button class="act no" type="button" id="toastNo">✕</button></div>
-<div id="specBar" hidden><button class="arr" type="button" id="specPrev" aria-label="Previous rider">◀</button><div class="who"><b id="specName"></b><small id="specState"></small><div id="specInfo"></div></div><button class="arr" type="button" id="specNext" aria-label="Next rider">▶</button><button class="act" type="button" id="specBack">Results (Esc)</button></div>
+<div id="specBar" hidden><button class="arr" type="button" id="specPrev" aria-label="Previous rider">◀</button><div class="who"><b id="specName"></b><small id="specState"></small><div id="specInfo"></div></div><button class="arr" type="button" id="specNext" aria-label="Next rider">▶</button><button class="act" type="button" id="specBack">Results (Esc)</button><div class="emotes" aria-label="React (keys 1–6)"></div></div>
 <p id="specHint" hidden>← → other rider · drag to look around · scroll to zoom</p>
 
 <section id="roomPanel" hidden aria-label="Play with friends">
@@ -497,6 +506,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
       <h3>Riders <span id="roomCount">1 / 10</span></h3>
       <ul id="roomPlayers" class="rlist"></ul>
       <div id="roomInviteBox" hidden><h3>Invite friends</h3><ul id="roomInvite" class="rlist"></ul></div>
+      <div class="emotes" aria-label="React (keys 1–6)"></div>
       <button class="slant big" type="button" id="roomGo">Start race</button>
     </div>
     <p class="msg" id="roomMsg" role="status"></p>
@@ -504,6 +514,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   </div>
 </section>
 <div id="countdown" hidden aria-live="assertive"></div>
+<div id="emoteFeed" aria-live="polite"></div>
 
 <section id="over" hidden aria-label="Result">
   <h2 id="overTitle">Finished!</h2>
@@ -511,9 +522,10 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   <p id="overSub"></p>
   <p id="overRank"></p>
   <p class="row"><i class="coin"></i><span id="overCoins">0</span><small>coins</small></p>
-  <div id="overRoom" hidden><h3>Room</h3><ol id="overRoomList"></ol></div>
+  <div id="overRoom" hidden><h3 id="overRoomHead">Room</h3><ol id="overRoomList"></ol><div class="emotes" aria-label="React (keys 1–6)"></div></div>
   <div class="acts">
     <button class="slant green" id="revive" hidden>▶ Watch an ad &amp; keep going (C)</button>
+    <button class="slant green" id="rematch" hidden>Race again</button>
     <button class="slant ghost" id="watchBtn" hidden>Watch the race</button>
     <button class="slant" id="again">Again (any key)</button>
   </div>
