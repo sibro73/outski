@@ -38,12 +38,15 @@ dd:
     time-over-duration-ms: 1000
     # reported run duration vs. server time since /start: may be this much longer (latency) ...
     clock-slack-ms: 3000
-    # ... and at most this much shorter (intro, tutorial in slow motion, a watched ad, a slow server)
-    max-idle-ms: 900000
+    # ... and at most this much shorter (intro, tutorial in slow motion, a watched ad, a slow server, a pause or a tab
+    # left in the background: the game stops its clock then). As long as a run is valid (session-ttl).
+    max-idle-ms: 7200000
     session-ttl: 2h
     max-open-runs: 3
-    # daily runs one player can start per day: plenty for people (~75 min of riding), too few for a self-tuning bot
-    max-daily-starts: ${MAX_DAILY_STARTS:100}
+    # daily runs per player and day that lasted at least counted-run-ms: plenty for people (~75 min of riding), too few
+    # for a self-tuning bot. Quick restarts (R, "again" after an early crash) do not count.
+    max-daily-runs: ${MAX_DAILY_RUNS:100}
+    counted-run-ms: 30000
     # runs for yesterday / last week can still be started this long after midnight UTC (tabs opened before)
     key-grace: 30m
     # endless and coins

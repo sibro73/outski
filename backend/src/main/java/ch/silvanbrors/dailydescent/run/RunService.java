@@ -78,8 +78,8 @@ public class RunService {
             log.warn("Rejected start: player {} ({}): {} {} is not open", player.getId(), player.getName(), mode, key);
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, REJECTED);
         }
-        if (mode.equals("daily") && sessions.countStarts(player.getId(), mode, key) >= limits.maxDailyStarts()) {
-            log.warn("Rejected start: player {} ({}) already started {} daily runs on {}", player.getId(), player.getName(), limits.maxDailyStarts(), key);
+        if (mode.equals("daily") && countedRuns(player, mode, key) >= limits.maxDailyRuns()) {
+            log.warn("Rejected start: player {} ({}) already rode {} daily runs on {}", player.getId(), player.getName(), limits.maxDailyRuns(), key);
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "That's all runs for today, come back tomorrow");
         }
         // at most maxOpenRuns open runs: drop the oldest (a quick "again" while a result is still on its way keeps working)
@@ -87,6 +87,13 @@ public class RunService {
         int drop = openRuns.size() - limits.maxOpenRuns() + 1;
         if (drop > 0) sessions.drop(openRuns.subList(0, drop).stream().map(RunSession::getId).toList());
         return sessions.save(new RunSession(player, mode, key, now)).getId();
+    }
+
+    /** Submitted runs that lasted at least countedRunMs: restarting after an early crash is free. */
+    private long countedRuns(Player player, String mode, String key) {
+        return sessions.findFinished(player.getId(), mode, key).stream()
+                .filter(s -> Duration.between(s.getStartedAt(), s.getFinishedAt()).toMillis() >= limits.countedRunMs())
+                .count();
     }
 
     // A rejected result still uses up its run, so the same run cannot be retried with other numbers.

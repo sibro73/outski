@@ -94,7 +94,7 @@ class AntiCheatTest {
         at(t0);
         String token = createPlayer("Sleeper");
         String runId = startRun(token, "daily", today());
-        at(t0.plusSeconds(20 * 60)); // 45 s run, but 20 minutes since the start: more than intro, tutorial and an ad
+        at(t0.plusSeconds(3 * 3600)); // 45 s run, but 3 hours since the start: more than any pause (a 20 min pause is fine, BotCheckTest)
         submit(token, "daily", runId, 45_000, 960, 0, 45_000).andExpect(status().isUnprocessableEntity());
     }
 

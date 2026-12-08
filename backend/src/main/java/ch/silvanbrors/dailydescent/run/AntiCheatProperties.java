@@ -13,10 +13,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param timeOverDurationMs a daily time may be this much longer than the reported run duration (rounding)
  * @param clockSlackMs       the reported run duration may exceed the server's time since /start by this much
  * @param maxIdleMs          the server's time since /start may exceed the reported run duration by at most this much
- *                           (intro, tutorial in slow motion, a watched ad, waiting for the server)
+ *                           (intro, tutorial in slow motion, a watched ad, waiting for the server, a pause)
  * @param sessionTtl         a run must be submitted within this time after its start
  * @param maxOpenRuns        open runs per player; a new start drops the oldest ones above this
- * @param maxDailyStarts     daily runs a player can start per day (bots need hundreds to tune themselves)
+ * @param maxDailyRuns       daily runs per player and day that lasted at least {@code countedRunMs} (bots ride
+ *                           hundreds of whole runs to tune themselves); quick restarts do not count
+ * @param countedRunMs       a run counts for maxDailyRuns from this long (server time from start to result)
  * @param keyGrace           after midnight UTC (or the start of a new week) runs for the previous day/week can still
  *                           be started this long, for tabs that were opened before
  * @param speedFactor        average speed over a run may exceed the top speed by this factor (steep parts, boosts)
@@ -35,7 +37,8 @@ public record AntiCheatProperties(
         long maxIdleMs,
         Duration sessionTtl,
         int maxOpenRuns,
-        int maxDailyStarts,
+        int maxDailyRuns,
+        long countedRunMs,
         Duration keyGrace,
         double speedFactor,
         long distanceSlackM,
