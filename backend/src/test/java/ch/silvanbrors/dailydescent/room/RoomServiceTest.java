@@ -90,6 +90,64 @@ class RoomServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void quickRacesFillUpStartByThemselvesAndComputerRidersNeverWin() {
+        List<Integer> asked = new ArrayList<>();
+        rooms.setBots((n, exclude) -> {
+            asked.add(n);
+            List<RoomService.BotRun> out = new ArrayList<>();
+            for (int i = 0; i < n; i++) out.add(new RoomService.BotRun("Bot" + i, Map.of("jacket", "jacket-red"), 40_000 + 10_000L * i, "dHJhY2U="));
+            return out;
+        });
+        List<Object[]> told = new ArrayList<>();
+        rooms.onRaceOver((riders, winner) -> told.add(new Object[] {riders, winner}));
+        var a = player("A"); var b = player("B");
+        rooms.quick(a);
+        Map<String, Object> room = last(a.id(), "room");
+        assertEquals(true, room.get("pub"));
+        assertEquals(RoomService.PUBLIC_FIRST_MS, ((Number) room.get("startsIn")).longValue());
+        rooms.quick(b); // the same quick race
+        assertEquals(room.get("code"), last(b.id(), "room").get("code"));
+        rooms.start(a.id());
+        assertEquals("A quick race starts by itself", last(a.id(), "error").get("message"));
+        rooms.kick(a.id(), b.id().toString());
+        assertEquals(2, list(last(a.id(), "room"), "players").size());
+
+        now += RoomService.PUBLIC_FIRST_MS;
+        rooms.tick();
+        Map<String, Object> go = last(a.id(), "go");
+        assertNotNull(go);
+        assertEquals(List.of(4), asked); // 6 riders: 2 people + 4 computer riders
+        assertEquals(4, ((List<Object>) go.get("bots")).size());
+        List<Map<String, Object>> players = list(last(b.id(), "room"), "players");
+        assertEquals(6, players.size());
+        assertTrue(players.stream().noneMatch(p -> p.containsKey("bot")), "computer riders look like everyone else");
+
+        now += RoomService.COUNTDOWN_MS + 40_000;
+        rooms.tick(); // Bot0 is in after 40 s
+        assertEquals(1L, list(last(a.id(), "room"), "players").stream().filter(p -> "done".equals(p.get("status"))).count());
+        rooms.done(a.id(), 45_000, false);
+        rooms.done(b.id(), 0, true); // the people are done: the race is over, the computer riders get their times
+        List<Map<String, Object>> results = list(last(a.id(), "room"), "results");
+        assertEquals(6, results.size());
+        assertEquals("Bot0", results.get(0).get("name"));
+        assertEquals("A", results.get(1).get("name"));
+        assertEquals(List.of(a.id(), b.id()), told.get(0)[0]); // only people count
+        assertNull(told.get(0)[1]); // a computer rider was fastest: nobody wins
+
+        // the next round starts by itself, with new computer riders
+        rooms.tick();
+        assertEquals(RoomService.PUBLIC_NEXT_MS, ((Number) last(a.id(), "room").get("startsIn")).longValue());
+        now += RoomService.PUBLIC_NEXT_MS;
+        rooms.tick();
+        assertEquals(2, ((Number) last(a.id(), "go").get("round")).intValue());
+        assertEquals(6, list(last(a.id(), "room"), "players").size());
+        // everybody leaves: the room is gone, computer riders do not keep it
+        rooms.leave(a.id()); rooms.leave(b.id());
+        assertEquals(0, rooms.roomCount());
+    }
+
+    @Test
     void emotesGoToEveryoneButNotTooOften() {
         var a = player("A"); var b = player("B");
         String code = create(a, "endless");

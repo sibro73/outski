@@ -42,6 +42,7 @@ export function roomLink({ base, token, on }) {
   return {
     create: mode => { queue = []; act({ t: 'create', mode }); },
     join: c => { queue = []; act({ t: 'join', code: String(c).trim().toUpperCase() }); },
+    quick: () => { queue = []; act({ t: 'quick' }); }, // a quick race: the server picks the room
     start: () => send({ t: 'start' }),
     kick: id => send({ t: 'kick', id }),
     invite: id => send({ t: 'invite', id }),

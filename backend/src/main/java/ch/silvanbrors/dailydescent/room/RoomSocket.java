@@ -44,12 +44,13 @@ public class RoomSocket extends TextWebSocketHandler implements RoomService.Outb
     private final ObjectMapper json = new ObjectMapper();
     private final Map<UUID, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
-    public RoomSocket(RoomService rooms, PlayerService players, ShopService shop, FriendService friends, PlayerStats stats) {
+    public RoomSocket(RoomService rooms, PlayerService players, ShopService shop, FriendService friends, PlayerStats stats, TraceBots bots) {
         this.rooms = rooms;
         this.players = players;
         this.shop = shop;
         this.friends = friends;
         rooms.setOutbox(this);
+        rooms.setBots(bots); // computer riders for quick races
         rooms.onRaceOver(stats::roomRace); // races and wins for the stats card
     }
 
@@ -78,6 +79,7 @@ public class RoomSocket extends TextWebSocketHandler implements RoomService.Outb
         switch (type) {
             case "create" -> rooms.create(me, String.valueOf(m.get("mode")));
             case "join" -> rooms.join(me, String.valueOf(m.get("code")));
+            case "quick" -> rooms.quick(me);
             case "start" -> rooms.start(id);
             case "kick" -> rooms.kick(id, String.valueOf(m.get("id")));
             case "invite" -> invite(id, m.get("id"));

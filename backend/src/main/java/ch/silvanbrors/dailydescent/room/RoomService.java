@@ -38,6 +38,10 @@ public class RoomService {
     static final long GONE_AFTER_MS = 60_000;       // a lost connection keeps the seat this long
     static final long IDLE_ROOM_MS = 2 * 3600_000L; // rooms without anything happening are closed
     static final long INVITE_MS = 10 * 60_000L;     // a room invite is shown this long
+    static final int PUBLIC_RIDERS = 6;             // a quick race is filled up to this many riders with computer riders
+    static final long PUBLIC_FIRST_MS = 20_000;     // a new quick race starts this long after its first rider came in
+    static final long PUBLIC_FULL_MS = 5_000;       // … or this soon once PUBLIC_RIDERS people are in
+    static final long PUBLIC_NEXT_MS = 15_000;      // the next round after the results
     static final Map<String, Long> RACE_LIMIT_MS = Map.of("daily", 5 * 60_000L, "endless", 45 * 60_000L);
     private static final String CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     /**
@@ -52,6 +56,15 @@ public class RoomService {
     }
 
     public record PlayerInfo(UUID id, String name, Map<String, String> look) {
+    }
+
+    /** A computer rider for a quick race: a real run (trace.js, base64) ridden again under a made-up name. */
+    public record BotRun(String name, Map<String, String> look, long ms, String trace) {
+    }
+
+    /** Where the computer riders come from (TraceBots); never a run of the given players. */
+    public interface BotSource {
+        List<BotRun> pick(int n, java.util.Collection<UUID> exclude);
     }
 
     /** An invite into a room, for the popup of the invited friend. */
@@ -70,6 +83,8 @@ public class RoomService {
         Long value;              // daily: ms, endless: points
         boolean out;             // daily: did not finish
         long lastPos, doneAt, lastEmote;
+        boolean bot;             // a computer rider (quick races): looks like everyone else to the players
+        long botMs;              // its finish time
 
         Member(PlayerInfo p) {
             id = p.id();
@@ -87,6 +102,9 @@ public class RoomService {
         String seed;
         long raceStart, lastActive;
         List<Map<String, Object>> results = List.of();
+        boolean pub;             // a quick race: anyone can be put in, it starts by itself, no host powers
+        long autoStartAt;        // quick race: when the next round starts (0: not planned)
+        List<Map<String, Object>> botRuns = List.of(); // the computer riders' runs of this round, for the go message
 
         Room(String code, String mode) {
             this.code = code;
@@ -100,6 +118,7 @@ public class RoomService {
     private final SecureRandom random = new SecureRandom();
     private final LongSupplier clock;
     private Outbox outbox = (p, m) -> { };
+    private BotSource bots = (n, exclude) -> List.of();
     /** Told when a race is over: who rode it and who won (null: nobody, e.g. a daily where all crashed). */
     private java.util.function.BiConsumer<List<UUID>, UUID> raceOver = (riders, winner) -> { };
 
@@ -114,6 +133,10 @@ public class RoomService {
 
     public void setOutbox(Outbox outbox) {
         this.outbox = outbox;
+    }
+
+    public void setBots(BotSource bots) {
+        this.bots = bots;
     }
 
     public void onRaceOver(java.util.function.BiConsumer<List<UUID>, UUID> raceOver) {
@@ -137,6 +160,31 @@ public class RoomService {
         broadcastRoom(r);
     }
 
+    /** Quick race: into the fullest open quick race that has a seat, or a new one (today's daily mountain). */
+    public synchronized void quick(PlayerInfo p) {
+        Room mine = roomFor(p.id());
+        if (mine != null && mine.pub) { join(p, mine.code); return; }
+        Room best = null;
+        for (Room r : rooms.values()) {
+            if (!r.pub || r.state == State.RACE || humans(r) >= MAX_PLAYERS) continue;
+            if (best == null || humans(r) > humans(best)) best = r;
+        }
+        if (best != null) { join(p, best.code); return; }
+        if (rooms.size() >= MAX_ROOMS) { error(p.id(), "Too many rooms right now, try again later"); return; }
+        leave(p.id());
+        String code;
+        do code = randomCode(); while (rooms.containsKey(code));
+        Room r = new Room(code, "daily");
+        r.pub = true;
+        r.host = p.id();
+        r.members.put(p.id(), new Member(p));
+        r.lastActive = now();
+        r.autoStartAt = now() + PUBLIC_FIRST_MS;
+        rooms.put(code, r);
+        roomOf.put(p.id(), code);
+        broadcastRoom(r);
+    }
+
     public synchronized void join(PlayerInfo p, String rawCode) {
         String code = rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.ROOT);
         Room r = rooms.get(code);
@@ -147,13 +195,14 @@ public class RoomService {
             m.name = p.name();
             m.look = p.look();
         } else {
-            if (r.members.size() >= MAX_PLAYERS) { error(p.id(), "This room is full (" + MAX_PLAYERS + " players)"); return; }
+            if (humans(r) >= MAX_PLAYERS) { error(p.id(), "This room is full (" + MAX_PLAYERS + " players)"); return; }
             if (!code.equals(roomOf.get(p.id()))) leave(p.id());
             r.members.put(p.id(), new Member(p));
             roomOf.put(p.id(), code);
         }
         r.lastActive = now();
         dismissInvite(p.id(), code);
+        if (r.pub && r.state != State.RACE && humans(r) >= PUBLIC_RIDERS) r.autoStartAt = Math.min(r.autoStartAt, now() + PUBLIC_FULL_MS);
         broadcastRoom(r);
         if (r.state == State.RACE && r.members.get(p.id()).status.equals("racing")) {
             outbox.send(p.id(), go(r, Math.max(0, r.raceStart - now()))); // reconnected mid-race: the race details again
@@ -165,8 +214,8 @@ public class RoomService {
         Room r = code == null ? null : rooms.get(code);
         if (r == null) return;
         r.members.remove(player);
-        if (r.members.isEmpty()) { rooms.remove(code); return; }
-        if (player.equals(r.host)) r.host = r.members.keySet().iterator().next();
+        if (humans(r) == 0) { rooms.remove(code); return; }
+        if (player.equals(r.host)) r.host = r.members.values().stream().filter(m -> !m.bot).findFirst().orElseThrow().id;
         r.lastActive = now();
         if (r.state == State.RACE && raceOver(r)) finishRace(r);
         broadcastRoom(r);
@@ -188,19 +237,40 @@ public class RoomService {
     public synchronized void start(UUID player) {
         Room r = roomFor(player);
         if (r == null) return;
+        if (r.pub) { error(player, "A quick race starts by itself"); return; }
         if (!player.equals(r.host)) { error(player, "Only the host can start"); return; }
         if (r.state == State.RACE) { error(player, "The race is already on"); return; }
+        startRace(r);
+    }
+
+    private void startRace(Room r) {
         r.round++;
         r.seed = r.mode.equals("endless") ? "endless-" + random.nextInt(1_000_000_000) : null;
         r.state = State.RACE;
         r.raceStart = now() + COUNTDOWN_MS;
         r.lastActive = now();
         r.results = List.of();
+        r.members.values().removeIf(m -> m.bot); // new computer riders every round
         for (Member m : r.members.values()) {
             m.status = m.connected ? "racing" : "lobby";
             m.value = null;
             m.out = false;
             m.doneAt = 0;
+        }
+        r.autoStartAt = 0;
+        r.botRuns = List.of();
+        if (r.pub) {
+            long riding = r.members.values().stream().filter(m -> m.status.equals("racing")).count();
+            List<BotRun> picked;
+            try { picked = bots.pick((int) Math.max(0, PUBLIC_RIDERS - riding), new ArrayList<>(r.members.keySet())); } catch (RuntimeException e) { picked = List.of(); }
+            List<Map<String, Object>> runs = new ArrayList<>();
+            for (BotRun b : picked) {
+                Member m = new Member(new PlayerInfo(UUID.randomUUID(), b.name(), b.look()));
+                m.bot = true; m.botMs = b.ms(); m.status = "racing";
+                r.members.put(m.id, m);
+                runs.add(Map.of("id", m.id.toString(), "trace", b.trace()));
+            }
+            r.botRuns = runs;
         }
         Map<String, Object> go = go(r, COUNTDOWN_MS);
         for (Member m : r.members.values()) if (m.status.equals("racing")) outbox.send(m.id, go);
@@ -211,7 +281,7 @@ public class RoomService {
     public synchronized void kick(UUID host, String target) {
         Room r = roomFor(host);
         if (r == null) return;
-        if (!host.equals(r.host)) { error(host, "Only the host can remove players"); return; }
+        if (r.pub || !host.equals(r.host)) { error(host, "Only the host can remove players"); return; }
         UUID id;
         try { id = UUID.fromString(String.valueOf(target)); } catch (IllegalArgumentException e) { return; }
         if (id.equals(host) || !r.members.containsKey(id)) return;
@@ -295,12 +365,21 @@ public class RoomService {
 
     // ---------- housekeeping ----------
 
-    @Scheduled(fixedRate = 5000)
+    @Scheduled(fixedRate = 1000)
     public synchronized void tick() {
         long t = now();
         invites.values().forEach(m -> m.values().removeIf(i -> t - i.at() > INVITE_MS || !rooms.containsKey(i.code())));
         invites.values().removeIf(Map::isEmpty);
         for (Room r : new ArrayList<>(rooms.values())) {
+            if (r.state == State.RACE && r.pub) {
+                boolean changed = false;
+                for (Member m : r.members.values()) if (m.bot && m.status.equals("racing") && t >= r.raceStart + m.botMs) { botDone(m, t); changed = true; }
+                if (changed) broadcastRoom(r);
+            }
+            if (r.pub && r.state != State.RACE && humans(r) > 0) {
+                if (r.autoStartAt == 0) { r.autoStartAt = t + PUBLIC_NEXT_MS; broadcastRoom(r); }
+                else if (t >= r.autoStartAt && r.members.values().stream().anyMatch(m -> !m.bot && m.connected)) startRace(r);
+            }
             if (r.state == State.RACE && t - r.raceStart > RACE_LIMIT_MS.get(r.mode)) {
                 for (Member m : r.members.values()) if (m.status.equals("racing")) { m.status = "done"; m.out = true; }
                 finishRace(r);
@@ -321,11 +400,16 @@ public class RoomService {
     // ---------- inside ----------
 
     private boolean raceOver(Room r) {
-        return r.members.values().stream().noneMatch(m -> m.status.equals("racing"));
+        return r.members.values().stream().noneMatch(m -> !m.bot && m.status.equals("racing"));
+    }
+
+    private void botDone(Member m, long t) {
+        m.status = "done"; m.value = m.botMs; m.out = false; m.doneAt = t;
     }
 
     private void finishRace(Room r) {
         r.state = State.RESULTS;
+        for (Member m : r.members.values()) if (m.bot && m.status.equals("racing")) botDone(m, now());
         boolean daily = r.mode.equals("daily");
         Comparator<Member> order = daily
                 ? Comparator.<Member, Boolean>comparing(m -> m.out || m.value == null).thenComparing(m -> m.value == null ? Long.MAX_VALUE : m.value)
@@ -333,9 +417,9 @@ public class RoomService {
         List<Map<String, Object>> rows = new ArrayList<>();
         r.members.values().stream().filter(m -> m.status.equals("done")).sorted(order).forEach(m -> rows.add(row(m)));
         r.results = rows;
-        List<UUID> riders = r.members.values().stream().filter(m -> m.status.equals("done")).map(m -> m.id).toList();
+        List<UUID> riders = r.members.values().stream().filter(m -> !m.bot && m.status.equals("done")).map(m -> m.id).toList();
         Member first = r.members.values().stream().filter(m -> m.status.equals("done")).sorted(order).findFirst().orElse(null);
-        UUID winner = first == null || first.value == null || (daily && first.out) ? null : first.id;
+        UUID winner = first == null || first.bot || first.value == null || (daily && first.out) ? null : first.id; // beaten by a computer rider: no win
         try { raceOver.accept(riders, winner); } catch (RuntimeException e) { /* stats only: never stop the room */ }
         for (Member m : r.members.values()) if (m.status.equals("done")) m.status = "lobby";
     }
@@ -347,14 +431,16 @@ public class RoomService {
         go.put("mode", r.mode);
         if (r.seed != null) go.put("seed", r.seed);
         go.put("inMs", inMs);
+        if (!r.botRuns.isEmpty()) go.put("bots", r.botRuns);
         return go;
     }
 
     private void broadcastRoom(Room r) {
         for (Member m : r.members.values()) {
-            if (!m.connected) continue;
+            if (!m.connected || m.bot) continue;
             Map<String, Object> msg = new LinkedHashMap<>();
             msg.put("t", "room");
+            if (r.pub) { msg.put("pub", true); if (r.autoStartAt > 0 && r.state != State.RACE) msg.put("startsIn", Math.max(0, r.autoStartAt - now())); }
             msg.put("code", r.code);
             msg.put("mode", r.mode);
             msg.put("host", r.host.toString());
@@ -377,6 +463,10 @@ public class RoomService {
         if (m.value != null) p.put("value", m.value);
         p.put("out", m.out);
         return p;
+    }
+
+    private static int humans(Room r) {
+        return (int) r.members.values().stream().filter(m -> !m.bot).count();
     }
 
     private Room roomFor(UUID player) {
