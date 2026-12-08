@@ -897,11 +897,11 @@ await test('mock leaderboard: new seeded riders, good but beatable, real results
     return { n: m1.length, all: roster.length, early: roster.filter(x => x.arrive < 0.05).length, same: JSON.stringify(m1) === JSON.stringify(m2), names: new Set(roster.map(x => x.name)).size, best: m1[0].value, finalBest: Math.round(finalBest), worst: m1[m1.length - 1].value, run,
       k, real: merged.findIndex(x => x.name === 'RealRider'), gone: !merged.some(x => x.name === m3[k].name), kept: merged.some(x => x.name === m3[k + 1].name), total: merged.length, n3: m3.length, eBest: e[0] && e[0].value };
   });
-  assert(r.same && r.all === 60 && r.names === 60 && r.early >= 3 && r.n >= 5 && r.n <= 60, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
+  assert(r.same && r.all === 100 && r.names === 100 && r.early >= 3 && r.n >= 5 && r.n <= 100, `mocks not stable, names repeat or nobody early ${JSON.stringify(r)}`);
   assert(r.run > 0 && r.run > r.finalBest && r.run < r.finalBest * 1.2, `by the evening the best mock should be clearly faster than a clean run without boosts, but in reach ${JSON.stringify(r)}`);
   assert(r.worst > r.best * 1.05, `mocks should spread out ${JSON.stringify(r)}`);
   assert(r.real === r.k && r.gone && r.kept && r.total === r.n3, `a better real result should replace the mock below it ${JSON.stringify(r)}`);
-  return `${r.n} of 60 mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
+  return `${r.n} of ${r.all} mocks here now, ${(r.best / 1000).toFixed(2)}–${(r.worst / 1000).toFixed(2)} s (evening best ${(r.finalBest / 1000).toFixed(2)}), clean bot run ${(r.run / 1000).toFixed(2)} s; endless best now ${r.eBest}`;
 });
 
 await test('run trace: 20 Hz positions and events, small, decodes back to the run', async () => {
@@ -943,8 +943,11 @@ await test('mocks.js runs in Node (no DOM, no three.js) and gives the same board
   assert(same(daily, inGame.daily) && same(endless, inGame.endless) && Math.abs(M.cleanRunTime(M.TODAY) - inGame.clean) < 1e-9, 'Node and game disagree about the mock riders');
   // the board at the end of the day: every mock is there (late ones may still be a little off their final time)
   const final = M.mockRows('daily', M.TODAY, 1);
-  assert(final.length === 60 && final.every((r, i) => r.value >= Math.round(daily.find(x => x.name === r.name).final) && (!i || r.value >= final[i - 1].value)), 'end-of-day board incomplete or unsorted');
-  return `same 60 daily / 50 endless riders in Node, final best ${(final[0].value / 1000).toFixed(2)} s`;
+  const size = Math.min(100, M.dailyRiders(M.TODAY, 1));
+  assert(final.length === size && final.every((r, i) => r.value >= Math.round(daily.find(x => x.name === r.name).final) && (!i || r.value >= final[i - 1].value)), 'end-of-day board incomplete or unsorted');
+  const totals = [...Array(60)].map((_, i) => M.dailyRiders(new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10), 1));
+  assert(Math.min(...totals) < 300 && Math.max(...totals) > 1000 && new Set(totals).size > 50, `riders per day hardly vary: ${totals}`);
+  return `same 100 daily / 50 endless riders in Node, board ${size} today, ${Math.min(...totals)}–${Math.max(...totals)} riders a day, final best ${(final[0].value / 1000).toFixed(2)} s`;
 });
 
 await test('a finished run is submitted with its trace (REST backend)', async () => {

@@ -11,7 +11,7 @@ import RULES from '../../rules.json';
 
 // the daily map of a day (YYYY-MM-DD) comes from the date and rules.json dailySeed
 const dailySeed = day => RULES.dailySeed.replace('{date}', day);
-const MOCK_N = { daily: 60, endless: 50 };
+const MOCK_N = { daily: 100, endless: 50 };
 const _mockRoster = {};
 function cleanRunTime(day) { // seconds for a day's daily course at the speed limit all the way (start at 12 m/s like a real run)
   const keep = world; setWorld(makeWorld(dailySeed(day), true));
@@ -83,22 +83,33 @@ function mockRoster(m, key) {
   _mockRoster[m] = { key, list };
   return list;
 }
-// the mocks on the board when share f (0..1) of the day / week has passed; f = 1: the final board
+// MOCK DATA: how many people rode the daily of a day (key YYYY-MM-DD) once share f of it has passed. A seeded total for
+// the day, different every day: mostly a few hundred, now and then over 1'000, a bit more on weekends; through the day it
+// grows from a tenth of it. The daily board shows that many riders (at most 100).
+function dailyRiders(key, f) {
+  const u = rngFor('riders2:' + key)(), wd = new Date(key + 'T12:00:00Z').getUTCDay();
+  const peak = 110 * Math.exp(2.55 * u) * (wd === 0 || wd === 6 ? 1.25 : 1), start = Math.max(15, peak * 0.1);
+  return Math.round(start + (peak - start) * clamp(f, 0, 1));
+}
+// the mocks on the board when share f (0..1) of the day / week has passed; f = 1: the final board. Daily: as many as
+// rode so far (dailyRiders, at most 100), the earliest arrivals first
 function mockRows(m, key, f) {
   const rows = [];
-  for (const x of mockRoster(m, key)) {
-    if (x.arrive > f) continue; // not here yet
+  const roster = mockRoster(m, key), daily = m === 'daily';
+  const here = daily ? new Set(roster.slice().sort((a, b) => a.arrive - b.arrive).slice(0, Math.min(roster.length, dailyRiders(key, f)))) : null;
+  for (const x of roster) {
+    if (daily ? !here.has(x) : x.arrive > f) continue; // not here yet
     const left = clamp(1 - (f - x.arrive) / x.grow, 0, 1); // still improving: right after arriving they are 6% / 40% off
     rows.push({ name: x.name, mock: true, me: false, value: Math.round(m === 'daily' ? x.final * (1 + 0.06 * left) : x.final * (1 - 0.4 * left)) });
   }
   return rows.sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value);
 }
-// real results [{name, value, …}] plus the mocks they did not overwrite, best first, top 100
-function withMocks(m, real, mocksNow) {
+// real results [{name, value, …}] plus the mocks they did not overwrite, best first, top `limit` (100)
+function withMocks(m, real, mocksNow, limit = 100) {
   const beats = m === 'daily' ? (a, b) => a < b : (a, b) => a > b, names = new Set(real.map(r => r.name.toLowerCase()));
   const mocks = mocksNow.filter(x => !names.has(x.name.toLowerCase())); // never twice the same name
   for (const r of real) { const k = mocks.findIndex(x => beats(r.value, x.value)); if (k >= 0) mocks.splice(k, 1); } // overwritten
-  return [...real, ...mocks].sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value).slice(0, 100);
+  return [...real, ...mocks].sort(m === 'daily' ? (a, b) => a.value - b.value : (a, b) => b.value - a.value).slice(0, limit);
 }
 
-export { MOCK_N, cleanRunTime, dailySeed, mockName, mockRoster, mockRows, withMocks };
+export { MOCK_N, dailyRiders, cleanRunTime, dailySeed, mockName, mockRoster, mockRows, withMocks };
