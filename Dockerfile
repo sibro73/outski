@@ -5,7 +5,7 @@ FROM node:22-alpine AS game
 WORKDIR /app/game
 COPY game/package.json game/package-lock.json ./
 RUN npm ci --omit=dev
-COPY rules.json shop.json /app/
+COPY rules.json shop.json season.json /app/
 COPY game/build.mjs ./
 COPY game/src ./src
 COPY game/public ./public
@@ -16,7 +16,7 @@ RUN ADS_CLIENT=$ADS_CLIENT ADS_TEST=$ADS_TEST node build.mjs
 
 FROM eclipse-temurin:21-jdk AS backend
 WORKDIR /app/backend
-COPY rules.json shop.json /app/
+COPY rules.json shop.json season.json /app/
 COPY backend/.mvn .mvn
 COPY backend/mvnw backend/pom.xml ./
 RUN ./mvnw -B -q dependency:go-offline
