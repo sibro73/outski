@@ -4,11 +4,12 @@ import { S, height } from './world.js';
 // ---------- chalets ----------
 // Two kinds share one model. Rideable chalets are dug into the slope: the uphill roof edge sits at snow level,
 // so you can ride up onto the snowy roof, over the ridge and fly off the downhill edge. Solid houses stand
-// HOUSE.lift higher: their uphill wall is a wall (bounce/crash), you can only land on the roof from a jump.
+// HOUSE.lift higher: their uphill wall is a wall (crash) and their roof is 2-3 m above the snow there, out of reach of a
+// hop: you only get onto it from a kicker or a cliff.
 // Only the walls collide. Local frame: origin = ground at
 // the house centre, +z = uphill. Roof height (top of the snow) at distance u from the ridge: ridge - pitch * u.
 // Each house is scaled by s (uniformly, keeps the roof flush with the slope) and stretched by sx across the slope.
-const HOUSE = { hw: 3, hd: 3.5, rw: 3.6, rd: 4.3, lift: 1.3 }; // wall half width/depth, roof half width/depth (with overhang); lift: a hop reaches the roof
+const HOUSE = { hw: 3, hd: 3.5, rw: 3.6, rd: 4.3, lift: 1.3 }; // wall half width/depth, roof half width/depth (with overhang); lift: how much higher solid houses stand
 HOUSE.eave = S * HOUSE.rd + 0.05; HOUSE.ridge = HOUSE.eave + 0.9; HOUSE.pitch = (HOUSE.ridge - HOUSE.eave) / HOUSE.rd;
 const roofLocalY = z => HOUSE.ridge - HOUSE.pitch * Math.abs(z);
 // height of the roof above the snow at (x, d), or -1 when not over the roof

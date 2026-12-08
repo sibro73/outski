@@ -602,7 +602,10 @@ function step(dt, inp) {
     st.vyA -= G * dt; st.yA += st.vyA * dt; st.airT += dt;
     st.yOff = st.yA - hNow; st.vy = st.vyA - gv; // height and vertical speed relative to the snow below
     st.airTop = Math.max(st.airTop || 0, st.yOff);
-    const ground = surfaceAt(near, st.x, st.d, Math.max(above, st.yOff) + (st.vy <= 0 ? AIR_ASSIST : 0));
+    // you land on a surface up to a step above you, as on the snow you would ride up onto it: jumping just before a house
+    // the roof rises faster than the hop (the slope drops away under it), and only counting surfaces below you made the
+    // roof edge a wall you hit from inside
+    const ground = surfaceAt(near, st.x, st.d, Math.max(above, st.yOff) + Math.max(st.vy <= 0 ? AIR_ASSIST : 0, STEP_UP));
     if (st.yOff <= ground) {
       st.yOff = ground; const rock = ground > 0.3 && rockAt(near, st.x, st.d), car = ground > 0.3 && carAt(near, st.x, st.d);
       land();
