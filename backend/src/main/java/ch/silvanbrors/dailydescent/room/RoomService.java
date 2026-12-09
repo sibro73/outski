@@ -39,10 +39,10 @@ public class RoomService {
     static final long IDLE_ROOM_MS = 2 * 3600_000L; // rooms without anything happening are closed
     static final long INVITE_MS = 10 * 60_000L;     // a room invite is shown this long
     static final int PUBLIC_RIDERS = 6;             // a quick race is filled up to this many riders with computer riders
-    static final long PUBLIC_FIRST_MS = 20_000;     // a new quick race starts this long after its first rider came in
+    static final long PUBLIC_FIRST_MS = 15_000;     // a new quick race starts this long after its first rider came in
     static final long PUBLIC_FULL_MS = 5_000;       // … or this soon once PUBLIC_RIDERS people are in
     static final long PUBLIC_NEXT_MS = 15_000;      // the next round after the results
-    static final long BOT_JOIN_MIN_MS = 1_500, BOT_JOIN_MAX_MS = 5_000; // computer riders come into the lobby one by one
+    static final long BOT_JOIN_MIN_MS = 1_000, BOT_JOIN_MAX_MS = 3_500; // computer riders come into the lobby one by one
     static final int BOT_LEAVE_PERCENT = 30;        // after a race some of them leave (and others come)
     static final Map<String, Long> RACE_LIMIT_MS = Map.of("daily", 5 * 60_000L, "endless", 45 * 60_000L);
     private static final String CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
