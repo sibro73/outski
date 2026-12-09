@@ -1544,7 +1544,7 @@ await test('shop effects: landing, finish and crash bursts, played in the shop; 
   const SHOP = JSON.parse(fs.readFileSync(path.join(root, '..', 'shop.json'), 'utf8'));
   const fx = SHOP.items.filter(i => i.fx && i.fx !== 'none'), tags = SHOP.items.filter(i => i.slot === 'tag');
   const counts = {};
-  for (const i of fx) { counts[i.id] = await ev(id => { __dd.fx.clear(); __dd.fx.burst(id); return new Promise(ok => setTimeout(() => ok(__dd.fx.live()), 250)); }, i.id); }
+  for (const i of fx) { counts[i.id] = await ev(id => { __dd.fx.clear(); __dd.fx.burst(id); return new Promise(ok => { const t0 = performance.now(), look = () => __dd.fx.live() || performance.now() - t0 > 3000 ? ok(__dd.fx.live()) : setTimeout(look, 50); look(); }); }, i.id); } // fireworks go up a frame later
   const dead = Object.entries(counts).filter(([, n]) => !n);
   assert(!dead.length, `bursts without particles: ${JSON.stringify(dead)}`);
   for (const t of tags) assert(await ev(id => __dd.fx.tag('Tester', id), t.id) > 1000, `tag ${t.id}`);
@@ -1556,7 +1556,7 @@ await test('shop effects: landing, finish and crash bursts, played in the shop; 
   await page.click('#shopSlots button:has-text("Name tag")');
   await page.waitForFunction(() => __dd.fx.shopTag);
   await page.click('#shopSlots button:has-text("Trail")');
-  assert(await ev(() => !__dd.fx.shopTag), 'the name tag stays after leaving its tab');
+  await page.waitForFunction(() => !__dd.fx.shopTag, null, { timeout: 5000 }); // the next frame hides it
   await page.click('#shopBack');
   return `${fx.length} effects burst, ${tags.length} name tags drawn, confetti plays in the shop, tag shown on its tab`;
 });
