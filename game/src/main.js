@@ -512,7 +512,7 @@ const nearChunks = () => { const ci = Math.floor(st.d / L), out = []; for (let i
 // an event in the run trace (trace.js), at the current run time
 const tev = (type, arg) => { if (!st.finished || type === 'end') traceEvent(st.tr, st.t, type, arg); }; // nothing after the finish line
 function award(label, pts, kick, boostT) {
-  tev('award', label);
+  tev('award', label); liveAward(label);
   st.v = Math.min(vmaxAt(st.d) + BOOST_V, st.v + kick); st.boost = Math.min(4, st.boost + boostT * BOOST_TIME);
   if (mode === 'endless') {
     const p = Math.round(pts * st.mult); st.bonus += p;
@@ -1032,6 +1032,8 @@ function renderQuestLine() {
   if (!q) return;
   const n = q.quests.filter(x => x.done).length;
   $('questCount').textContent = n === 3 ? '✓ all done' : `${n} / 3`; b.classList.toggle('all', n === 3);
+  $('questIcon').innerHTML = badgeIcon('quester', n); // the frame turns bronze, silver, gold with each quest done
+  [...$('questPips').children].forEach((el, k) => { const x = q.quests[k]; el.style.setProperty('--p', `${x ? Math.round((x.done ? 1 : Math.min(1, x.progress / x.target)) * 100) : 0}%`); });
 }
 function renderQuests() {
   const q = questsData, ul = $('questList'); ul.textContent = '';
@@ -1076,6 +1078,69 @@ async function newBadges() {
   if (!seen) return [];
   return badgeTiers(j.stats).filter(b => b.tier > (seen[b.id] || 0));
 }
+// ---------- in a run: a popup the moment a quest is done or a season tier reached ----------
+// The measures mirror QuestService.POOL / RunFacts and RunService.xpFor; the server stays the judge and pays. "runs5"
+// and "room2" only count after the run (result screen).
+const FLIP_RE = /(?:(Double|Triple) )?(?:Front|Back)flip/g;
+const QUEST_LIVE = {
+  flips2: f => f.flips, flips4: f => f.flips, tricks8: f => f.tricks, tricks20: f => f.tricks, close5: f => f.close, gates6: f => f.gates,
+  huge2: f => f.huge, coins150: f => f.coins, coins400: f => f.coins, finish: f => f.mode === 'daily' && f.finished ? 1 : 0,
+  dist1500: f => f.mode === 'endless' ? f.dist : 0, dist3000: f => f.mode === 'endless' ? f.dist : 0,
+};
+const QUEST_BEST_RUN = new Set(['flips2', 'flips4', 'gates6', 'dist1500', 'dist3000']); // the others add up over the day
+const announced = new Set(); // never the same popup twice (the data may be a run behind when you restart right away)
+let live = null, liveAt = 0, achCount = 0;
+function liveStart() {
+  live = SIM || (!questsData && !seasonData) ? null : { mode, flips: 0, tricks: 0, close: 0, gates: 0, huge: 0, coins: 0, dist: 0, finished: false, done: new Set() };
+}
+function liveAward(label) {
+  const f = live; if (!f || st.finished) return; // nothing after the finish line counts (tev)
+  if (label === 'Close Call') f.close++; else if (label === 'Gate') f.gates++; else if (label === 'Huge Air') f.huge++;
+  else {
+    let n = 0; for (const m of label.matchAll(FLIP_RE)) n += !m[1] ? 1 : m[1] === 'Double' ? 2 : 3;
+    f.flips += n; if (n > 0 || label.includes('Air Roll') || label.startsWith('Rail Grind') || /\d+°/.test(label)) f.tricks++;
+  }
+  liveCheck();
+}
+function liveCheck() {
+  const f = live; if (!f || !st) return;
+  f.coins = st.coins; f.dist = Math.floor(st.maxD); f.finished = f.finished || !!st.finished;
+  const q = questsData;
+  if (q) for (const x of q.quests) {
+    const m = QUEST_LIVE[x.id], key = `q:${q.day}:${x.id}`; if (x.done || !m || f.done.has(x.id)) continue;
+    if ((QUEST_BEST_RUN.has(x.id) ? Math.max(x.progress, m(f)) : x.progress + m(f)) < x.target) continue;
+    f.done.add(x.id);
+    if (announced.has(key)) continue;
+    announced.add(key); achieve('quest', 'Quest complete', x.text, `+${fmt(x.reward)}`);
+    if (!q.bonusDone && q.quests.every(y => y.done || f.done.has(y.id)) && !announced.has(`q:${q.day}:bonus`)) { announced.add(`q:${q.day}:bonus`); achieve('quest', 'All quests done', 'Daily bonus', `+${fmt(q.bonus)}`); }
+  }
+  const s = seasonData; if (!s) return;
+  const xp = s.xp + 10 + Math.min(20, Math.floor(f.dist / 100)) + 50 * f.done.size, tier = Math.min(s.tiers.length, Math.floor(xp / s.xpPerTier));
+  for (let n = s.tier + 1; n <= tier; n++) {
+    const key = `s:${s.season}:${n}`; if (announced.has(key)) continue;
+    announced.add(key);
+    const t = s.tiers[n - 1], free = rewardText(t.free).name;
+    achieve('season', `Season tier ${n}`, s.premium ? `${free} + ${rewardText(t.premium).name}` : free, '', 'Claim it in the pass');
+  }
+}
+function liveTick() { if (live && performance.now() - liveAt > 250) { liveAt = performance.now(); liveCheck(); } }
+const achQ = []; let achOn = false;
+function achieve(kind, title, text, reward, sub) {
+  achCount++; achQ.push({ kind, title, text, reward, sub });
+  if (!achOn) achNext();
+}
+function achNext() {
+  const a = achQ.shift(), box = $('achv');
+  if (!a) { achOn = false; box.hidden = true; return; }
+  achOn = true;
+  box.className = 'k-' + a.kind; box.hidden = false;
+  $('achvIcon').innerHTML = badgeIcon(a.kind === 'season' ? 'season' : 'quester', 3);
+  $('achvTitle').textContent = a.title; $('achvText').textContent = a.text;
+  const r = $('achvReward'); r.className = a.sub ? 'sub' : ''; r.textContent = '';
+  if (a.reward) { const c = document.createElement('i'); c.className = 'coin'; r.append(a.reward, ' ', c); } else if (a.sub) r.textContent = a.sub;
+  void box.offsetWidth; box.classList.add('in'); sfx('achieve');
+  setTimeout(() => { box.classList.remove('in'); setTimeout(achNext, 380); }, 3300);
+}
 // ---------- season pass and packs (SeasonController, season.json) ----------
 // Real money (Stripe) only on outski.ch itself: not in the CrazyGames upload (window.DD_API_BASE is set there).
 const MONEY = !window.DD_API_BASE;
@@ -1091,6 +1156,8 @@ function renderSeasonLine() {
   const s = seasonData, b = $('seasonBtn'); b.hidden = !s; if (!s) return;
   const n = seasonClaimable(s);
   $('seasonTier').textContent = n ? `${n} to claim` : `Tier ${s.tier}`; b.classList.toggle('ready', n > 0);
+  if (!$('seasonIcon').firstChild) $('seasonIcon').innerHTML = badgeIcon('season', 3);
+  $('seasonMini').style.setProperty('--p', `${s.tier >= s.tiers.length ? 100 : Math.round((s.xp % s.xpPerTier) / s.xpPerTier * 100)}%`);
 }
 function rewardText(r) { const it = r.item && SHOP_ITEMS.get(r.item); return { name: it ? it.name : `${fmt(r.coins)} coins`, color: it ? it.color : null, more: it ? `+ ${fmt(r.coins)} coins` : '' }; }
 function renderSeason() {
@@ -1764,7 +1831,7 @@ function startRun(m, seed) { // seed only used by tests
   st.aD = -60; st.growth = 1; st.v = 12; jumpQ = false; acc = 0;
   ensureChunks(st.d - 90, st.d + Math.min(320, pal.ff + 40), st.d);
   const tp = tpTarget(); camPos.copy(tp.pos); camLook.copy(tp.look); camera.position.copy(tp.pos); camera.lookAt(tp.look);
-  phase = 'play';
+  phase = 'play'; liveStart();
   tutShow('start');
 }
 async function endRun(reason) {
@@ -1772,7 +1839,7 @@ async function endRun(reason) {
   if (SIM) { phase = 'over'; overReason = reason; tev('end', reason); st.settled = true; return; } // bot run: no result screen, ghost or upload
   setPause(false);
   phase = 'over'; overT = 0; overReason = reason;
-  tev('end', reason);
+  tev('end', reason); if (live && reason === 'finish') live.finished = true; liveCheck(); live = null;
   tutFinish(); // the tutorial only runs in the first run
   const dist = Math.floor(Math.min(st.maxD, mode === 'daily' ? FIN : Infinity));
   const score = Math.floor(st.maxD) + st.bonus;
@@ -2509,7 +2576,7 @@ function frame(nowT) {
       hudText('mult', st.mult > 1 ? `×${st.mult}` : '');
       hudText('progLabel', `${fmt(st.maxD)} m`);
     }
-    hudText('coins', String(st.coins));
+    hudText('coins', String(st.coins)); if (phase === 'play') liveTick();
     // speedometer: the arc and the needle count up to TACHO_MAX, red above 90 km/h
     const kmh = st.v * 3.6, f = clamp(kmh / TACHO_MAX, 0, 1);
     hudText('speed', String(Math.round(kmh)));
@@ -2638,4 +2705,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get achv() { return { count: achCount, live: live && { ...live, done: [...live.done] }, text: $('achv').textContent, shown: !$('achv').hidden }; }, get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };

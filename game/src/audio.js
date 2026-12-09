@@ -26,6 +26,7 @@ function sfx(type) {
   try {
     if (type === 'coin') return tone([1320, 1980], 'triangle', 0.16, 0.18);
     if (type === 'boost') return tone([520, 780, 1040], 'sawtooth', 0.06, 0.16, 0.05);
+    if (type === 'achieve') return tone([784, 988, 1175, 1568], 'triangle', 0.14, 0.32, 0.08);
     if (type === 'finish') return tone([660, 880, 1320, 1760], 'triangle', 0.2, 0.4, 0.12);
     const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = AU.white;
     if (type === 'crack') { f.type = 'highpass'; f.frequency.value = 1800; g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); }
