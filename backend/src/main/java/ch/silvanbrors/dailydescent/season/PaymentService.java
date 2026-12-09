@@ -38,6 +38,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+    static final String STRIPE_VERSION = "2026-09-30.endive"; // pinned: a new account default cannot break the checkout again
     static final long TOLERANCE_S = 300; // webhook signatures older than this are refused
     private final String secret, webhookSecret, publicUrl, apiBase;
     private final boolean twint;
@@ -80,8 +81,9 @@ public class PaymentService {
         f.put("success_url", publicUrl + "/?pay=ok");
         f.put("cancel_url", publicUrl + "/?pay=cancel");
         f.put("client_reference_id", player.toString());
-        f.put("payment_method_types[0]", "card");
-        if (twint) f.put("payment_method_types[1]", "twint"); // only once TWINT is switched on in the Stripe account
+        // Stripe API 2026-09-30.endive removed payment_method_types; allowed_payment_method_types filters the Dashboard's methods
+        f.put("allowed_payment_method_types[0]", "card");
+        if (twint) f.put("allowed_payment_method_types[1]", "twint"); // only once TWINT is switched on in the Stripe account
         f.put("line_items[0][quantity]", "1");
         f.put("line_items[0][price_data][currency]", "chf");
         f.put("line_items[0][price_data][unit_amount]", String.valueOf(cents));
@@ -92,7 +94,7 @@ public class PaymentService {
         String body = f.entrySet().stream().map(e -> enc(e.getKey()) + "=" + enc(e.getValue())).collect(Collectors.joining("&"));
         try {
             HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(apiBase + "/v1/checkout/sessions"))
-                    .header("Authorization", "Bearer " + secret).header("Content-Type", "application/x-www-form-urlencoded")
+                    .header("Authorization", "Bearer " + secret).header("Stripe-Version", STRIPE_VERSION).header("Content-Type", "application/x-www-form-urlencoded")
                     .timeout(Duration.ofSeconds(20)).POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
             JsonNode j = json.readTree(res.body());
             if (res.statusCode() / 100 != 2 || !j.hasNonNull("url")) {
