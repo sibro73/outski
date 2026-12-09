@@ -124,6 +124,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 .rw{position:relative;isolation:isolate;padding:8px 4px;min-height:62px;font:700 12px/1.2 Barlow,sans-serif}
 .rw::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-8deg);border:2px solid rgba(255,255,255,.55);background:rgba(7,15,30,.25)}
 .rw.prem::before{border-color:#ffd24a}.rw.done{opacity:.55}.rw.done::after{content:'✓';position:absolute;top:2px;right:6px;color:#7ee0a0}
+.rw.ready{cursor:pointer}.rw.ready::before{border-color:#7ee0a0;background:rgba(126,224,160,.22);animation:rwGlow 1.4s ease-in-out infinite alternate}.rw.prem.ready::before{border-color:#ffd24a;background:rgba(255,210,74,.22);--g:rgba(255,210,74,.85)}
+@keyframes rwGlow{from{box-shadow:0 0 4px 0 var(--g,rgba(126,224,160,.6))}to{box-shadow:0 0 18px 4px var(--g,rgba(126,224,160,.95))}}
 .rw.lock{opacity:.6}.rw.lock::after{content:'🔒';position:absolute;top:2px;right:4px;font-size:11px}
 .rw i{display:block;width:22px;height:22px;margin:0 auto 4px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.7)}
 .rowlbl{display:flex;justify-content:space-between;font:800 13px 'Barlow Condensed',sans-serif;letter-spacing:.2em;text-transform:uppercase;opacity:.75;margin-top:10px}
@@ -385,7 +387,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
 #over .more{display:flex;gap:26px;margin-top:16px}
 #shareText{display:block;margin:14px 0 0;max-width:min(520px,90vw);font:13px ui-monospace,monospace;opacity:.7;user-select:all;overflow-wrap:anywhere}
 @media(max-width:600px){#overTitle::before,#overTitle::after{display:none}#hud{grid-template-columns:auto minmax(0,1fr) auto;gap:10px}.hm{padding-top:8px}#progLabel{font-size:11px;letter-spacing:.14em}.pop b{font-size:34px}#over .acts .slant{min-width:140px}}
-@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,.slant.green::before{animation:none}.pop{opacity:1}}
+@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,.rw.ready::before,.slant.green::before{animation:none}.pop{opacity:1}}
 </style>
 <!-- Self-hosted: set the backend URL here, e.g. <script>window.DD_API_BASE='https://api.silvanbrors.ch'</script> -->
 </head>

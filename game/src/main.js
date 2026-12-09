@@ -987,7 +987,9 @@ function renderSeason() {
     const col = document.createElement('div'); col.className = 'tier' + (t.n <= s.tier ? ' got' : '');
     const h = document.createElement('b'); h.textContent = t.n; col.appendChild(h);
     for (const [track2, r, done, locked] of [['free', t.free, t.n <= s.claimedFree, false], ['prem', t.premium, t.n <= s.claimedPremium, !s.premium]]) {
-      const c = document.createElement('div'), x = rewardText(r); c.className = 'rw ' + track2 + (done ? ' done' : locked ? ' lock' : '');
+      const ready = !done && !locked && t.n <= s.tier; // reached but not picked up yet: it glows, a tap claims
+      const c = document.createElement('div'), x = rewardText(r); c.className = 'rw ' + track2 + (done ? ' done' : locked ? ' lock' : ready ? ' ready' : '');
+      if (ready) { c.title = 'Tap to claim'; c.onclick = () => $('seasonClaim').click(); }
       if (x.color) { const i = document.createElement('i'); i.style.background = x.color; c.appendChild(i); }
       c.append(x.name); if (x.more) { const sm = document.createElement('div'); sm.style.opacity = '.75'; sm.textContent = x.more; c.appendChild(sm); }
       col.appendChild(c);

@@ -1305,8 +1305,13 @@ await test('season pass: the line, the tiers, claiming, packs, paying and coming
     const panel = await ev(() => ({ claim: document.getElementById('seasonClaim').textContent, buy: document.getElementById('seasonBuy').textContent, buyHidden: document.getElementById('seasonBuy').hidden,
       xp: document.getElementById('seasonXp').textContent, packs: document.getElementById('packList').textContent, first: document.getElementById('seasonTrack').children[0].textContent }));
     assert(panel.claim === 'Claim 6 rewards' && !panel.buyHidden && panel.buy === 'Premium · CHF 2.90' && /Tier 6 · 50 \/ 200/.test(panel.xp) && /Retro 80s.*800 coins.*CHF 1\.90/.test(panel.packs) && /Aurora/.test(panel.first), `panel ${JSON.stringify(panel)}`);
-    await ev(() => document.getElementById('seasonClaim').click());
+    // the reached but unclaimed fields glow (free track only, no premium); tapping one claims
+    assert(await ev(() => document.querySelectorAll('#seasonTrack .rw.ready').length) === 6, 'six glowing fields');
+    assert(await ev(() => document.querySelectorAll('#seasonTrack .rw.prem.ready').length) === 0, 'locked premium does not glow');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await ev(() => document.querySelector('#seasonTrack .rw.ready').click());
     await page.waitForFunction(() => document.getElementById('seasonClaim').textContent === 'Nothing to claim');
+    assert(await ev(() => document.querySelectorAll('#seasonTrack .rw.ready').length) === 0, 'nothing glows after claiming');
     // the shop shows a season item only once you have it
     assert(posts.includes('claim'), 'no claim sent');
     // premium: off to the payment page (here: straight back, as after paying)
