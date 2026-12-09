@@ -2013,6 +2013,7 @@ function tabButton(label, pressed, onclick) {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-pressed', String(pressed)); b.onclick = onclick; return b;
 }
 function renderShop() {
+  shopFxAt = -1e9; // a new pick: its effect plays right away
   const grp = groupOf(shopTab) || SHOP_GROUPS[1];
   const groups = $('shopGroups'); groups.textContent = '';
   for (const g of SHOP_GROUPS) {
