@@ -1205,9 +1205,13 @@ async function seasonDo(fn, ok) {
   renderSeason(); renderSeasonLine();
 }
 async function refreshProfile() { try { const p = await api.profile(); profile = { ...p, name: p.name || profile.name }; renderMenu(); } catch (e) {} }
-async function payFor(kind, id) {
-  $('seasonMsg').classList.remove('err'); $('seasonMsg').textContent = 'Opening the payment page …';
-  try { const j = await api.checkout(kind, id); location.href = j.url; } catch (e) { $('seasonMsg').textContent = e.message || 'The payment page could not be opened.'; $('seasonMsg').classList.add('err'); }
+let paying = false;
+async function payFor(kind, id) { // the message sits right under the buttons, so a refusal is seen, not a dead button
+  if (paying) return; paying = true;
+  const m = $('seasonMsg'); m.classList.remove('err'); m.textContent = 'Opening the payment page …'; m.scrollIntoView({ block: 'nearest' });
+  try { const j = await api.checkout(kind, id); location.href = j.url; }
+  catch (e) { m.textContent = e.message || 'The payment page could not be opened.'; m.classList.add('err'); m.scrollIntoView({ block: 'nearest' }); }
+  finally { paying = false; }
 }
 function openSeason() { showSettings(false); $('menu').hidden = true; $('seasonPanel').hidden = false; renderSeason(); loadSeason(); }
 function closeSeason() { $('seasonPanel').hidden = true; $('menu').hidden = false; }
