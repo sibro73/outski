@@ -1182,7 +1182,10 @@ async function openRoomNow(joinCode) {
   if (!friendsData) a.friends().then(d => { friendsData = d; renderRoom(); }).catch(() => {}); // for "invite friends"
   let made = null; // this connection: messages of an old one (left, kicked) change nothing
   if (!link) made = link = roomLink({ base: String(window.DD_API_BASE || ''), token: LS.get('dd2:token'), on: {
-    room: m => { if (!roomState || roomState.code !== m.code) invitedNow.clear(); roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; addRacingRiders(); renderRoom(); renderOverRoom(); renderSpec(); },
+    room: m => {
+      if (!roomState || roomState.code !== m.code) invitedNow.clear();
+      if (spec && m.state === 'results' && (!roomState || roomState.state === 'race')) stopSpectate(); // everyone is in: back to the scoreboard
+      roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; addRacingRiders(); renderRoom(); renderOverRoom(); renderSpec(); },
     go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
     pos: m => {
       // a rider without a figure yet (the room update came after the countdown on a busy device): make it now

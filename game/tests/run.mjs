@@ -1093,8 +1093,12 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     assert(watching.bar && watching.name === 'Ben' && !watching.over, `watching ${JSON.stringify(watching)}`);
     await page.keyboard.press('Escape');
     assert(await ev(() => document.getElementById('specBar').hidden && !document.getElementById('over').hidden), 'Esc did not end watching');
+    // watching again when everyone is in: straight back to the scoreboard, no Back needed
+    await ev(() => document.getElementById('watchBtn').click());
+    assert(await ev(() => !document.getElementById('specBar').hidden), 'watching again');
     sock.send(JSON.stringify(room('results', { results: [{ ...ben, value: 999999, status: 'lobby' }, { id: 'pid', name: 'Tester', value: done.value, out: true }] })));
     await page.waitForFunction(() => document.getElementById('overRoomList').textContent.includes('Ben'));
+    assert(await ev(() => document.getElementById('specBar').hidden && !document.getElementById('over').hidden), 'still watching after everyone finished');
     const over = await ev(() => ({ again: document.getElementById('again').textContent, revive: document.getElementById('revive').hidden }));
     assert(over.again === 'Back to the room' && over.revive, `result screen ${JSON.stringify(over)}`);
     // the host can start the next race from here; reactions go to the room (key 2) and come in from the others
@@ -1111,7 +1115,7 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     await ev(() => document.getElementById('again').click());
     await page.waitForFunction(() => !document.getElementById('roomPanel').hidden);
     assert(await ev(() => !document.getElementById('roomResults')), 'the lobby shows the last race again'); // results only after the race
-    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, watched Ben, reactions, race again, back in the room`;
+    return `lobby, countdown, map ${run.seed}, Ben drawn, sent ${done.value} points, watched Ben, back to the scoreboard when all were in, reactions, race again, back in the room`;
   } finally {
     await page.unroute('**/api/**', fake);
     await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
