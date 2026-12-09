@@ -7,6 +7,11 @@ const FRAME = [
   ['#ffe680', '#c98a0c'], // gold
 ];
 const NAVY = '#14263d';
+function STAR(cx, cy, R, r) {
+  let d = '';
+  for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r : R; d += `${k ? 'L' : 'M'}${(cx + q * Math.cos(a)).toFixed(1)} ${(cy + q * Math.sin(a)).toFixed(1)}`; }
+  return d + 'Z';
+}
 const GLYPH = {
   // crossed skis
   rider: `<g transform="translate(32 31) rotate(-28)"><path fill="#fff" d="M-2.7 14V-11Q-2.7-15.5 0-17Q2.7-15.5 2.7-11V14Z"/><rect x="-3.4" y="1" width="6.8" height="3.4" rx="1" fill="${NAVY}"/></g>
@@ -38,6 +43,8 @@ const GLYPH = {
   quester: `<rect x="21" y="18.5" width="22" height="25" fill="#f6e7c1"/><rect x="18" y="15.5" width="28" height="5.5" rx="2.75" fill="#e2c98f"/>
     <rect x="18" y="41" width="28" height="5.5" rx="2.75" fill="#e2c98f"/>
     <path d="M25 26H39M25 30.5H39M25 35H33" stroke="#8a6a32" stroke-width="2" stroke-linecap="round"/><circle cx="38" cy="36.5" r="3.4" fill="#ff5a4e"/>`,
+  // star (season pass)
+  season: `<path fill="#ffd24a" d="${STAR(32, 31.5, 14, 6)}"/><path fill="#fff" opacity=".55" d="M32 17.5L34.2 25.6L28.6 26.6Z"/>`,
 };
 const HEX = r => [-90, -30, 30, 90, 150, 210].map(a => `${(32 + r * Math.cos(a * Math.PI / 180)).toFixed(1)},${(31 + r * Math.sin(a * Math.PI / 180)).toFixed(1)}`).join(' ');
 const OUTER = HEX(28.5), INNER = HEX(23);

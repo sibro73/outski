@@ -1284,6 +1284,64 @@ await test('new highlights: funpark rails to grind, couloir walls, frozen falls;
   return `old daily unchanged; found ${Object.entries(found).map(([t, p]) => `${t} (${p.seed})`).join(', ')}; walls ${wall.toFixed(1)} m; ${grind.ev.find(l => /Rail/.test(l))}`;
 });
 
+await test('quest and season popups in a run, and the corner cards on the start screen (fake server)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const tiers = [...Array(30)].map((_, i) => ({ n: i + 1, free: { coins: 40, item: i === 6 ? 'beanie-frost' : null }, premium: { coins: 80, item: null } }));
+  const quests = { day: '2026-12-09', endsInMs: 3600000, bonus: 75, bonusDone: false, quests: [
+    { id: 'coins150', text: 'Collect 150 coins today', target: 150, progress: 149, reward: 40, done: false },
+    { id: 'flips2', text: 'Land 2 flips in one run', target: 2, progress: 0, reward: 40, done: false },
+    { id: 'runs5', text: 'Play 5 runs today', target: 5, progress: 5, reward: 30, done: true }] };
+  const season = { season: '2026-12', name: 'Winter Lights', endsInMs: 3 * 86400000, xp: 1395, xpPerTier: 200, tier: 6, premium: false, claimedFree: 6, claimedPremium: 0, tiers, buyEnabled: false, passChfCents: 290, packs: [] };
+  const fake = route => {
+    const u = new URL(route.request().url()), json = o => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/players/me') return json({ name: 'Tester', coins: 0, owned: [], loadout: {} });
+    if (u.pathname === '/api/friends') return json({ code: 'ABC234', friends: [], incoming: [], outgoing: [] });
+    if (u.pathname === '/api/quests') return json(quests);
+    if (u.pathname === '/api/season') return json(season);
+    if (u.pathname === '/api/runs/start') return json({ runId: '00000000-0000-0000-0000-000000000001' });
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); localStorage.setItem('dd2:name', 'Tester'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && !document.getElementById('questBtn').hidden && !document.getElementById('seasonBtn').hidden);
+    // small cards in the bottom corners: quests left, season right, each with a bar
+    const cards = await ev(() => {
+      const q = document.getElementById('questBtn').getBoundingClientRect(), s = document.getElementById('seasonBtn').getBoundingClientRect();
+      return { q: [q.left, innerHeight - q.bottom], s: [innerWidth - s.right, innerHeight - s.bottom], qt: document.getElementById('questCount').textContent, st: document.getElementById('seasonTier').textContent,
+        pips: [...document.getElementById('questPips').children].map(i => i.style.getPropertyValue('--p')), mini: document.getElementById('seasonMini').style.getPropertyValue('--p'),
+        icons: document.querySelectorAll('#questIcon svg, #seasonIcon svg').length };
+    });
+    assert(cards.q[0] < 40 && cards.q[1] < 40 && cards.s[0] < 40 && cards.s[1] < 40, `corners ${JSON.stringify(cards)}`);
+    assert(cards.qt === '1 / 3' && cards.st === 'Tier 6' && cards.pips.join() === '99%,0%,100%' && cards.mini === '98%' && cards.icons === 2, `cards ${JSON.stringify(cards)}`);
+    await ev(() => document.getElementById('questBtn').click());
+    await page.waitForFunction(() => !document.getElementById('questPanel').hidden);
+    await ev(() => document.getElementById('questBack').click());
+    // a run: the +10 XP every run gets takes the season to tier 7, one more coin finishes the quest
+    await ev(() => __dd.start('endless')); await page.waitForFunction(() => __dd.phase === 'play');
+    await ev(() => { __dd.god(); if (__dd.tut.cur) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' })); });
+    await page.waitForFunction(() => __dd.achv.count >= 1, null, { timeout: 20000 });
+    assert(await ev(() => __dd.achv.shown && /Season tier 7.*Frost/i.test(__dd.achv.text)), `season popup ${await ev(() => __dd.achv.text)}`);
+    await ev(() => { __dd.st.coins += 1; });
+    await page.waitForFunction(() => __dd.achv.count >= 2, null, { timeout: 20000 });
+    await page.waitForFunction(() => /Quest complete.*Collect 150 coins today.*\+40/.test(__dd.achv.text), null, { timeout: 15000 });
+    // the same quest and tier never pop up twice (the next run starts from the same data)
+    await ev(() => __dd.start('endless')); await page.waitForFunction(() => __dd.phase === 'play');
+    await ev(() => { __dd.st.coins += 5; });
+    await page.waitForTimeout(800);
+    const n = await ev(() => __dd.achv.count);
+    assert(n === 2, `popups ${n}`);
+    return 'corner cards, season tier 7 at the start, coin quest done, no repeats';
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { __dd.ungod(); for (const k of ['dd2:token', 'dd2:pid']) localStorage.removeItem(k); });
+    await page.reload(); await page.waitForFunction(() => window.__dd);
+  }
+});
+
 await test('season pass: the line, the tiers, claiming, packs, paying and coming back from the payment page (fake server)', async () => {
   const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
   const posts = [];
