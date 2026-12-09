@@ -1,11 +1,44 @@
+# Runs on pull requests only (main gets exactly the merged PR code, so no second run after the merge), and only the
+# jobs whose files changed: the game tests alone take ~15 min of the account's Actions minutes. A newer push to the
+# same PR cancels the run still going. "Run workflow" (workflow_dispatch) runs everything.
 name: CI
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.f.outputs.backend }}
+      game: ${{ steps.f.outputs.game }}
+      video: ${{ steps.f.outputs.video }}
+      docker: ${{ steps.f.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: f
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            for k in backend game video docker; do echo "$k=true" >> "$GITHUB_OUTPUT"; done; exit 0
+          fi
+          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          echo "$files"
+          has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
+          shared='^(rules|shop|season)\.json$|^\.github/workflows/ci\.yml$'
+          echo "backend=$(has "^backend/|$shared")" >> "$GITHUB_OUTPUT"
+          echo "game=$(has "^game/|$shared")" >> "$GITHUB_OUTPUT"
+          echo "video=$(has "^video-pipeline/|^game/src/|$shared")" >> "$GITHUB_OUTPUT"
+          echo "docker=$(has "^Dockerfile|^docker-compose|^\.dockerignore|^backend/pom\.xml|^backend/src/main/|^game/(package|build)|$shared")" >> "$GITHUB_OUTPUT"
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +51,8 @@ jobs:
         working-directory: backend
 
   game:
+    needs: changes
+    if: needs.changes.outputs.game == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +68,8 @@ jobs:
         working-directory: game
 
   video-pipeline:
+    needs: changes
+    if: needs.changes.outputs.video == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +88,8 @@ jobs:
         working-directory: video-pipeline
 
   docker:
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
