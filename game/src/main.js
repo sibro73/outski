@@ -1189,6 +1189,10 @@ function renderSeason() {
     const li = document.createElement('li'), nm = document.createElement('div'); nm.className = 'pn';
     const b = document.createElement('b'); b.textContent = p.name; nm.appendChild(b);
     for (const id of p.items) { const it = SHOP_ITEMS.get(id), sw = document.createElement('span'); sw.style.background = it ? it.color : '#888'; sw.title = it ? it.name : id; nm.appendChild(sw); }
+    const pv = document.createElement('em'); pv.className = 'pv'; pv.textContent = packOpen === p.id ? 'Hide preview' : 'Preview'; nm.appendChild(pv);
+    nm.tabIndex = 0; nm.setAttribute('role', 'button'); nm.setAttribute('aria-expanded', String(packOpen === p.id));
+    nm.onclick = () => { packOpen = packOpen === p.id ? null : p.id; renderSeason(); };
+    nm.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nm.click(); } };
     li.appendChild(nm);
     if (p.owned) { const o = document.createElement('span'); o.className = 'pill done'; o.textContent = 'Owned'; li.appendChild(o); }
     else {
@@ -1197,7 +1201,40 @@ function renderSeason() {
       if (MONEY && s.buyEnabled) { const bm = document.createElement('button'); bm.type = 'button'; bm.className = 'act ok'; bm.textContent = chf(p.chfCents); bm.onclick = () => payFor('pack', p.id); li.appendChild(bm); }
     }
     ul.appendChild(li);
+    if (packOpen === p.id) ul.appendChild(packPreview(p));
   }
+}
+// a pack opened in the list: you, turning, in everything the pack has (on top of what you wear), and its items
+let packOpen = null, packStop = null;
+function packPreview(p) {
+  if (packStop) { packStop(); packStop = null; }
+  const li = document.createElement('li'); li.className = 'pprev';
+  const cv = document.createElement('canvas'); cv.width = 180; cv.height = 225;
+  const list = document.createElement('ul');
+  const look = { ...profile.loadout };
+  for (const id of p.items) {
+    const it = SHOP_ITEMS.get(id); if (!it) continue;
+    look[it.slot] = id;
+    const r = rarityOf(it), row = document.createElement('li'), sw = document.createElement('span'), n = document.createElement('b'), k = document.createElement('small');
+    sw.style.background = it.color; n.textContent = it.name; k.textContent = `${r.name} · ${it.slot}`; k.style.color = r.color;
+    row.append(sw, n, k); list.appendChild(row);
+  }
+  li.append(cv, list);
+  try { packStop = riderStage(cv, look, 180, 225); } catch (e) { cv.remove(); } // no WebGL for a second canvas: the list is enough
+  return li;
+}
+// a small turning 3D rider on its own canvas (friend card, pack preview); returns the function that stops it
+function riderStage(canvas, look, w, h) {
+  const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.setSize(w, h, false); r.toneMapping = THREE.ACESFilmicToneMapping;
+  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, w / h, 0.1, 50);
+  sc.add(new THREE.HemisphereLight(0xdfe9f5, 0x8090a0, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2, 4, -3); sc.add(sun);
+  const model = makeRiderModel(look); model.visible = true; sc.add(model);
+  cam.position.set(0, 1.25, -4.4); cam.lookAt(0, 0.8, 0);
+  let raf = 0, on = true;
+  const spin = () => { if (!on) return; model.rotation.y += 0.012; r.render(sc, cam); raf = requestAnimationFrame(spin); };
+  spin();
+  return () => { on = false; cancelAnimationFrame(raf); r.dispose(); };
 }
 async function seasonDo(fn, ok) {
   $('seasonMsg').classList.remove('err'); $('seasonMsg').textContent = '…';
@@ -1214,7 +1251,7 @@ async function payFor(kind, id) { // the message sits right under the buttons, s
   finally { paying = false; }
 }
 function openSeason() { showSettings(false); $('menu').hidden = true; $('seasonPanel').hidden = false; renderSeason(); loadSeason(); }
-function closeSeason() { $('seasonPanel').hidden = true; $('menu').hidden = false; }
+function closeSeason() { $('seasonPanel').hidden = true; $('menu').hidden = false; packOpen = null; if (packStop) { packStop(); packStop = null; } }
 // back from Stripe: the webhook grants it a moment later, so look again a few times
 if (/[?&]pay=(ok|cancel)/.test(location.search)) {
   const paid = /pay=ok/.test(location.search); history.replaceState(null, '', location.pathname + location.hash);
@@ -1280,6 +1317,7 @@ async function openFriendCard(f) {
   const self = f.playerId === LS.get('dd2:pid');
   $('friendsMain').hidden = true; $('friendCardBox').hidden = false; $('fcRemove').hidden = self;
   $('fcName').textContent = f.name; $('fcStats').textContent = ''; $('fcBadges').textContent = ''; $('fcMsg').textContent = 'Loading …'; $('fcMsg').classList.remove('err');
+  if (card && card.stop) card.stop(); // another card was still turning
   card = { id: f.playerId, name: f.name };
   $('fcRemove').onclick = () => { closeFriendCard(); friendDo(() => api.removeFriend(f.playerId), `${f.name} removed.`); };
   let j;
@@ -1304,19 +1342,11 @@ async function openFriendCard(f) {
   renderBadges($('fcBadges'), s, self);
   // the 3D figure: its own small renderer, gone again when the card closes
   try {
-    const r = new THREE.WebGLRenderer({ canvas: $('fcCanvas'), alpha: true, antialias: true });
-    r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.setSize(200, 250, false); r.toneMapping = THREE.ACESFilmicToneMapping;
-    const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 200 / 250, 0.1, 50);
-    sc.add(new THREE.HemisphereLight(0xdfe9f5, 0x8090a0, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2, 4, -3); sc.add(sun);
-    const model = makeRiderModel(j.look); model.visible = true; sc.add(model);
-    cam.position.set(0, 1.25, -4.4); cam.lookAt(0, 0.8, 0);
-    Object.assign(card, { renderer: r, model });
-    const spin = () => { if (!card || card.model !== model) return; model.rotation.y += 0.012; r.render(sc, cam); card.raf = requestAnimationFrame(spin); };
-    spin();
+    card.stop = riderStage($('fcCanvas'), j.look, 200, 250);
   } catch (e) { /* no WebGL for a second canvas: the numbers are enough */ }
 }
 function closeFriendCard() {
-  if (card) { cancelAnimationFrame(card.raf); if (card.renderer) card.renderer.dispose(); }
+  if (card && card.stop) card.stop();
   card = null;
   $('friendsMain').hidden = false; $('friendCardBox').hidden = true; $('fcRemove').hidden = true;
 }
@@ -2709,4 +2739,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get achv() { return { count: achCount, live: live && { ...live, done: [...live.done] }, text: $('achv').textContent, shown: !$('achv').hidden }; }, get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), packPreview: () => { const li = document.querySelector('#packList .pprev'); return li && { items: [...li.querySelectorAll('li')].map(x => x.textContent), canvas: !!li.querySelector('canvas'), live: !!packStop }; }, get achv() { return { count: achCount, live: live && { ...live, done: [...live.done] }, text: $('achv').textContent, shown: !$('achv').hidden }; }, get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
