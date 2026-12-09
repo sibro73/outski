@@ -1,7 +1,7 @@
 {
-  "_comment": "Shop catalog, shared by the game (game/src) and the server (ShopCatalog.java). Prices in coins; price 0 = everybody owns it; rarity: from the price (rarities.upTo) unless set; added: the day it came, shown as new for two weeks; pattern: stripes / dots / check / chevron / block / camo / zigzag / stars / flames / rainbow in color + accent (main.js patternTex); set: wearing every item of a set gives a glitter (sets); mirror: shiny goggle lens; deals: today's discounts (DealService.java, game/src/shopx.js); pass: true = only from the season pass (season.json), never for sale. Never reuse or rename an id that has been sold: players own items by id.",
-  "slots": ["ride", "jacket", "pants", "helmet", "skis", "trail", "goggles", "gloves", "back", "poles"],
-  "defaults": { "ride": "ride-ski", "jacket": "jacket-red", "pants": "pants-navy", "helmet": "helmet-navy", "skis": "skis-white", "trail": "trail-snow", "goggles": "goggles-amber", "gloves": "gloves-black", "back": "back-none", "poles": "poles-steel" },
+  "_comment": "Shop catalog, shared by the game (game/src) and the server (ShopCatalog.java). Prices in coins; price 0 = everybody owns it; rarity: from the price (rarities.upTo) unless set; added: the day it came, shown as new for two weeks; pattern: stripes / dots / check / chevron / block / camo / zigzag / stars / flames / rainbow in color + accent (main.js patternTex); set: wearing every item of a set gives a glitter (sets); mirror: shiny goggle lens; fx: the burst of a land / finish / crash item (main.js fxBurst); deals: today's discounts (DealService.java, game/src/shopx.js); pass: true = only from the season pass (season.json), never for sale. Never reuse or rename an id that has been sold: players own items by id.",
+  "slots": ["ride", "jacket", "pants", "helmet", "skis", "trail", "goggles", "gloves", "back", "poles", "land", "finish", "crash", "tag"],
+  "defaults": { "ride": "ride-ski", "jacket": "jacket-red", "pants": "pants-navy", "helmet": "helmet-navy", "skis": "skis-white", "trail": "trail-snow", "goggles": "goggles-amber", "gloves": "gloves-black", "back": "back-none", "poles": "poles-steel", "land": "land-snow", "finish": "finish-none", "crash": "crash-snow", "tag": "tag-plain" },
   "groups": [
     { "id": "gear", "name": "Gear", "slots": ["ride", "skis", "poles"] },
     { "id": "clothes", "name": "Clothes", "slots": ["jacket", "pants", "helmet", "goggles", "gloves", "back"] },
@@ -166,6 +166,35 @@
     {"id": "skis-zigzag", "slot": "skis", "name": "Toxic", "price": 550, "accent": "#7cff3a", "pattern": "zigzag", "set": "toxic", "color": "#16181b", "added": "2026-12-09"},
     {"id": "skis-stars", "slot": "skis", "name": "Stars", "price": 700, "accent": "#ffd24a", "pattern": "stars", "color": "#1d2a5a", "added": "2026-12-09"},
     {"id": "skis-flames", "slot": "skis", "name": "Inferno", "price": 1100, "accent": "#ff6a1a", "pattern": "flames", "set": "inferno", "color": "#1c1f24", "added": "2026-12-09"},
-    {"id": "skis-galaxy", "slot": "skis", "name": "Galaxy", "price": 4000, "accent": "#c9a8ff", "pattern": "stars", "set": "galaxy", "color": "#1a1033", "added": "2026-12-09"}
+    {"id": "skis-galaxy", "slot": "skis", "name": "Galaxy", "price": 4000, "accent": "#c9a8ff", "pattern": "stars", "set": "galaxy", "color": "#1a1033", "added": "2026-12-09"},
+
+    {"id": "land-snow", "slot": "land", "name": "Snow", "price": 0, "fx": "none", "icon": "❄", "color": "#ffffff"},
+    {"id": "land-sparks", "slot": "land", "name": "Sparks", "price": 300, "accent": "#ff5a1f", "fx": "sparks", "icon": "✨", "color": "#ffb21f", "added": "2026-12-09"},
+    {"id": "land-ring", "slot": "land", "name": "Shockwave", "price": 650, "accent": "#ffffff", "fx": "ring", "icon": "💫", "color": "#7fd8ff", "added": "2026-12-09"},
+    {"id": "land-stardust", "slot": "land", "name": "Stardust", "price": 800, "accent": "#ffffff", "fx": "stardust", "icon": "🌟", "color": "#c9a8ff", "added": "2026-12-09"},
+    {"id": "land-confetti", "slot": "land", "name": "Party", "price": 900, "accent": "#f2c21b", "fx": "confetti", "icon": "🎉", "color": "#ff3fa4", "added": "2026-12-09"},
+    {"id": "land-toxic", "slot": "land", "name": "Toxic Splash", "price": 700, "accent": "#16181b", "fx": "sparks", "icon": "☢️", "color": "#7cff3a", "added": "2026-12-09"},
+    {"id": "land-rainbow", "slot": "land", "name": "Rainbow Ring", "price": 2200, "fx": "ring", "rainbow": true, "icon": "🌈", "color": "#ff3fa4", "added": "2026-12-09"},
+    {"id": "finish-none", "slot": "finish", "name": "Just stop", "price": 0, "fx": "none", "icon": "🏁", "color": "#ffffff"},
+    {"id": "finish-snow", "slot": "finish", "name": "Snow Storm", "price": 250, "accent": "#cfe3ff", "fx": "snow", "icon": "🌨️", "color": "#ffffff", "added": "2026-12-09"},
+    {"id": "finish-confetti", "slot": "finish", "name": "Confetti", "price": 500, "accent": "#2fd6a8", "fx": "confetti", "icon": "🎊", "color": "#ff3fa4", "added": "2026-12-09"},
+    {"id": "finish-hearts", "slot": "finish", "name": "Hearts", "price": 800, "accent": "#ffb3cc", "fx": "hearts", "icon": "💖", "color": "#ff4f8b", "added": "2026-12-09"},
+    {"id": "finish-fireworks", "slot": "finish", "name": "Fireworks", "price": 1500, "accent": "#3fa9ff", "fx": "fireworks", "icon": "🎆", "color": "#ffd23f", "added": "2026-12-09"},
+    {"id": "finish-gold", "slot": "finish", "name": "Gold Rain", "price": 2800, "accent": "#fff1a8", "fx": "coins", "icon": "🪙", "color": "#ffc53a", "added": "2026-12-09"},
+    {"id": "finish-rainbow", "slot": "finish", "name": "Rainbow Fireworks", "price": 3500, "fx": "fireworks", "rainbow": true, "icon": "🌈", "color": "#ff3fa4", "added": "2026-12-09"},
+    {"id": "crash-snow", "slot": "crash", "name": "Snow Puff", "price": 0, "fx": "none", "icon": "💥", "color": "#ffffff"},
+    {"id": "crash-stars", "slot": "crash", "name": "Seeing Stars", "price": 300, "accent": "#ffffff", "fx": "stars", "icon": "💫", "color": "#ffd23f", "added": "2026-12-09"},
+    {"id": "crash-feathers", "slot": "crash", "name": "Pillow Fight", "price": 500, "accent": "#f4e9d8", "fx": "feathers", "icon": "🪶", "color": "#ffffff", "added": "2026-12-09"},
+    {"id": "crash-confetti", "slot": "crash", "name": "Oops Party", "price": 700, "accent": "#ff3fa4", "fx": "confetti", "icon": "🎉", "color": "#3fa9ff", "added": "2026-12-09"},
+    {"id": "crash-toxic", "slot": "crash", "name": "Toxic Spill", "price": 600, "accent": "#2a3a10", "fx": "sparks", "icon": "☢️", "color": "#7cff3a", "added": "2026-12-09"},
+    {"id": "crash-rainbow", "slot": "crash", "name": "Rainbow Burst", "price": 1800, "fx": "confetti", "rainbow": true, "icon": "🌈", "color": "#ff3fa4", "added": "2026-12-09"},
+    {"id": "tag-plain", "slot": "tag", "name": "Classic", "price": 0, "accent": "#ffffff", "icon": "🏷️", "color": "#10202f"},
+    {"id": "tag-red", "slot": "tag", "name": "Race Red", "price": 150, "accent": "#ffffff", "icon": "🏷️", "color": "#c8202a", "added": "2026-12-09"},
+    {"id": "tag-ice", "slot": "tag", "name": "Ice", "price": 400, "accent": "#0f3a5c", "icon": "🧊", "color": "#bfe6ff", "added": "2026-12-09"},
+    {"id": "tag-neon", "slot": "tag", "name": "Neon", "price": 800, "accent": "#ff2bd6", "glow": true, "icon": "💡", "color": "#16181b", "added": "2026-12-09"},
+    {"id": "tag-fire", "slot": "tag", "name": "Fire", "price": 1200, "accent": "#ffd23f", "pattern": "flames", "icon": "🔥", "color": "#ff5a1f", "added": "2026-12-09"},
+    {"id": "tag-gold", "slot": "tag", "name": "Gold", "price": 1600, "accent": "#16181b", "metal": true, "icon": "👑", "color": "#d4a017", "added": "2026-12-09"},
+    {"id": "tag-galaxy", "slot": "tag", "name": "Galaxy", "price": 2600, "accent": "#ffffff", "pattern": "stars", "icon": "🌌", "color": "#1a1033", "added": "2026-12-09"},
+    {"id": "tag-rainbow", "slot": "tag", "name": "Rainbow", "price": 3000, "accent": "#ffffff", "pattern": "rainbow", "icon": "🌈", "color": "#ff3fa4", "added": "2026-12-09"}
   ]
 }

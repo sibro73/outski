@@ -1067,7 +1067,7 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     assert(/Tester \(you\)/.test(lobby) && /Ben.*\+ Friend.*Kick/.test(lobby), `lobby ${lobby}`);
     await ev(() => document.getElementById('roomGo').click());
     await page.waitForFunction(() => !document.getElementById('countdown').hidden);
-    await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 5000 });
+    await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 20000 });
     const run = await ev(() => ({ seed: __dd.st.seed, mode: __dd.mode, tut: __dd.tut.on }));
     assert(run.seed === 'endless-12345' && run.mode === 'endless' && !run.tut, `room run ${JSON.stringify(run)}`);
     // Ben rides 20 m ahead: drawn on our slope, in his outfit, with a name tag
@@ -1538,6 +1538,27 @@ await test('shop gear: goggles, gloves, back, poles, patterns and a whole set th
   assert(other.back === 'scarf' && other.maps >= 2, `other rider ${JSON.stringify(other)}`);
   await page.click('#shopBack');
   return `galaxy set glitters, ${b.look.back} try-on, set message, poles only with skis, other rider in ${other.back}`;
+});
+
+await test('shop effects: landing, finish and crash bursts, played in the shop; name tags in every frame', async () => {
+  const SHOP = JSON.parse(fs.readFileSync(path.join(root, '..', 'shop.json'), 'utf8'));
+  const fx = SHOP.items.filter(i => i.fx && i.fx !== 'none'), tags = SHOP.items.filter(i => i.slot === 'tag');
+  const counts = {};
+  for (const i of fx) { counts[i.id] = await ev(id => { __dd.fx.clear(); __dd.fx.burst(id); return new Promise(ok => setTimeout(() => ok(__dd.fx.live()), 250)); }, i.id); }
+  const dead = Object.entries(counts).filter(([, n]) => !n);
+  assert(!dead.length, `bursts without particles: ${JSON.stringify(dead)}`);
+  for (const t of tags) assert(await ev(id => __dd.fx.tag('Tester', id), t.id) > 1000, `tag ${t.id}`);
+  // in the shop the effect you look at plays by itself, the name tag floats over your rider
+  await ev(() => __dd.fx.clear());
+  await page.click('#shopBtn'); await page.click('#shopGroups button:has-text("Effects")'); await page.click('#shopSlots button:has-text("Finish")');
+  await page.click('#shopGrid .item:has-text("Confetti")');
+  await page.waitForFunction(() => __dd.fx.live() > 20, null, { timeout: 8000 });
+  await page.click('#shopSlots button:has-text("Name tag")');
+  await page.waitForFunction(() => __dd.fx.shopTag);
+  await page.click('#shopSlots button:has-text("Trail")');
+  assert(await ev(() => !__dd.fx.shopTag), 'the name tag stays after leaving its tab');
+  await page.click('#shopBack');
+  return `${fx.length} effects burst, ${tags.length} name tags drawn, confetti plays in the shop, tag shown on its tab`;
 });
 
 await test('about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {

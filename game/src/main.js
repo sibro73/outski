@@ -279,6 +279,53 @@ function trailColor() {
 }
 
 
+// ---------- shop effects: landing, finish and crash bursts (items with fx in shop.json) ----------
+// Their own particles: longer lives, own gravity and drag (confetti floats, sparks fall, stardust rises).
+const FXN = 600, fxPos = new Float32Array(FXN * 3).fill(-1e4), fxCol = new Float32Array(FXN * 3).fill(1), fxP = [], fxQueue = [];
+for (let k = 0; k < FXN; k++) fxP.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, drag: 0 });
+let fxIdx = 0;
+const fxGeo = new THREE.BufferGeometry(); fxGeo.setAttribute('position', new THREE.BufferAttribute(fxPos, 3)); fxGeo.setAttribute('color', new THREE.BufferAttribute(fxCol, 3));
+const fxPoints = new THREE.Points(fxGeo, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.3, map: puffTex, transparent: true, depthWrite: false }));
+fxPoints.frustumCulled = false; scene.add(fxPoints);
+const _fc = new THREE.Color();
+function fxOne(x, y, z, vx, vy, vz, col, life, g, drag) {
+  const k = fxIdx; fxIdx = (fxIdx + 1) % FXN; Object.assign(fxP[k], { life, x, y, z, vx, vy, vz, g, drag });
+  fxCol.set([col.r, col.g, col.b], k * 3);
+}
+// a burst of item's kind at (x, y, z) (y: the snow there); colours from the item (rainbow: every hue)
+function fxBurst(item, x, y, z) {
+  if (!item || !item.fx || item.fx === 'none') return;
+  const c1 = new THREE.Color(item.color), c2 = new THREE.Color(item.accent || item.color);
+  const col = (k, n) => item.rainbow ? _fc.setHSL((k / n + Math.random() * 0.05) % 1, 0.9, 0.6) : _fc.copy(Math.random() < 0.6 ? c1 : c2);
+  const R = Math.random, ball = (n, sp, cy, life, g, drag) => { for (let k = 0; k < n; k++) { const u = R() * 2 - 1, a = R() * 6.283, r = Math.sqrt(1 - u * u), v = sp * (0.6 + R() * 0.4); fxOne(x, cy, z, Math.cos(a) * r * v, u * v, Math.sin(a) * r * v, col(k, n), life * (0.7 + R() * 0.5), g, drag); } };
+  switch (item.fx) {
+    case 'sparks': for (let k = 0; k < 46; k++) { const a = R() * 6.283, v = 3 + R() * 4; fxOne(x, y + 0.2, z, Math.cos(a) * v, 2 + R() * 4, Math.sin(a) * v, col(k, 46), 0.45 + R() * 0.3, 12, 0.5); } break;
+    case 'ring': for (let k = 0; k < 56; k++) { const a = k / 56 * 6.283; fxOne(x, y + 0.15, z, Math.cos(a) * 7, 0.4, Math.sin(a) * 7, col(k, 56), 0.7, 0, 2.5); } break;
+    case 'stardust': for (let k = 0; k < 50; k++) fxOne(x + (R() - 0.5) * 1.2, y + R() * 0.6, z + (R() - 0.5) * 1.2, (R() - 0.5) * 0.8, 1 + R() * 1.6, (R() - 0.5) * 0.8, col(k, 50), 1 + R() * 0.6, -0.6, 0.8); break;
+    case 'confetti': for (let k = 0; k < 80; k++) { const a = R() * 6.283, v = 1 + R() * 3; fxOne(x, y + 1, z, Math.cos(a) * v, 3 + R() * 4, Math.sin(a) * v, col(k, 80), 1.6 + R() * 0.8, 3.5, 1.6); } break;
+    case 'snow': ball(110, 7, y + 0.8, 1.1, 7, 1.2); break;
+    case 'hearts': for (let k = 0; k < 36; k++) fxOne(x + (R() - 0.5) * 1.6, y + 0.8 + R(), z + (R() - 0.5) * 1.6, (R() - 0.5) * 0.6, 0.8 + R() * 1.2, (R() - 0.5) * 0.6, col(k, 36), 1.8 + R() * 0.6, -0.4, 0.6); break;
+    case 'coins': for (let k = 0; k < 70; k++) fxOne(x + (R() - 0.5) * 3, y + 4 + R() * 2.5, z + (R() - 0.5) * 3, 0, -R() * 2, 0, col(k, 70), 1.6, 6, 0.3); break;
+    case 'stars': for (let k = 0; k < 18; k++) { const a = k / 18 * 6.283; fxOne(x + Math.cos(a) * 0.4, y + 1.1, z + Math.sin(a) * 0.4, Math.cos(a) * 1.4, 0.4, Math.sin(a) * 1.4, col(k, 18), 1.3, 0, 1.2); } break;
+    case 'feathers': for (let k = 0; k < 60; k++) { const a = R() * 6.283, v = 1 + R() * 2.5; fxOne(x, y + 0.6, z, Math.cos(a) * v, 1.5 + R() * 3, Math.sin(a) * v, col(k, 60), 2.2 + R(), 1.2, 2.2); } break;
+    case 'fireworks': for (let b = 0; b < 3; b++) fxQueue.push({ at: clock + b * 0.45, run: () => { const bx = x + (R() - 0.5) * 4, bz = z + (R() - 0.5) * 3, by = y + 2.6 + R() * 1.4; const keep = item; const one = { ...keep, rainbow: false, color: keep.rainbow ? '#' + _fc.setHSL(R(), 0.9, 0.6).getHexString() : b % 2 ? keep.accent : keep.color, accent: null };
+      for (let k = 0; k < 70; k++) { const u = R() * 2 - 1, a = R() * 6.283, r = Math.sqrt(1 - u * u), v = 5 * (0.8 + R() * 0.2); fxOne(bx, by, bz, Math.cos(a) * r * v, u * v, Math.sin(a) * r * v, _fc.set(one.color), 1.2 + R() * 0.4, 2.5, 1.4); } } }); break;
+  }
+  fxGeo.attributes.color.needsUpdate = true;
+}
+function updateFx(dt) {
+  for (let q = fxQueue.length - 1; q >= 0; q--) if (clock >= fxQueue[q].at) { fxQueue[q].run(); fxQueue.splice(q, 1); fxGeo.attributes.color.needsUpdate = true; }
+  for (let k = 0; k < FXN; k++) {
+    const p = fxP[k];
+    if (p.life > 0) {
+      p.life -= dt; p.vy -= p.g * dt; const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f; p.vz *= f;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; fxPos[k * 3] = p.x; fxPos[k * 3 + 1] = p.y; fxPos[k * 3 + 2] = p.z;
+      if (p.life <= 0) fxPos[k * 3 + 1] = -1e4;
+    }
+  }
+  fxGeo.attributes.position.needsUpdate = true;
+}
+
 // ski tracks: two thin grooves, one per ski (0.28 m apart), each sample has 4 vertices (outer/inner edge of both)
 const TN = 260, trail = [], SKI_GAP = 0.14, GROOVE = 0.035; // half distance between the skis, half width of a groove
 const trPos = new Float32Array(TN * 4 * 3), trIdx = [];
@@ -494,6 +541,7 @@ function crestGap(hNow) {
 }
 function land() {
   tev('land');
+  if (st.airT > 0.5) fxBurst(lookOf(profile.loadout, 'land'), st.x, height(st.x, st.d), -st.d); // your landing effect
   st.vy = 0; st.gvy = 0; st.air = false; st.landed = true;
   if (!st.rampAir) { st.spin = st.flip = st.roll = 0; bigAir(); return; } // plain flights score only when they get high
   // a little leftover rotation (less than ~100°, e.g. still steering when the ground threw you up) is just straightened
@@ -771,7 +819,7 @@ function step(dt, inp) {
   if (mode === 'daily' && st.d >= FIN) {
     const over = (st.d - FIN) / Math.max(0.1, st.v * cz);
     st.finishMs = Math.round((st.t - over) * 1000); st.finished = true;
-    sfx('finish'); endRun('finish');
+    sfx('finish'); fxBurst(lookOf(profile.loadout, 'finish'), st.x, height(st.x, st.d), -st.d); endRun('finish');
   }
 }
 // NPC skier: slow carving down the slope, pushed out of the safe lanes so they never block them
@@ -838,6 +886,7 @@ function updateFall(dt) {
     if (!f.landed) { // impact: big snow puff
       f.landed = true; shake = Math.max(shake, 0.8); sfx('bump');
       const gy = height(f.x, f.d) + ground; for (let k = 0; k < 60; k++) emit(f.x, gy + 0.3, -f.d, (Math.random() - 0.5) * 7, 1 + Math.random() * 4, (Math.random() - 0.5) * 7);
+      if (!SIM) fxBurst(lookOf(profile.loadout, 'crash'), f.x, gy, -f.d);
     }
     f.y = ground; f.vy = 0;
   }
@@ -864,6 +913,7 @@ function crash(ox, od, label = 'Crash') {
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   const y = height(st.x, st.d);
   for (let k = 0; k < 40; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6);
+  fxBurst(lookOf(profile.loadout, 'crash'), st.x, y, -st.d);
 }
 function tpTarget() {
   // always behind the skier looking downhill, also when riding backwards (then only the skier is turned round)
@@ -1252,6 +1302,7 @@ async function openRoomNow(joinCode) {
     room: m => {
       if (!roomState || roomState.code !== m.code) invitedNow.clear();
       if (spec && m.state === 'results' && (!roomState || roomState.state === 'race')) stopSpectate(); // everyone is in: back to the scoreboard
+      if (roomState && roomState.code === m.code) othersEnded(roomState, m);
       roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; addRacingRiders(); renderRoom(); renderOverRoom(); renderSpec(); },
     go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
     pos: m => {
@@ -1350,20 +1401,43 @@ function makeRiderModel(look) {
   LOOK.showRide(g, lookOf(lo, 'ride').ride || 'ski');
   return g;
 }
+// another rider's run ended: their finish or crash effect where their figure is
+function othersEnded(before, now) {
+  for (const p of now.players) {
+    const was = before.players.find(q => q.id === p.id), o = others.get(p.id);
+    if (!was || was.status !== 'racing' || p.status === 'racing' || !o || !o.g.visible) continue;
+    const pos = o.g.position;
+    fxBurst(lookOf(p.look || {}, p.out ? 'crash' : 'finish'), pos.x, height(pos.x, -pos.z), pos.z);
+  }
+}
 // another rider in the race: their figure with a name tag
 function makeRoomRider(p) {
   const g = makeRiderModel(p.look);
-  g.add(nameTag(p.name));
+  g.add(nameTag(p.name, lookOf(p.look || {}, 'tag')));
   g.visible = false; scene.add(g);
   return g;
 }
-function nameTag(name) {
+// a name over a rider's head, in the frame of their name tag item (plain: the dark one)
+function nameTagCanvas(name, tag) {
   const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 512; c.height = 96;
   x.font = "800 56px 'Barlow Condensed', Arial, sans-serif";
-  const label = name.toUpperCase(), w = Math.min(500, x.measureText(label).width + 44);
-  x.fillStyle = 'rgba(16,32,47,.8)'; x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 14); x.fill();
-  x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(label, 256, 68, w - 30);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const label = name.toUpperCase(), w = Math.min(500, x.measureText(label).width + 44), plain = !tag || tag.id === 'tag-plain';
+  x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 14);
+  if (plain) x.fillStyle = 'rgba(16,32,47,.8)';
+  else if (tag.pattern) { const pat = x.createPattern(patternTex(tag.pattern, tag.color, tag.accent || '#ffffff').image, 'repeat'); pat.setTransform(new DOMMatrix().scale(0.75)); x.fillStyle = pat; }
+  else if (tag.metal) { const g = x.createLinearGradient(0, 10, 0, 86); g.addColorStop(0, '#fff3c4'); g.addColorStop(0.45, tag.color); g.addColorStop(1, '#7a5a10'); x.fillStyle = g; }
+  else x.fillStyle = tag.color;
+  if (tag && tag.glow) { x.shadowColor = tag.accent; x.shadowBlur = 16; }
+  x.fill(); x.shadowBlur = 0;
+  if (!plain) { x.lineWidth = 5; x.strokeStyle = tag.accent || '#fff'; x.stroke(); }
+  const ink = plain || tag.pattern ? '#fff' : tag.accent || '#fff';
+  x.fillStyle = ink; x.textAlign = 'center';
+  if (tag && tag.pattern) { x.strokeStyle = 'rgba(0,0,0,.65)'; x.lineWidth = 7; x.strokeText(label, 256, 68, w - 30); }
+  x.fillText(label, 256, 68, w - 30);
+  return c;
+}
+function nameTag(name, tag) {
+  const t = new THREE.CanvasTexture(nameTagCanvas(name, tag)); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
   s.scale.set(2.6, 0.49, 1); s.position.set(0, 2.35, 0); s.renderOrder = 10;
   return s;
@@ -2063,6 +2137,21 @@ function shopSway(dt) { // left alone for a few seconds, the rider sways from si
   const want = (shopTab === 'back' ? Math.PI : 0) + Math.sin(clock * 0.45) * (shopTab === 'back' ? 0.6 : 1.1); // the back: turned round
   const d = want - shopTurn.yaw; shopTurn.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 1.5);
 }
+// effects in the shop: the one you look at plays every few seconds; the trail streams from the skis; the name tag floats
+let shopFxAt = 0, shopTag = null, shopTagKey = '';
+function shopPreviewFx(dt) {
+  const on = menuView === 'shop', sel = on && shopSel && SHOP_ITEMS.get(shopSel), lo = sel ? { ...profile.loadout, [sel.slot]: sel.id } : profile.loadout;
+  const gy = height(st.x, st.d);
+  if (on && ['land', 'finish', 'crash'].includes(shopTab) && clock - shopFxAt > 2.6) { shopFxAt = clock; fxBurst(lookOf(lo, shopTab), st.x, gy, -st.d); }
+  if (on && shopTab === 'trail' && Math.random() < dt * 40) emit(st.x + (Math.random() - 0.5) * 0.5, gy + 0.15, -st.d + (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, 2 + Math.random() * 2, trailColor());
+  const showTag = on && shopTab === 'tag';
+  if (showTag) {
+    const tag = lookOf(lo, 'tag'), key = tag.id + (profile.name || 'You');
+    if (key !== shopTagKey) { if (shopTag) { scene.remove(shopTag); shopTag.material.map.dispose(); shopTag.material.dispose(); } shopTag = nameTag(profile.name || 'You', tag); scene.add(shopTag); shopTagKey = key; }
+    shopTag.position.set(skier.position.x, skier.position.y + 2, skier.position.z);
+  }
+  if (shopTag) shopTag.visible = showTag;
+}
 // the camera comes closer for things on the head and the hands
 const SHOP_FOCUS = { helmet: [0.55, 1.15], goggles: [0.5, 1.2], gloves: [0.65, 0.6], back: [0.7, 0.8], tag: [0.8, 0.8] };
 {
@@ -2301,6 +2390,7 @@ function frame(nowT) {
   if (night) { const hd = st.md; /* the headlamp lights the way you ride, also backwards */ headlamp.position.set(st.x, gy + st.yOff + 2.2, -st.d); headlamp.target.position.set(st.x + Math.sin(hd) * 18, height(st.x, st.d + 18) + 0.5, -(st.d + Math.cos(hd) * 18)); }
   if (phase === 'play') body.position.y = -pivot;
   if (lensRainbow) LOOK.goggle.color.setHSL((clock * 0.15) % 1, 0.9, 0.55);
+  if (phase === 'menu') shopPreviewFx(dt); else if (shopTag) shopTag.visible = false;
   if (phase === 'menu' && menuView === 'shop' && trailLook.glitter && Math.random() < dt * 10) emit(st.x + (Math.random() - 0.5) * 0.8, height(st.x, st.d) + 0.4 + Math.random() * 1.3, -st.d + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 0.5, trailLook.glitter);
   if (phase === 'menu') { skier.position.y += 0.12; shopSway(dt); skier.rotation.set(0, shopTurn.yaw, 0); body.rotation.set(0, 0, 0); body.position.y = 0; body.scale.y = 1; }
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
@@ -2343,6 +2433,7 @@ function frame(nowT) {
     else spPos[k * 3 + 1] = -1e4;
   }
   spGeo.attributes.position.needsUpdate = true;
+  updateFx(pdt);
   for (const c of chunks.values()) {
     for (const an of c.animals) {
       an.mesh.position.set(an.x, height(an.x, an.d), -an.d);
@@ -2543,4 +2634,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
