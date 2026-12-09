@@ -84,11 +84,11 @@ function mockRoster(m, key) {
   return list;
 }
 // MOCK DATA: how many people rode the daily of a day (key YYYY-MM-DD) once share f of it has passed. A seeded total for
-// the day, different every day: mostly a few hundred, now and then over 1'000, a bit more on weekends; through the day it
-// grows from a tenth of it. The daily board shows that many riders (at most 100).
+// the day between 1'000 and 10'000, different every day (more often the lower ones), a bit more on weekends; through
+// the day it grows from a tenth of it. The daily board shows that many riders (at most 100).
 function dailyRiders(key, f) {
   const u = rngFor('riders2:' + key)(), wd = new Date(key + 'T12:00:00Z').getUTCDay();
-  const peak = 110 * Math.exp(2.55 * u) * (wd === 0 || wd === 6 ? 1.25 : 1), start = Math.max(15, peak * 0.1);
+  const peak = Math.min(10000, 1000 * Math.pow(10, u) * (wd === 0 || wd === 6 ? 1.2 : 1)), start = peak * 0.1;
   return Math.round(start + (peak - start) * clamp(f, 0, 1));
 }
 // the mocks on the board when share f (0..1) of the day / week has passed; f = 1: the final board. Daily: as many as

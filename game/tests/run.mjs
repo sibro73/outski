@@ -946,7 +946,7 @@ await test('mocks.js runs in Node (no DOM, no three.js) and gives the same board
   const size = Math.min(100, M.dailyRiders(M.TODAY, 1));
   assert(final.length === size && final.every((r, i) => r.value >= Math.round(daily.find(x => x.name === r.name).final) && (!i || r.value >= final[i - 1].value)), 'end-of-day board incomplete or unsorted');
   const totals = [...Array(60)].map((_, i) => M.dailyRiders(new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10), 1));
-  assert(Math.min(...totals) < 300 && Math.max(...totals) > 1000 && new Set(totals).size > 50, `riders per day hardly vary: ${totals}`);
+  assert(Math.min(...totals) >= 1000 && Math.max(...totals) <= 10000 && Math.min(...totals) < 2000 && Math.max(...totals) > 6000 && new Set(totals).size > 50, `riders per day: ${totals}`);
   return `same 100 daily / 50 endless riders in Node, board ${size} today, ${Math.min(...totals)}–${Math.max(...totals)} riders a day, final best ${(final[0].value / 1000).toFixed(2)} s`;
 });
 
