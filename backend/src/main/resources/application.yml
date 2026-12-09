@@ -52,11 +52,13 @@ dd:
     coins-per-m: 0.34
     coins-slack: 20
   pay:
-    # Stripe (season pass and packs, card and TWINT in CHF). Both empty: no real-money purchases, the game hides the buttons.
+    # Stripe (season pass and packs, in CHF). Both empty: no real-money purchases, the game hides the buttons.
     stripe-secret: ${STRIPE_SECRET_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
     # where Stripe sends the player back after paying
     public-url: ${PUBLIC_URL:https://outski.ch}
+    # TWINT besides cards: true only once TWINT is switched on in the Stripe account (else Stripe refuses the checkout)
+    twint: ${STRIPE_TWINT:false}
   admin:
     # Token for the data-protection endpoints /api/admin/players (find, export, delete). Empty: endpoints off (404).
     token: ${ADMIN_TOKEN:}
