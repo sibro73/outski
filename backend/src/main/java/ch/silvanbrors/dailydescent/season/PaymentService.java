@@ -50,8 +50,8 @@ public class PaymentService {
     public PaymentService(@Value("${dd.pay.stripe-secret:}") String secret, @Value("${dd.pay.webhook-secret:}") String webhookSecret,
                           @Value("${dd.pay.public-url:https://outski.ch}") String publicUrl, @Value("${dd.pay.api-base:https://api.stripe.com}") String apiBase,
                           @Value("${dd.pay.twint:false}") boolean twint, JdbcTemplate jdbc, SeasonService seasons, SeasonCatalog catalog) {
-        this.secret = secret;
-        this.webhookSecret = webhookSecret;
+        this.secret = secret.strip(); // a space or line break copied along with the key would break every call
+        this.webhookSecret = webhookSecret.strip();
         this.publicUrl = publicUrl;
         this.apiBase = apiBase;
         this.twint = twint;
@@ -100,7 +100,8 @@ public class PaymentService {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The payment page could not be opened, try again later");
             }
             return j.get("url").asText();
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Stripe checkout failed: {}", e.toString()); // the reason (never the key) for the server log
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The payment page could not be opened, try again later");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
