@@ -112,7 +112,7 @@ public class TraceBots implements RoomService.BotSource {
     private Map<String, String> look() {
         Map<String, String> look = new LinkedHashMap<>();
         for (String slot : shop.slots()) {
-            List<ShopCatalog.Item> items = shop.itemsOf(slot);
+            List<ShopCatalog.Item> items = shop.itemsOf(slot).stream().filter(i -> !i.pass()).toList(); // season items are earned, not worn by strangers
             List<ShopCatalog.Item> free = items.stream().filter(ShopCatalog.Item::free).toList();
             List<ShopCatalog.Item> from = slot.equals("ride") ? (random.nextInt(4) == 0 ? items : free) : random.nextInt(3) == 0 ? items : free;
             look.put(slot, from.isEmpty() ? shop.defaults().get(slot) : from.get(random.nextInt(from.size())).id());

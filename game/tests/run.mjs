@@ -1491,7 +1491,7 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   const ownedJ = await ev(() => [...document.querySelectorAll('#shopGrid .item .nm')].map(e => e.textContent));
   assert(ownedJ.length === 3 && ownedJ.includes('Pine Green'), `owned filter ${ownedJ}`);
   await page.click('#shopFilter button:has-text("Can buy")');
-  const canBuy = await ev(() => [...document.querySelectorAll('#shopGrid .item .pr')].map(e => Number(e.textContent.replace(/.*?(\d[\d']*)$/, '$1').replace(/'/g, ''))));
+  const canBuy = await ev(() => [...document.querySelectorAll('#shopGrid .item .pr')].map(e => Number(e.lastChild.textContent.replace(/[^\d]/g, ''))));
   assert(canBuy.length && canBuy.every(p => p <= 440), `can-buy filter ${canBuy}`);
   await page.click('#shopFilter button:has-text("All")');
   // today's deals (offline: the same pick as the server), cheaper than in the catalog
@@ -1513,6 +1513,53 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await page.click('#shopBack');
   assert(await ev(() => __dd.look.jacket) === '2f9e44', 'the bought jacket is not worn after leaving the shop');
   return 'bought Pine Green for 60, 440 coins left; rarity, filters, 4 deals, a saved look worn again';
+});
+
+await test('shop gear: goggles, gloves, back, poles, patterns and a whole set that glitters; other riders dressed the same way', async () => {
+  const set = ['jacket-galaxy', 'pants-galaxy', 'helmet-galaxy', 'skis-galaxy', 'goggles-galaxy', 'gloves-galaxy', 'cape-galaxy'];
+  await ev(s => { localStorage.setItem('dd2:owned', JSON.stringify([...s, 'poles-candy', 'goggles-mirror-gold', 'backpack-red'])); localStorage.setItem('dd2:loadout', JSON.stringify({ jacket: 'jacket-galaxy', pants: 'pants-galaxy', helmet: 'helmet-galaxy', skis: 'skis-galaxy', goggles: 'goggles-galaxy', gloves: 'gloves-galaxy', back: 'cape-galaxy', poles: 'poles-candy' })); }, set);
+  await page.reload(); await page.waitForFunction(() => window.__dd && __dd.look.back === 'cape');
+  const a = await ev(() => __dd.look);
+  assert(a.jacketMap && a.jacket === 'ffffff' && a.mirror && a.glitter === 'c9a8ff', `galaxy set ${JSON.stringify(a)}`);
+  // one piece off: no glitter; the shop tells how far the set is
+  await page.click('#shopBtn'); await page.click('#shopGroups button:has-text("Clothes")'); await page.click('#shopSlots button:has-text("Back")');
+  await page.click('#shopGrid .item:has-text("Red Backpack")');
+  const b = await ev(() => ({ look: __dd.look, msg: document.getElementById('shopMsg').textContent }));
+  assert(b.look.back === 'backpack' && !b.look.glitter, `try-on ${JSON.stringify(b.look)}`);
+  await page.click('#shopGrid .item:has-text("Galaxy Cape")');
+  assert(/Galaxy set complete/.test(await ev(() => document.getElementById('shopMsg').textContent)), 'set message');
+  // poles only with skis
+  await page.click('#shopGroups button:has-text("Gear")');
+  assert(await ev(() => [...document.querySelectorAll('#shopSlots button')].some(x => x.textContent === 'Poles')), 'poles tab with skis');
+  await page.click('#shopSlots button:has-text("Ride")'); await page.click('#shopGrid .item:has-text("Snowboard")');
+  assert(await ev(() => ![...document.querySelectorAll('#shopSlots button')].some(x => x.textContent === 'Poles')), 'no poles on a board');
+  // somebody else in the same gear (rooms, friend cards): own materials with the patterns, the cape on
+  const other = await ev(() => __dd.riderLook({ jacket: 'jacket-flames', back: 'scarf-rainbow', gloves: 'gloves-red' }));
+  assert(other.back === 'scarf' && other.maps >= 2, `other rider ${JSON.stringify(other)}`);
+  await page.click('#shopBack');
+  return `galaxy set glitters, ${b.look.back} try-on, set message, poles only with skis, other rider in ${other.back}`;
+});
+
+await test('shop effects: landing, finish and crash bursts, played in the shop; name tags in every frame', async () => {
+  const SHOP = JSON.parse(fs.readFileSync(path.join(root, '..', 'shop.json'), 'utf8'));
+  const fx = SHOP.items.filter(i => i.fx && i.fx !== 'none'), tags = SHOP.items.filter(i => i.slot === 'tag');
+  const counts = {};
+  for (const i of fx) { counts[i.id] = await ev(id => { __dd.fx.clear(); __dd.fx.burst(id); return new Promise(ok => { const t0 = performance.now(), look = () => __dd.fx.live() || performance.now() - t0 > 3000 ? ok(__dd.fx.live()) : setTimeout(look, 50); look(); }); }, i.id); } // fireworks go up a frame later
+  const dead = Object.entries(counts).filter(([, n]) => !n);
+  assert(!dead.length, `bursts without particles: ${JSON.stringify(dead)}`);
+  for (const t of tags) assert(await ev(id => __dd.fx.tag('Tester', id), t.id) > 1000, `tag ${t.id}`);
+  // in the shop the effect you look at plays by itself, the name tag floats over your rider
+  await ev(() => __dd.fx.clear());
+  await page.click('#shopBtn'); await page.click('#shopGroups button:has-text("Effects")'); await page.click('#shopSlots button:has-text("Finish")');
+  const before = await ev(() => __dd.fx.bursts);
+  await page.click('#shopGrid .item:has-text("Confetti")');
+  await page.waitForFunction(n => __dd.fx.bursts > n, before, { timeout: 15000 }); // (counted: on a slow machine the confetti may be gone by the next look)
+  await page.click('#shopSlots button:has-text("Name tag")');
+  await page.waitForFunction(() => __dd.fx.shopTag);
+  await page.click('#shopSlots button:has-text("Trail")');
+  await page.waitForFunction(() => !__dd.fx.shopTag, null, { timeout: 5000 }); // the next frame hides it
+  await page.click('#shopBack');
+  return `${fx.length} effects burst, ${tags.length} name tags drawn, confetti plays in the shop, tag shown on its tab`;
 });
 
 await test('about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {

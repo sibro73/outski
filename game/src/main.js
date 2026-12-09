@@ -32,13 +32,17 @@ skier.add(body);
 const SHOP_ITEMS = new Map(SHOP.items.map(i => [i.id, i]));
 const LOOK = (() => {
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
-  const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [], rides: {}, mirrors: [] };
+  const L = { jacket: M(0xe3262f), pants: M(0x1d2a3a), head: M(0x10202f), headAccent: M(0xffffff), skis: M(0xf4f4f4), skiAccent: M(0xffffff), heads: {}, stripes: [], rides: {}, mirrors: [],
+    goggle: M(0xff9a1f, { metalness: 0.6, roughness: 0.15, emissive: 0x401800 }), gogFrame: M(0x1c1f24, { roughness: 0.55 }), gloves: M(0x1c1f24, { roughness: 0.6 }),
+    poles: M(0xb9c0c8, { metalness: 0.7, roughness: 0.3 }), back: M(0xc8202a), backAccent: M(0x1c1f24), backs: {} };
   const headWrap = new THREE.Group(); headWrap.name = 'headWrap'; body.add(headWrap);
+  const backWrap = new THREE.Group(); backWrap.name = 'backWrap'; body.add(backWrap); // what you carry on your back, at the torso of the worn figure
+  const BACK_AT = { ski: [[0, 1.08, -0.06], -0.35], snowboard: [[0.02, 1.1, 0], 0], sled: [[0, 0.72, 0.32], 0.25] }; // torso centre and lean per figure
   const HEAD_AT = { ski: [0, 0, 0], snowboard: [0, 0, 0.1], sled: [0, -0.4, 0.52] }; // head wear offset per figure
   const ride = name => { const g = new THREE.Group(); g.name = 'ride-' + name; g.visible = name === 'ski'; body.add(g); L.rides[name] = g; return g; };
   let T = ride('ski'); // the figure being built
   const dark = M(0x1c1f24, { roughness: 0.55 }), boot = M(0x2b3038, { roughness: 0.45 }), steel = M(0xb9c0c8, { metalness: 0.7, roughness: 0.3 });
-  const skin = M(0xe9b99a), goggle = M(0xff9a1f, { metalness: 0.6, roughness: 0.15, emissive: 0x401800 });
+  const skin = M(0xe9b99a), goggle = L.goggle;
   const add = (geo, mat, x, y, z, rx = 0, rz = 0, parent = T) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
   // a limb from a to b, radius ra at a and rb at b
   const _up = new THREE.Vector3(0, 1, 0);
@@ -65,10 +69,10 @@ const LOOK = (() => {
     // arm: shoulder, elbow out a little, glove forward; pole from the glove back to the snow behind the boots
     const sh = [s * 0.21, 1.29, -0.13], el = [s * 0.31, 1.05, -0.3], hand = [s * 0.3, 0.97, -0.52];
     ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket);
-    ball(hand, 0.06, dark, 1, 1, 1.2);
+    ball(hand, 0.06, L.gloves, 1, 1, 1.2);
     const top = [s * 0.3, 1.06, -0.55], tip = [s * 0.4, 0.0, 0.34];
     seg(top, [s * 0.302, 0.9, -0.5], 0.022, 0.02, dark, 8); // grip
-    seg([s * 0.302, 0.9, -0.5], tip, 0.012, 0.009, steel, 6);
+    seg([s * 0.302, 0.9, -0.5], tip, 0.014, 0.01, L.poles, 6);
     const bk = new THREE.Vector3(...tip).lerp(new THREE.Vector3(...top), 0.1);
     seg([bk.x, bk.y - 0.004, bk.z], [bk.x, bk.y + 0.004, bk.z], 0.045, 0.045, dark, 10); // basket
   }
@@ -81,9 +85,9 @@ const LOOK = (() => {
   add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0, 1.42, -0.15);
   // head with goggles (frame, lens, strap)
   add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.5, -0.14);
-  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.52, -0.26);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), L.gogFrame, 0, 1.52, -0.26);
   add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.52, -0.3);
-  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.53, -0.13, 0.08);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), L.gogFrame, 0, 1.53, -0.13, 0.08);
   // head wear: one group per style, only the worn one is visible
   const head = style => { const g = new THREE.Group(); g.name = 'head-' + style; headWrap.add(g); L.heads[style] = g; return g; };
   const helmet = head('helmet');
@@ -96,6 +100,20 @@ const LOOK = (() => {
   add(new THREE.SphereGeometry(0.162, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), L.head, 0, 1.55, -0.13, 0, 0, beanie);
   add(new THREE.CylinderGeometry(0.165, 0.165, 0.05, 16), L.headAccent, 0, 1.56, -0.13, 0, 0, beanie);
   add(new THREE.SphereGeometry(0.07, 10, 8), L.headAccent, 0, 1.74, -0.13, 0, 0, beanie);
+  // back: one group per style around the torso centre (y up the torso, +z its back), only the worn one visible
+  const back = style => { const g = new THREE.Group(); g.name = 'back-' + style; g.visible = false; backWrap.add(g); L.backs[style] = g; return g; };
+  const pack = back('backpack');
+  add(new THREE.BoxGeometry(0.3, 0.36, 0.14), L.back, 0, 0.0, 0.25, 0, 0, pack);
+  add(new THREE.BoxGeometry(0.31, 0.11, 0.15), L.backAccent, 0, 0.15, 0.255, 0, 0, pack);              // lid
+  add(new THREE.BoxGeometry(0.2, 0.12, 0.05), L.back, 0, -0.08, 0.335, 0, 0, pack);                    // front pocket
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.045, 0.34, 0.02), L.backAccent, s * 0.1, 0.02, 0.18, 0, 0, pack); // straps
+  const scarf = back('scarf');
+  add(new THREE.TorusGeometry(0.115, 0.045, 8, 18), L.back, 0, 0.27, -0.06, Math.PI / 2 - 0.2, 0, scarf);
+  add(new THREE.BoxGeometry(0.09, 0.34, 0.03), L.back, 0.07, 0.1, 0.2, 0.35, 0.12, scarf);             // the end blowing back
+  add(new THREE.BoxGeometry(0.095, 0.05, 0.035), L.backAccent, 0.09, -0.07, 0.26, 0.35, 0.12, scarf);  // fringe
+  const cape = back('cape');
+  add(new THREE.BoxGeometry(0.46, 0.66, 0.025), L.back, 0, -0.06, 0.25, 0.16, 0, cape);
+  add(new THREE.BoxGeometry(0.44, 0.07, 0.1), L.backAccent, 0, 0.27, 0.13, 0, 0, cape);                // collar
   // snowboarder: standing sideways on the board (front foot downhill), knees bent, looking down the slope
   T = ride('snowboard');
   add(new THREE.BoxGeometry(0.28, 0.03, 1.2), L.skis, 0, 0.035, 0);
@@ -114,13 +132,13 @@ const LOOK = (() => {
   add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0.04, 1.38, -0.04);
   for (const [s, el, hand] of [[-1, [0.12, 1.08, -0.42], [0.14, 0.98, -0.62]], [1, [0.12, 1.06, 0.36], [0.2, 0.92, 0.42]]]) { // front arm out downhill, back arm low
     const sh = [0.03, 1.3, s * 0.21];
-    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, dark, 1, 1, 1.2);
+    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, L.gloves, 1, 1, 1.2);
   }
   add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0.03, 1.42, -0.05);
   add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.5, -0.04);
-  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.52, -0.16);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), L.gogFrame, 0, 1.52, -0.16);
   add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.52, -0.2);
-  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.53, -0.03, 0.08);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), L.gogFrame, 0, 1.53, -0.03, 0.08);
   // sled: sitting on a Davos sledge (wooden slats in the skis colour on curled steel runners), feet forward, hands on the frame
   T = ride('sled');
   for (const s of [-1, 1]) {
@@ -138,16 +156,16 @@ const LOOK = (() => {
     seg(hip, knee, 0.1, 0.085, L.pants); ball(knee, 0.08, L.pants); seg(knee, ankle, 0.08, 0.07, L.pants);
     add(new THREE.BoxGeometry(0.13, 0.26, 0.2), boot, s * 0.16, 0.36, -0.5, 0.5);
     const sh = [s * 0.21, 0.94, 0.38], el = [s * 0.31, 0.68, 0.32], hand = [s * 0.25, 0.4, 0.14];
-    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, dark, 1, 1, 1.2);
+    ball(sh, 0.072, L.jacket); seg(sh, el, 0.066, 0.06, L.jacket); ball(el, 0.058, L.jacket); seg(el, hand, 0.056, 0.05, L.jacket); ball(hand, 0.06, L.gloves, 1, 1, 1.2);
   }
   ball([0, 0.45, 0.32], 0.13, L.pants, 1.6, 0.9, 1.25);
   add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14), L.jacket, 0, 0.72, 0.32, 0.25);
   add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0, 0.98, 0.39, 0.2);
   add(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0, 1.02, 0.38);
   add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 1.1, 0.38);
-  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), dark, 0, 1.12, 0.26);
+  add(new THREE.BoxGeometry(0.25, 0.085, 0.07), L.gogFrame, 0, 1.12, 0.26);
   add(new THREE.BoxGeometry(0.22, 0.062, 0.02), goggle, 0, 1.12, 0.22);
-  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), dark, 0, 1.13, 0.39, 0.08);
+  add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), L.gogFrame, 0, 1.13, 0.39, 0.08);
   // fewer draw calls: the body never bends, so all parts of a figure with the same material become one mesh (about 50
   // meshes -> 10, each drawn twice with the shadow). The head wear stays in its groups and the stripes stay apart: they
   // are switched on and off with the shop items.
@@ -165,23 +183,71 @@ const LOOK = (() => {
   L.showRide = (root, name) => root.traverse(o => {
     if (o.name && o.name.startsWith('ride-')) o.visible = o.name === 'ride-' + name;
     if (o.name === 'headWrap') o.position.set(...HEAD_AT[name]);
+    if (o.name === 'backWrap') { o.position.set(...BACK_AT[name][0]); o.rotation.set(BACK_AT[name][1], 0, 0); }
   });
   return L;
 })();
+// ---------- patterns: a small canvas texture per pattern and colours, drawn once and shared ----------
+const patternCache = new Map();
+function patternTex(pattern, color, accent) {
+  const key = pattern + color + accent; if (patternCache.has(key)) return patternCache.get(key);
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+  const rnd = mulberry32([...key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7));
+  x.fillStyle = color; x.fillRect(0, 0, N, N); x.fillStyle = accent; x.strokeStyle = accent;
+  const star = (cx, cy, r) => { x.beginPath(); for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, rr = k % 2 ? r * 0.45 : r; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } x.fill(); };
+  if (pattern === 'stripes') for (let y = 8; y < N; y += 32) x.fillRect(0, y, N, 12);
+  else if (pattern === 'dots') for (let y = 0; y < 4; y++) for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(i * 32 + (y % 2 ? 24 : 8), y * 32 + 16, 7, 0, 7); x.fill(); }
+  else if (pattern === 'check') for (let y = 0; y < 8; y++) for (let i = 0; i < 8; i++) { if ((i + y) % 2) x.fillRect(i * 16, y * 16, 16, 16); }
+  else if (pattern === 'chevron') { x.lineWidth = 11; for (let y = -16; y < N + 32; y += 40) { x.beginPath(); for (let i = 0; i <= 4; i++) x.lineTo(i * 32, y + (i % 2 ? 22 : 0)); x.stroke(); } }
+  else if (pattern === 'zigzag') { x.lineWidth = 7; for (let y = 10; y < N; y += 34) { x.beginPath(); for (let i = 0; i <= 8; i++) x.lineTo(i * 16, y + (i % 2 ? 12 : 0)); x.stroke(); } }
+  else if (pattern === 'block') { x.fillRect(0, 0, N, N * 0.42); x.fillStyle = '#ffffff'; x.fillRect(0, N * 0.42, N, 6); }
+  else if (pattern === 'camo') { for (let k = 0; k < 26; k++) { x.fillStyle = k % 3 ? accent : new THREE.Color(color).multiplyScalar(0.7).getStyle(); x.beginPath(); x.ellipse(rnd() * N, rnd() * N, 8 + rnd() * 16, 5 + rnd() * 10, rnd() * 3, 0, 7); x.fill(); } }
+  else if (pattern === 'stars') { for (let k = 0; k < 22; k++) { x.globalAlpha = 0.5 + rnd() * 0.5; star(rnd() * N, rnd() * N, 2 + rnd() * 5); } x.globalAlpha = 1; }
+  else if (pattern === 'flames') { // tongues of fire rising from the bottom edge
+    const g = x.createLinearGradient(0, N, 0, N * 0.25); g.addColorStop(0, '#ffd23f'); g.addColorStop(0.45, accent); g.addColorStop(1, accent); x.fillStyle = g;
+    x.beginPath(); x.moveTo(0, N); for (let i = 0; i <= 8; i++) { const fx = i * 16, top = N * (0.25 + rnd() * 0.35); x.quadraticCurveTo(fx - 6, N * 0.75, fx, top); x.quadraticCurveTo(fx + 4, N * 0.7, fx + 8, N * 0.8); } x.lineTo(N, N); x.fill();
+  } else if (pattern === 'rainbow') ['#ff3fa4', '#ff7a1a', '#f2c21b', '#3bb273', '#1f5fd0', '#8e44ad'].forEach((col, i) => { x.fillStyle = col; x.fillRect(0, i * N / 6, N, N / 6 + 1); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  patternCache.set(key, t); return t;
+}
+// puts an item on a material: part 'main' (colour or pattern), 'accent', 'lens' (goggle glass) or 'frame'
+function dress(mat, item, part = 'main') {
+  const tex = part === 'main' && item.pattern ? patternTex(item.pattern, item.color, item.accent || '#ffffff') : null;
+  if (!!mat.map !== !!tex) mat.needsUpdate = true;
+  mat.map = tex;
+  mat.color.set(tex ? '#ffffff' : part === 'accent' ? item.accent || '#ffffff' : part === 'frame' ? item.accent || '#1c1f24' : item.color);
+  if (part === 'lens') { mat.metalness = item.mirror ? 0.95 : 0.6; mat.roughness = item.mirror ? 0.06 : 0.15; mat.emissive.set(item.color).multiplyScalar(item.mirror ? 0.1 : 0.25); return; }
+  mat.metalness = item.metal && part !== 'frame' ? 0.8 : 0; mat.roughness = item.metal && part !== 'frame' ? 0.3 : 0.7;
+}
+// the sets you wear completely (every item of the set on): they make you glitter
+function setsWorn(lo) {
+  const ids = new Set(Object.values(lo));
+  return (SHOP.sets || []).filter(st => { const items = SHOP.items.filter(i => i.set === st.id); return items.length && items.every(i => ids.has(i.id)); });
+}
 // trail effect of the worn trail item, read by the spray emitter in the frame loop
-let trailLook = { color: new THREE.Color(0xffffff), accent: null, sparkle: false, rainbow: false };
+let trailLook = { color: new THREE.Color(0xffffff), accent: null, sparkle: false, rainbow: false, glitter: null }, lensRainbow = false;
+const lookOf = (lo, slot) => SHOP_ITEMS.get(lo[slot]) || SHOP_ITEMS.get(SHOP.defaults[slot]);
+// the materials of one figure dressed in a loadout (your skier: LOOK's own materials; others: copies)
+function dressAll(m, lo) {
+  const it = slot => lookOf(lo, slot);
+  dress(m.jacket, it('jacket')); dress(m.pants, it('pants'));
+  const h = it('helmet'); dress(m.head, h); dress(m.headAccent, h, 'accent');
+  const sk = it('skis'); dress(m.skis, sk); dress(m.skiAccent, sk, 'accent');
+  const g = it('goggles'); dress(m.goggle, g, 'lens'); dress(m.gogFrame, g, 'frame');
+  dress(m.gloves, it('gloves')); dress(m.poles, it('poles'));
+  const b = it('back'); dress(m.back, b); dress(m.backAccent, b, 'accent');
+  return { h, sk, b };
+}
 function applyLoadout(lo) {
-  const it = slot => SHOP_ITEMS.get(lo[slot]) || SHOP_ITEMS.get(SHOP.defaults[slot]);
-  const paint = (mat, item, accent = false) => { mat.color.set(accent ? item.accent || '#ffffff' : item.color); mat.metalness = item.metal ? 0.8 : 0; mat.roughness = item.metal ? 0.3 : 0.7; };
-  paint(LOOK.jacket, it('jacket')); paint(LOOK.pants, it('pants'));
-  const h = it('helmet'); paint(LOOK.head, h); paint(LOOK.headAccent, h, true);
+  const { h, sk, b } = dressAll(LOOK, lo), it = slot => lookOf(lo, slot);
   for (const [style, g] of Object.entries(LOOK.heads)) g.visible = style === (h.style || 'helmet');
-  const sk = it('skis'); paint(LOOK.skis, sk); paint(LOOK.skiAccent, sk, true);
-  for (const m of LOOK.stripes) m.visible = !!sk.accent;
+  for (const [style, g] of Object.entries(LOOK.backs)) g.visible = style === b.style;
+  for (const m of LOOK.stripes) m.visible = !!sk.accent && !sk.pattern;
   const rd = it('ride').ride || 'ski';
   for (const root of [skier, ...LOOK.mirrors]) LOOK.showRide(root, rd);
-  const tr = it('trail');
-  trailLook = { color: new THREE.Color(tr.color), accent: tr.accent ? new THREE.Color(tr.accent) : null, sparkle: !!tr.sparkle, rainbow: !!tr.rainbow };
+  const tr = it('trail'), sets = setsWorn(lo);
+  trailLook = { color: new THREE.Color(tr.color), accent: tr.accent ? new THREE.Color(tr.accent) : null, sparkle: !!tr.sparkle, rainbow: !!tr.rainbow, glitter: sets.length ? new THREE.Color(sets[0].color) : null };
+  lensRainbow = !!it('goggles').rainbow;
 }
 scene.add(skier);
 
@@ -212,6 +278,55 @@ function trailColor() {
   return _tc.copy(trailLook.color);
 }
 
+
+// ---------- shop effects: landing, finish and crash bursts (items with fx in shop.json) ----------
+// Their own particles: longer lives, own gravity and drag (confetti floats, sparks fall, stardust rises).
+const FXN = 600, fxPos = new Float32Array(FXN * 3).fill(-1e4), fxCol = new Float32Array(FXN * 3).fill(1), fxP = [], fxQueue = [];
+for (let k = 0; k < FXN; k++) fxP.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, drag: 0 });
+let fxIdx = 0;
+const fxGeo = new THREE.BufferGeometry(); fxGeo.setAttribute('position', new THREE.BufferAttribute(fxPos, 3)); fxGeo.setAttribute('color', new THREE.BufferAttribute(fxCol, 3));
+const fxPoints = new THREE.Points(fxGeo, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.3, map: puffTex, transparent: true, depthWrite: false }));
+fxPoints.frustumCulled = false; scene.add(fxPoints);
+const _fc = new THREE.Color();
+function fxOne(x, y, z, vx, vy, vz, col, life, g, drag) {
+  const k = fxIdx; fxIdx = (fxIdx + 1) % FXN; Object.assign(fxP[k], { life, x, y, z, vx, vy, vz, g, drag });
+  fxCol.set([col.r, col.g, col.b], k * 3);
+}
+// a burst of item's kind at (x, y, z) (y: the snow there); colours from the item (rainbow: every hue)
+let fxBursts = 0; // how many bursts so far (tests)
+function fxBurst(item, x, y, z) {
+  if (!item || !item.fx || item.fx === 'none') return;
+  fxBursts++;
+  const c1 = new THREE.Color(item.color), c2 = new THREE.Color(item.accent || item.color);
+  const col = (k, n) => item.rainbow ? _fc.setHSL((k / n + Math.random() * 0.05) % 1, 0.9, 0.6) : _fc.copy(Math.random() < 0.6 ? c1 : c2);
+  const R = Math.random, ball = (n, sp, cy, life, g, drag) => { for (let k = 0; k < n; k++) { const u = R() * 2 - 1, a = R() * 6.283, r = Math.sqrt(1 - u * u), v = sp * (0.6 + R() * 0.4); fxOne(x, cy, z, Math.cos(a) * r * v, u * v, Math.sin(a) * r * v, col(k, n), life * (0.7 + R() * 0.5), g, drag); } };
+  switch (item.fx) {
+    case 'sparks': for (let k = 0; k < 46; k++) { const a = R() * 6.283, v = 3 + R() * 4; fxOne(x, y + 0.2, z, Math.cos(a) * v, 2 + R() * 4, Math.sin(a) * v, col(k, 46), 0.45 + R() * 0.3, 12, 0.5); } break;
+    case 'ring': for (let k = 0; k < 56; k++) { const a = k / 56 * 6.283; fxOne(x, y + 0.15, z, Math.cos(a) * 7, 0.4, Math.sin(a) * 7, col(k, 56), 0.7, 0, 2.5); } break;
+    case 'stardust': for (let k = 0; k < 50; k++) fxOne(x + (R() - 0.5) * 1.2, y + R() * 0.6, z + (R() - 0.5) * 1.2, (R() - 0.5) * 0.8, 1 + R() * 1.6, (R() - 0.5) * 0.8, col(k, 50), 1 + R() * 0.6, -0.6, 0.8); break;
+    case 'confetti': for (let k = 0; k < 80; k++) { const a = R() * 6.283, v = 1 + R() * 3; fxOne(x, y + 1, z, Math.cos(a) * v, 3 + R() * 4, Math.sin(a) * v, col(k, 80), 1.6 + R() * 0.8, 3.5, 1.6); } break;
+    case 'snow': ball(110, 7, y + 0.8, 1.1, 7, 1.2); break;
+    case 'hearts': for (let k = 0; k < 36; k++) fxOne(x + (R() - 0.5) * 1.6, y + 0.8 + R(), z + (R() - 0.5) * 1.6, (R() - 0.5) * 0.6, 0.8 + R() * 1.2, (R() - 0.5) * 0.6, col(k, 36), 1.8 + R() * 0.6, -0.4, 0.6); break;
+    case 'coins': for (let k = 0; k < 70; k++) fxOne(x + (R() - 0.5) * 3, y + 4 + R() * 2.5, z + (R() - 0.5) * 3, 0, -R() * 2, 0, col(k, 70), 1.6, 6, 0.3); break;
+    case 'stars': for (let k = 0; k < 18; k++) { const a = k / 18 * 6.283; fxOne(x + Math.cos(a) * 0.4, y + 1.1, z + Math.sin(a) * 0.4, Math.cos(a) * 1.4, 0.4, Math.sin(a) * 1.4, col(k, 18), 1.3, 0, 1.2); } break;
+    case 'feathers': for (let k = 0; k < 60; k++) { const a = R() * 6.283, v = 1 + R() * 2.5; fxOne(x, y + 0.6, z, Math.cos(a) * v, 1.5 + R() * 3, Math.sin(a) * v, col(k, 60), 2.2 + R(), 1.2, 2.2); } break;
+    case 'fireworks': for (let b = 0; b < 3; b++) fxQueue.push({ at: clock + b * 0.45, run: () => { const bx = x + (R() - 0.5) * 4, bz = z + (R() - 0.5) * 3, by = y + 2.6 + R() * 1.4; const keep = item; const one = { ...keep, rainbow: false, color: keep.rainbow ? '#' + _fc.setHSL(R(), 0.9, 0.6).getHexString() : b % 2 ? keep.accent : keep.color, accent: null };
+      for (let k = 0; k < 70; k++) { const u = R() * 2 - 1, a = R() * 6.283, r = Math.sqrt(1 - u * u), v = 5 * (0.8 + R() * 0.2); fxOne(bx, by, bz, Math.cos(a) * r * v, u * v, Math.sin(a) * r * v, _fc.set(one.color), 1.2 + R() * 0.4, 2.5, 1.4); } } }); break;
+  }
+  fxGeo.attributes.color.needsUpdate = true;
+}
+function updateFx(dt) {
+  for (let q = fxQueue.length - 1; q >= 0; q--) if (clock >= fxQueue[q].at) { fxQueue[q].run(); fxQueue.splice(q, 1); fxGeo.attributes.color.needsUpdate = true; }
+  for (let k = 0; k < FXN; k++) {
+    const p = fxP[k];
+    if (p.life > 0) {
+      p.life -= dt; p.vy -= p.g * dt; const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f; p.vz *= f;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; fxPos[k * 3] = p.x; fxPos[k * 3 + 1] = p.y; fxPos[k * 3 + 2] = p.z;
+      if (p.life <= 0) fxPos[k * 3 + 1] = -1e4;
+    }
+  }
+  fxGeo.attributes.position.needsUpdate = true;
+}
 
 // ski tracks: two thin grooves, one per ski (0.28 m apart), each sample has 4 vertices (outer/inner edge of both)
 const TN = 260, trail = [], SKI_GAP = 0.14, GROOVE = 0.035; // half distance between the skis, half width of a groove
@@ -428,6 +543,7 @@ function crestGap(hNow) {
 }
 function land() {
   tev('land');
+  if (st.airT > 0.5) fxBurst(lookOf(profile.loadout, 'land'), st.x, height(st.x, st.d), -st.d); // your landing effect
   st.vy = 0; st.gvy = 0; st.air = false; st.landed = true;
   if (!st.rampAir) { st.spin = st.flip = st.roll = 0; bigAir(); return; } // plain flights score only when they get high
   // a little leftover rotation (less than ~100°, e.g. still steering when the ground threw you up) is just straightened
@@ -705,7 +821,7 @@ function step(dt, inp) {
   if (mode === 'daily' && st.d >= FIN) {
     const over = (st.d - FIN) / Math.max(0.1, st.v * cz);
     st.finishMs = Math.round((st.t - over) * 1000); st.finished = true;
-    sfx('finish'); endRun('finish');
+    sfx('finish'); fxBurst(lookOf(profile.loadout, 'finish'), st.x, height(st.x, st.d), -st.d); endRun('finish');
   }
 }
 // NPC skier: slow carving down the slope, pushed out of the safe lanes so they never block them
@@ -772,6 +888,7 @@ function updateFall(dt) {
     if (!f.landed) { // impact: big snow puff
       f.landed = true; shake = Math.max(shake, 0.8); sfx('bump');
       const gy = height(f.x, f.d) + ground; for (let k = 0; k < 60; k++) emit(f.x, gy + 0.3, -f.d, (Math.random() - 0.5) * 7, 1 + Math.random() * 4, (Math.random() - 0.5) * 7);
+      if (!SIM) fxBurst(lookOf(profile.loadout, 'crash'), f.x, gy, -f.d);
     }
     f.y = ground; f.vy = 0;
   }
@@ -798,6 +915,7 @@ function crash(ox, od, label = 'Crash') {
   const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
   const y = height(st.x, st.d);
   for (let k = 0; k < 40; k++) emit(st.x, y + 0.5, -st.d, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6);
+  fxBurst(lookOf(profile.loadout, 'crash'), st.x, y, -st.d);
 }
 function tpTarget() {
   // always behind the skier looking downhill, also when riding backwards (then only the skier is turned round)
@@ -1186,6 +1304,7 @@ async function openRoomNow(joinCode) {
     room: m => {
       if (!roomState || roomState.code !== m.code) invitedNow.clear();
       if (spec && m.state === 'results' && (!roomState || roomState.state === 'race')) stopSpectate(); // everyone is in: back to the scoreboard
+      if (roomState && roomState.code === m.code) othersEnded(roomState, m);
       roomState = m; roomMe = m.you; pubStartAt = m.startsIn != null ? performance.now() + m.startsIn : null; addRacingRiders(); renderRoom(); renderOverRoom(); renderSpec(); },
     go: m => { if (!roomRun || roomRun.round !== m.round) startCountdown(m); },
     pos: m => {
@@ -1271,30 +1390,56 @@ function makeRiderModel(look) {
   const g = skier.clone(true), b = g.children[0];
   g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
   b.rotation.set(0, 0, 0); b.position.set(0, 0, 0); b.scale.set(1, 1, 1);
-  const mat = (item, accent) => new THREE.MeshStandardMaterial({ color: accent ? item.accent || '#ffffff' : item.color, roughness: item.metal ? 0.3 : 0.7, metalness: item.metal ? 0.8 : 0 });
-  const h = lookItem(look, 'helmet'), sk = lookItem(look, 'skis');
-  const swap = new Map([[LOOK.jacket, mat(lookItem(look, 'jacket'))], [LOOK.pants, mat(lookItem(look, 'pants'))], [LOOK.head, mat(h)], [LOOK.headAccent, mat(h, true)], [LOOK.skis, mat(sk)], [LOOK.skiAccent, mat(sk, true)]]);
+  const lo = look || {}, KEYS = ['jacket', 'pants', 'head', 'headAccent', 'skis', 'skiAccent', 'goggle', 'gogFrame', 'gloves', 'poles', 'back', 'backAccent'];
+  const mats = Object.fromEntries(KEYS.map(k => [k, LOOK[k].clone()]));
+  const { h, sk, b: bk } = dressAll(mats, lo);
+  const swap = new Map(KEYS.map(k => [LOOK[k], mats[k]]));
   g.traverse(o => {
     if (o.isMesh && swap.has(o.material)) o.material = swap.get(o.material);
     if (o.name && o.name.startsWith('head-')) o.visible = o.name === 'head-' + (h.style || 'helmet');
+    if (o.name && o.name.startsWith('back-')) o.visible = o.name === 'back-' + bk.style;
   });
-  LOOK.showRide(g, lookItem(look, 'ride').ride || 'ski');
+  g.traverse(o => { if (o.isMesh && o.material === mats.skiAccent) o.visible = !!sk.accent && !sk.pattern; });
+  LOOK.showRide(g, lookOf(lo, 'ride').ride || 'ski');
   return g;
+}
+// another rider's run ended: their finish or crash effect where their figure is
+function othersEnded(before, now) {
+  for (const p of now.players) {
+    const was = before.players.find(q => q.id === p.id), o = others.get(p.id);
+    if (!was || was.status !== 'racing' || p.status === 'racing' || !o || !o.g.visible) continue;
+    const pos = o.g.position;
+    fxBurst(lookOf(p.look || {}, p.out ? 'crash' : 'finish'), pos.x, height(pos.x, -pos.z), pos.z);
+  }
 }
 // another rider in the race: their figure with a name tag
 function makeRoomRider(p) {
   const g = makeRiderModel(p.look);
-  g.add(nameTag(p.name));
+  g.add(nameTag(p.name, lookOf(p.look || {}, 'tag')));
   g.visible = false; scene.add(g);
   return g;
 }
-function nameTag(name) {
+// a name over a rider's head, in the frame of their name tag item (plain: the dark one)
+function nameTagCanvas(name, tag) {
   const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 512; c.height = 96;
   x.font = "800 56px 'Barlow Condensed', Arial, sans-serif";
-  const label = name.toUpperCase(), w = Math.min(500, x.measureText(label).width + 44);
-  x.fillStyle = 'rgba(16,32,47,.8)'; x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 14); x.fill();
-  x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(label, 256, 68, w - 30);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const label = name.toUpperCase(), w = Math.min(500, x.measureText(label).width + 44), plain = !tag || tag.id === 'tag-plain';
+  x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 14);
+  if (plain) x.fillStyle = 'rgba(16,32,47,.8)';
+  else if (tag.pattern) { const pat = x.createPattern(patternTex(tag.pattern, tag.color, tag.accent || '#ffffff').image, 'repeat'); pat.setTransform(new DOMMatrix().scale(0.75)); x.fillStyle = pat; }
+  else if (tag.metal) { const g = x.createLinearGradient(0, 10, 0, 86); g.addColorStop(0, '#fff3c4'); g.addColorStop(0.45, tag.color); g.addColorStop(1, '#7a5a10'); x.fillStyle = g; }
+  else x.fillStyle = tag.color;
+  if (tag && tag.glow) { x.shadowColor = tag.accent; x.shadowBlur = 16; }
+  x.fill(); x.shadowBlur = 0;
+  if (!plain) { x.lineWidth = 5; x.strokeStyle = tag.accent || '#fff'; x.stroke(); }
+  const ink = plain || tag.pattern ? '#fff' : tag.accent || '#fff';
+  x.fillStyle = ink; x.textAlign = 'center';
+  if (tag && tag.pattern) { x.strokeStyle = 'rgba(0,0,0,.65)'; x.lineWidth = 7; x.strokeText(label, 256, 68, w - 30); }
+  x.fillText(label, 256, 68, w - 30);
+  return c;
+}
+function nameTag(name, tag) {
+  const t = new THREE.CanvasTexture(nameTagCanvas(name, tag)); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
   s.scale.set(2.6, 0.49, 1); s.position.set(0, 2.35, 0); s.renderOrder = 10;
   return s;
@@ -1838,9 +1983,11 @@ $('shopBack').onclick = () => showView('home');
 $('gear').onclick = () => showSettings($('settings').hidden);
 $('soundBtn').onclick = toggleMute;
 // a small preview of an item: colour swatch, metal shine, rainbow, or an icon for hats; the ring has the rarity colour
+const patternUrls = new Map();
+const patternUrl = item => { const k = item.id; if (!patternUrls.has(k)) patternUrls.set(k, patternTex(item.pattern, item.color, item.accent || '#ffffff').image.toDataURL()); return patternUrls.get(k); };
 function swatch(item) {
   const el = document.createElement('div'); el.className = 'sw';
-  el.style.background = item.rainbow ? 'linear-gradient(90deg,#ff3fa4,#f2c21b,#3bb273,#1f5fd0,#8e44ad)'
+  el.style.background = item.pattern ? `center/cover url(${patternUrl(item)})` : item.rainbow ? 'linear-gradient(90deg,#ff3fa4,#f2c21b,#3bb273,#1f5fd0,#8e44ad)'
     : item.metal ? `linear-gradient(135deg,#fff6c8,${item.color} 45%,#8a6a10)`
     : item.accent ? `linear-gradient(90deg,${item.color} 60%,${item.accent} 60%)` : item.color;
   el.style.setProperty('--rc', rarityOf(item).color);
@@ -1917,9 +2064,11 @@ function shopBar(sel) {
   }
   const r = rarityOf(sel), rl = document.createElement('small'); rl.className = 'rar'; rl.style.color = r.color; rl.textContent = r.name;
   name.append(sel.name, rl);
+  const set = sel.set && (SHOP.sets || []).find(x => x.id === sel.set), tried = { ...profile.loadout, [sel.slot]: sel.id };
+  const setText = set ? (() => { const all = SHOP.items.filter(i => i.set === set.id), on = all.filter(i => tried[i.slot] === i.id).length; return on === all.length ? ` ${set.name} set complete – you glitter!` : ` ${set.name} set: ${on}/${all.length} – wear all to glitter.`; })() : '';
   const equipped = profile.loadout[sel.slot] === sel.id, price = priceOf(sel), d = dealOf(sel);
-  if (equipped) { msg.textContent = 'You are wearing this.'; act.textContent = 'Equipped'; act.disabled = true; }
-  else if (owns(sel)) { msg.textContent = sel.price === 0 ? 'Free for everybody.' : 'You own this.'; act.textContent = 'Equip'; act.disabled = shopBusy; }
+  if (equipped) { msg.textContent = 'You are wearing this.' + setText; act.textContent = 'Equipped'; act.disabled = true; }
+  else if (owns(sel)) { msg.textContent = (sel.price === 0 ? 'Free for everybody.' : 'You own this.') + setText; act.textContent = 'Equip'; act.disabled = shopBusy; }
   else if (sel.pass) { msg.textContent = 'Only in the season pass.'; act.textContent = 'Season pass'; act.disabled = true; }
   else if (profile.coins >= price) { msg.textContent = (d ? `Deal: ${d.off}% off today. ` : '') + `You have ${fmt(profile.coins)} coins.`; act.textContent = `Buy · ${fmt(price)}`; act.disabled = shopBusy; }
   else { msg.textContent = `${fmt(price - profile.coins)} more coins needed – collect them on the slope.`; act.textContent = `Buy · ${fmt(price)}`; act.disabled = true; }
@@ -1987,8 +2136,23 @@ async function wearLook(lo) {
 const shopTurn = { yaw: 0, zoom: 1, at: -1e9 };
 function shopSway(dt) { // left alone for a few seconds, the rider sways from side to side again
   if (clock - shopTurn.at < 4) return;
-  shopTurn.yaw = Math.atan2(Math.sin(shopTurn.yaw), Math.cos(shopTurn.yaw));
-  shopTurn.yaw += (Math.sin(clock * 0.45) * 1.1 - shopTurn.yaw) * Math.min(1, dt * 1.5);
+  const want = (shopTab === 'back' ? Math.PI : 0) + Math.sin(clock * 0.45) * (shopTab === 'back' ? 0.6 : 1.1); // the back: turned round
+  const d = want - shopTurn.yaw; shopTurn.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 1.5);
+}
+// effects in the shop: the one you look at plays every few seconds; the trail streams from the skis; the name tag floats
+let shopFxAt = -1e9, shopTag = null, shopTagKey = ''; // the first effect plays right away
+function shopPreviewFx(dt) {
+  const on = menuView === 'shop', sel = on && shopSel && SHOP_ITEMS.get(shopSel), lo = sel ? { ...profile.loadout, [sel.slot]: sel.id } : profile.loadout;
+  const gy = height(st.x, st.d);
+  if (on && ['land', 'finish', 'crash'].includes(shopTab) && clock - shopFxAt > 2.6) { shopFxAt = clock; fxBurst(lookOf(lo, shopTab), st.x, gy, -st.d); }
+  if (on && shopTab === 'trail' && Math.random() < dt * 40) emit(st.x + (Math.random() - 0.5) * 0.5, gy + 0.15, -st.d + (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, 2 + Math.random() * 2, trailColor());
+  const showTag = on && shopTab === 'tag';
+  if (showTag) {
+    const tag = lookOf(lo, 'tag'), key = tag.id + (profile.name || 'You');
+    if (key !== shopTagKey) { if (shopTag) { scene.remove(shopTag); shopTag.material.map.dispose(); shopTag.material.dispose(); } shopTag = nameTag(profile.name || 'You', tag); scene.add(shopTag); shopTagKey = key; }
+    shopTag.position.set(skier.position.x, skier.position.y + 2, skier.position.z);
+  }
+  if (shopTag) shopTag.visible = showTag;
 }
 // the camera comes closer for things on the head and the hands
 const SHOP_FOCUS = { helmet: [0.55, 1.15], goggles: [0.5, 1.2], gloves: [0.65, 0.6], back: [0.7, 0.8], tag: [0.8, 0.8] };
@@ -2227,6 +2391,9 @@ function frame(nowT) {
   skier.position.set(st.x, gy + st.yOff + pivot, -st.d);
   if (night) { const hd = st.md; /* the headlamp lights the way you ride, also backwards */ headlamp.position.set(st.x, gy + st.yOff + 2.2, -st.d); headlamp.target.position.set(st.x + Math.sin(hd) * 18, height(st.x, st.d + 18) + 0.5, -(st.d + Math.cos(hd) * 18)); }
   if (phase === 'play') body.position.y = -pivot;
+  if (lensRainbow) LOOK.goggle.color.setHSL((clock * 0.15) % 1, 0.9, 0.55);
+  if (phase === 'menu') shopPreviewFx(dt); else if (shopTag) shopTag.visible = false;
+  if (phase === 'menu' && menuView === 'shop' && trailLook.glitter && Math.random() < dt * 10) emit(st.x + (Math.random() - 0.5) * 0.8, height(st.x, st.d) + 0.4 + Math.random() * 1.3, -st.d + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 0.5, trailLook.glitter);
   if (phase === 'menu') { skier.position.y += 0.12; shopSway(dt); skier.rotation.set(0, shopTurn.yaw, 0); body.rotation.set(0, 0, 0); body.position.y = 0; body.scale.y = 1; }
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
   updateGhost();
@@ -2257,6 +2424,7 @@ function frame(nowT) {
         }
         // gold sparkle trail: a few sparks fly up behind you
         if (trailLook.sparkle && Math.random() < st.v * dt * 0.6) emit(st.x + (Math.random() - 0.5) * 0.6, gy + 0.3 + st.yOff, -st.d + 0.8, (Math.random() - 0.5) * 1.5, 3 + Math.random() * 2, st.v * 0.2, trailColor());
+        if (trailLook.glitter && Math.random() < dt * 14) emit(st.x + (Math.random() - 0.5) * 0.7, gy + 0.5 + Math.random() * 1.1 + st.yOff, -st.d + 0.3, (Math.random() - 0.5) * 0.8, 0.6 + Math.random(), st.v * 0.5, trailLook.glitter); // a whole set on: glitter
       }
     }
   }
@@ -2267,6 +2435,7 @@ function frame(nowT) {
     else spPos[k * 3 + 1] = -1e4;
   }
   spGeo.attributes.position.needsUpdate = true;
+  updateFx(pdt);
   for (const c of chunks.values()) {
     for (const an of c.animals) {
       an.mesh.position.set(an.x, height(an.x, an.d), -an.d);
@@ -2467,4 +2636,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { return { jacket: LOOK.jacket.color.getHexString(), head: Object.entries(LOOK.heads).find(([, g]) => g.visible)[0] }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
