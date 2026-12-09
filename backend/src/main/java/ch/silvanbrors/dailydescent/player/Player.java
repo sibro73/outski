@@ -28,11 +28,11 @@ public class Player {
     private Instant createdAt;
 
     /** Bought shop items, comma-separated ids from shop.json (free items are not stored). */
-    @Column(nullable = false, length = 2000)
+    @Column(nullable = false, length = 8000)
     private String owned = "";
 
     /** What the player wears: comma-separated slot=itemId pairs. */
-    @Column(nullable = false, length = 400)
+    @Column(nullable = false, length = 1000)
     private String loadout = "";
 
     /** Banned players are hidden from the leaderboards and cannot start runs. */
