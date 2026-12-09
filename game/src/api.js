@@ -5,7 +5,7 @@
 //
 // Common interface:
 //   kind, outdated, profile() -> {name, coins, owned: [itemId], loadout: {slot: itemId}}, setName(name),
-//   buy(itemId) -> profile, equip({slot: itemId}) -> profile   (shop items from shop.json)
+//   buy(itemId) -> profile, equip({slot: itemId}) -> profile   (shop items from shop.json), deals() -> today's deals
 //   startRun(mode, key, name) -> runId | null,
 //   finishRun({runId, mode, key, value, distance, coins, durationMs, name, coinsOnly, trace}),   trace: trace.js, base64
 //   list(mode, key) -> [{name, value, me}]   (sorted best first)
@@ -14,11 +14,14 @@
 // Errors from the server carry .status and the server's message.
 import RULES from '../../rules.json';
 import SHOP from '../../shop.json';
+import { dealsFor } from './shopx.js';
 
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
 };
+const today = () => new Date().toISOString().slice(0, 10); // UTC, like the server
+const untilTomorrow = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1) - n.getTime(); };
 const better = (mode, a, b) => (mode === 'daily' ? a < b : a > b);
 
 const shopItem = id => SHOP.items.find(i => i.id === id);
@@ -35,10 +38,13 @@ function localApi() {
     async buy(id) {
       const p = profile(), item = shopItem(id);
       if (!item || item.price === 0 || p.owned.includes(id)) throw Object.assign(new Error('You already own this'), { status: 409 });
-      if (p.coins < item.price) throw Object.assign(new Error('Not enough coins'), { status: 409 });
-      LS.set('dd2:coins', String(p.coins - item.price)); LS.set('dd2:owned', JSON.stringify([...p.owned, id]));
+      if (item.pass) throw Object.assign(new Error('Only in the season pass'), { status: 403 });
+      const deal = dealsFor(today()).find(d => d.id === id), price = deal ? deal.price : item.price;
+      if (p.coins < price) throw Object.assign(new Error('Not enough coins'), { status: 409 });
+      LS.set('dd2:coins', String(p.coins - price)); LS.set('dd2:owned', JSON.stringify([...p.owned, id]));
       return profile();
     },
+    async deals() { return { day: today(), endsInMs: untilTomorrow(), deals: dealsFor(today()) }; },
     async equip(lo) { LS.set('dd2:loadout', JSON.stringify({ ...profile().loadout, ...lo })); return profile(); },
     async setName(n) { LS.set('dd2:name', n); },
     async startRun() { return null; },
@@ -82,6 +88,7 @@ function restApi(base, outdated) {
     },
     async buy(id) { return toProfile(await call('POST', '/api/players/me/items', { itemId: id })); },
     async equip(lo) { return toProfile(await call('PUT', '/api/players/me/loadout', lo)); },
+    deals: () => call('GET', '/api/shop/deals'), // {day, endsInMs, deals: [{id, price, was, off}]}
     async setName(n) {
       if (!LS.get('dd2:token')) await ensurePlayer(n); else await call('PUT', '/api/players/me', { name: n });
       LS.set('dd2:name', n);

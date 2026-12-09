@@ -249,9 +249,30 @@ body.watching :is(#hud,#pops,#mute,#pauseBtn,#ghostDelta){opacity:0;pointer-even
 .slots{display:flex;flex-wrap:wrap;gap:4px 18px}
 .slots button{border:0;background:none;color:rgba(255,255,255,.55);padding:4px 0 6px;cursor:pointer;font:800 15px/1 'Barlow Condensed',sans-serif;letter-spacing:.16em;text-transform:uppercase;position:relative;text-shadow:var(--shade)}
 .slots button[aria-pressed=true]{color:#fff}
+.slots.groups{gap:14px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:0 4px}.slots.groups::-webkit-scrollbar{display:none}.slots.groups button{flex:none;font-size:17px;letter-spacing:.05em;font-style:italic}
+.slots.groups button[aria-pressed=true]{text-decoration:underline 3px var(--red);text-underline-offset:7px}
+.filt{display:flex;gap:8px}
+.filt button{border:1.5px solid rgba(255,255,255,.4);background:none;color:rgba(255,255,255,.75);border-radius:14px;padding:4px 11px;cursor:pointer;font:700 12px/1 Barlow,sans-serif;text-shadow:var(--shade)}
+.filt button[aria-pressed=true]{border-color:#fff;background:rgba(255,255,255,.16);color:#fff}
+.sw{position:relative}
+.sw .tag{position:absolute;top:-6px;right:-14px;padding:2px 5px;border-radius:4px;font:italic 800 11px/1 'Barlow Condensed',sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#fff;text-shadow:none;transform:rotate(8deg)}
+.sw .tag.deal{background:var(--red)}.sw .tag.new{background:#2fa05a}
+.sw.legend{animation:legend 2.4s ease-in-out infinite alternate}
+@keyframes legend{from{box-shadow:0 0 0 3px var(--rc),0 0 8px 1px var(--rc)}to{box-shadow:0 0 0 3px var(--rc),0 0 20px 5px var(--rc)}}
+.item .pr s{opacity:.6;font-weight:600;margin-right:5px}
+.item .sl{font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;opacity:.7}
+.grid .empty{grid-column:1/-1;margin:14px 0;opacity:.85;font-size:14px}
+.grid.looks{grid-template-columns:repeat(auto-fill,minmax(124px,1fr))}
+.look{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:10px 12px;border:2px solid rgba(255,255,255,.35);background:rgba(7,15,30,.25)}
+.look b{font:italic 800 20px/1 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.look p{margin:0;font-size:12.5px;opacity:.85}
+.look .lsw{display:flex;gap:4px}.look .lsw i{width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(255,255,255,.7)}.look .lsw i.none{box-shadow:0 0 0 1.5px rgba(255,255,255,.3)}
+.look .act{min-height:30px;padding:0 10px;font-size:15px}
+.shopbar .rar{display:inline-block;margin-left:8px;font:800 12px/1 Barlow,sans-serif;font-style:normal;letter-spacing:.14em;text-transform:uppercase;vertical-align:3px}
+.dealhint{position:absolute;top:-9px;right:-6px;padding:2px 6px;background:var(--red);font:italic 800 12px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;transform:rotate(6deg)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:16px 10px;overflow-y:auto;padding:10px 4px 6px;flex:1 1 auto;min-height:0;align-content:start;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
 .item{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:#fff;cursor:pointer;padding:0;text-align:center;text-shadow:var(--shade)}
-.sw{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 0 0 2px rgba(255,255,255,.75),0 6px 16px rgba(5,12,24,.4);transition:transform .15s,box-shadow .15s}
+.sw{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 0 0 2.5px var(--rc,rgba(255,255,255,.75)),0 6px 16px rgba(5,12,24,.4);transition:transform .15s,box-shadow .15s}
 .item:hover .sw{transform:translateY(-3px)}
 .item[aria-pressed=true] .sw{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--red),0 6px 16px rgba(5,12,24,.4)}
 .item .nm{font:600 13.5px/1.15 Barlow,sans-serif}
@@ -284,7 +305,7 @@ body.watching :is(#hud,#pops,#mute,#pauseBtn,#ghostDelta){opacity:0;pointer-even
   .home{padding-top:52px}.tracks{height:22px}.live{font-size:13.5px}#lbList li{font-size:17px}#lbList li:nth-child(1){font-size:20px}
   .go{grid-template-columns:1fr 1fr;gap:10px 14px}.go button{padding:8px 4px 7px 12px}.go b{font-size:28px}.go small{font-size:11px}
   .shopv{top:auto;height:60vh;width:100vw;padding:46px 18px 14px;background:linear-gradient(0deg,rgba(7,15,30,.85),rgba(7,15,30,.65) 75%,rgba(7,15,30,0))}
-  .shopv .back{top:10px;left:18px}.shoph{font-size:44px}
+  .shopv .back{top:10px;left:18px}.shoph{font-size:38px}.shopv{gap:9px}.slots.groups{gap:11px}.slots.groups button{font-size:15px;letter-spacing:.03em}
 }
 /* imprint / privacy links: small, but readable on snow and at night */
 .legal{margin:10px 0 0;font:500 12.5px/1.6 Barlow,sans-serif;opacity:.8;text-align:center;pointer-events:auto}
@@ -387,7 +408,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
 #over .more{display:flex;gap:26px;margin-top:16px}
 #shareText{display:block;margin:14px 0 0;max-width:min(520px,90vw);font:13px ui-monospace,monospace;opacity:.7;user-select:all;overflow-wrap:anywhere}
 @media(max-width:600px){#overTitle::before,#overTitle::after{display:none}#hud{grid-template-columns:auto minmax(0,1fr) auto;gap:10px}.hm{padding-top:8px}#progLabel{font-size:11px;letter-spacing:.14em}.pop b{font-size:34px}#over .acts .slant{min-width:140px}}
-@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,.rw.ready::before,.slant.green::before{animation:none}.pop{opacity:1}}
+@media(prefers-reduced-motion:reduce){#banner.show,.pulse,#flash.on,.pop,.rw.ready::before,.sw.legend,.slant.green::before{animation:none}.pop{opacity:1}}
 </style>
 <!-- Self-hosted: set the backend URL here, e.g. <script>window.DD_API_BASE='https://api.silvanbrors.ch'</script> -->
 </head>
@@ -472,14 +493,16 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
       <button id="dailyBtn"><b>Daily</b><small id="dailyBest">Same map for all</small></button>
       <button id="endlessBtn"><b>Endless</b><small id="endlessBest">New map each run</small></button>
       <button id="roomBtn"><b>Friends</b><small>Lobby · up to 10</small></button>
-      <button id="shopBtn"><b>Shop</b><small><i class="coin"></i><span id="shopCoins">0</span></small></button>
+      <button id="shopBtn"><b>Shop</b><small><i class="coin"></i><span id="shopCoins">0</span></small><em id="shopDeal" class="dealhint" hidden>Deals</em></button>
     </nav>
     <p class="legal" id="legalHome"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <a href="/terms">Terms</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>
   </div>
   <div class="shopv" id="shopView" hidden>
     <button class="lnk back" id="shopBack">← Back</button>
     <h2 class="shoph">Shop</h2>
+    <div class="slots groups" id="shopGroups" role="group" aria-label="Section"></div>
     <div class="slots" id="shopSlots" role="group" aria-label="Category"></div>
+    <div class="filt" id="shopFilter" role="group" aria-label="Show"></div>
     <div class="grid" id="shopGrid"></div>
     <div class="shopbar"><div><b id="shopName">Pick an item</b><span id="shopMsg">Tap an item to try it on.</span></div><button class="slant" id="shopAction" disabled>Equip</button></div>
     <p class="legal" id="legalShop"><a href="/about">About</a> · <a href="/impressum">Imprint</a> · <a href="/datenschutz">Privacy</a> · <a href="/terms">Terms</a> · <button type="button" class="privacySettings">Privacy settings</button><span class="consentNote" hidden> – no ad or tracking cookies in use yet.</span></p>

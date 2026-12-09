@@ -12,6 +12,7 @@ import './legal.js';
 import { botEndlessSeed, makeBot, simulateCrash, simulateRider } from './bot.js';
 import { roomLink } from './room.js';
 import { badgeTiers, TIER_NAMES } from './badges.js';
+import { isNew, rarityOf, rarityRank } from './shopx.js';
 import { initReplay, poseAt } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailyRiders, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
@@ -1800,15 +1801,35 @@ const simEngine = {
 };
 
 // ---------- start screen: home (title, leaderboard, start gates) over a drone flight; the shop next to your skier ----------
-let menuView = 'home', shopSlot = 'ride', shopSel = null, shopBusy = false, pendingBuy = null;
-const SLOT_NAMES = { ride: 'Ride', jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail' };
+let menuView = 'home', shopTab = 'jacket', shopSel = null, shopBusy = false, pendingShop = null, shopFilter = 'all';
+const SLOT_NAMES = { ride: 'Ride', jacket: 'Jacket', pants: 'Pants', helmet: 'Head', skis: 'Skis', trail: 'Trail', poles: 'Poles', goggles: 'Goggles', gloves: 'Gloves', back: 'Back', land: 'Landing', finish: 'Finish', crash: 'Crash', tag: 'Name tag' };
 const GEAR_NAMES = { ski: 'Skis', snowboard: 'Board', sled: 'Sled' }; // the skis slot colours whatever you ride
+// the tabs: today's deals, the groups of slots from shop.json (gear, clothes, effects), your saved looks
+const SHOP_GROUPS = [{ id: 'deals', name: 'Deals' }, ...SHOP.groups.map(g => ({ ...g, slots: g.slots.filter(s => SHOP.slots.includes(s)) })).filter(g => g.slots.length), { id: 'outfits', name: 'Looks' }];
+const groupOf = tab => SHOP_GROUPS.find(g => g.id === tab || (g.slots && g.slots.includes(tab)));
+const lastSlot = {}; // the slot you looked at last in each group
 const owns = item => item.price === 0 || profile.owned.includes(item.id);
+// ---------- daily deals: a few items at a discount, the same for everybody (the server picks them) ----------
+let deals = null; // {day, endsInMs, deals: [{id, price, was, off}], at, map}
+async function loadDeals() {
+  try {
+    const a = await apiReady; if (!a.deals) return;
+    const d = await a.deals(); deals = { ...d, at: performance.now(), map: new Map(d.deals.filter(x => SHOP_ITEMS.has(x.id)).map(x => [x.id, x])) };
+  } catch (e) { return; }
+  $('shopDeal').hidden = !deals.map.size;
+  if (phase === 'menu' && menuView === 'shop') renderShop();
+}
+const dealsLeft = () => deals ? deals.endsInMs - (performance.now() - deals.at) : 0;
+const dealOf = item => deals && dealsLeft() > 0 ? deals.map.get(item.id) : null;
+const priceOf = item => { const d = dealOf(item); return d ? d.price : item.price; };
+loadDeals();
 function showView(v) {
   menuView = v; showSettings(false);
   $('home').hidden = v !== 'home'; $('shopView').hidden = v !== 'shop'; $('menu').classList.toggle('shop', v === 'shop');
   if (v === 'shop') { // the flight stops: your skier stands on the snow right there
-    st.x = laneX(0, st.d); skier.visible = true; renderShop();
+    st.x = laneX(0, st.d); skier.visible = true; shopTurn.yaw = 0; shopTurn.zoom = 1; shopTurn.at = -1e9;
+    if (!deals || dealsLeft() <= 0) loadDeals();
+    renderShop();
   } else { shopSel = null; applyLoadout(profile.loadout); skier.visible = false; } // leaving the shop takes off what you tried on
 }
 function showSettings(on) { $('settings').hidden = !on; $('gear').setAttribute('aria-expanded', String(on)); }
@@ -1816,50 +1837,102 @@ $('shopBtn').onclick = () => showView('shop');
 $('shopBack').onclick = () => showView('home');
 $('gear').onclick = () => showSettings($('settings').hidden);
 $('soundBtn').onclick = toggleMute;
-// a small preview of an item: colour swatch, metal shine, rainbow, or an icon for hats
+// a small preview of an item: colour swatch, metal shine, rainbow, or an icon for hats; the ring has the rarity colour
 function swatch(item) {
   const el = document.createElement('div'); el.className = 'sw';
   el.style.background = item.rainbow ? 'linear-gradient(90deg,#ff3fa4,#f2c21b,#3bb273,#1f5fd0,#8e44ad)'
     : item.metal ? `linear-gradient(135deg,#fff6c8,${item.color} 45%,#8a6a10)`
     : item.accent ? `linear-gradient(90deg,${item.color} 60%,${item.accent} 60%)` : item.color;
-  if (item.ride) el.textContent = { ski: '⛷️', snowboard: '🏂', sled: '🛷' }[item.ride];
+  el.style.setProperty('--rc', rarityOf(item).color);
+  if (rarityRank(item) >= 3) el.classList.add('legend');
+  if (item.icon) el.textContent = item.icon;
+  else if (item.ride) el.textContent = { ski: '⛷️', snowboard: '🏂', sled: '🛷' }[item.ride];
   else if (item.style === 'beanie') el.textContent = '🧶'; else if (item.style === 'cap') el.textContent = '🧢';
   else if (item.slot === 'trail') el.textContent = item.sparkle ? '✨' : '❄';
   return el;
 }
-function renderShop() {
-  const slots = $('shopSlots'); slots.textContent = '';
-  for (const slot of SHOP.slots) {
-    const rideId = shopSlot === 'ride' && shopSel ? shopSel : profile.loadout.ride, rideNow = (SHOP_ITEMS.get(rideId) || {}).ride || 'ski';
-    const b = document.createElement('button'); b.textContent = slot === 'skis' ? GEAR_NAMES[rideNow] : SLOT_NAMES[slot] || slot; b.setAttribute('aria-pressed', String(slot === shopSlot));
-    b.onclick = () => { shopSlot = slot; shopSel = null; renderShop(); }; slots.appendChild(b);
+function priceTag(item) {
+  const st = document.createElement('span');
+  if (profile.loadout[item.slot] === item.id) { st.className = 'eq'; st.textContent = 'Equipped'; }
+  else if (owns(item)) { st.className = 'own'; st.textContent = item.price === 0 ? 'Free' : 'Owned'; }
+  else if (item.pass) { st.className = 'own'; st.textContent = 'Season pass'; }
+  else {
+    st.className = 'pr'; st.innerHTML = '<i class="coin"></i>'; const d = dealOf(item);
+    if (d) { const was = document.createElement('s'); was.textContent = fmt(d.was); st.append(was, fmt(d.price)); } else st.append(fmt(item.price));
   }
-  const grid = $('shopGrid'); grid.textContent = '';
-  for (const item of SHOP.items.filter(i => i.slot === shopSlot && (!i.pass || owns(i)))) { // season items: only once you have them
+  return st;
+}
+function tabButton(label, pressed, onclick) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-pressed', String(pressed)); b.onclick = onclick; return b;
+}
+function renderShop() {
+  const grp = groupOf(shopTab) || SHOP_GROUPS[1];
+  const groups = $('shopGroups'); groups.textContent = '';
+  for (const g of SHOP_GROUPS) {
+    if (g.id === 'deals' && !(deals && deals.map.size)) continue;
+    groups.appendChild(tabButton(g.name, g === grp, () => { shopTab = g.slots ? lastSlot[g.id] || g.slots[0] : g.id; shopSel = null; renderShop(); }));
+  }
+  const slots = $('shopSlots'); slots.textContent = ''; slots.hidden = !grp.slots || grp.slots.length < 2;
+  if (grp.slots) {
+    lastSlot[grp.id] = shopTab;
+    const rideId = shopTab === 'ride' && shopSel ? shopSel : profile.loadout.ride, rideNow = (SHOP_ITEMS.get(rideId) || {}).ride || 'ski';
+    for (const slot of grp.slots) {
+      if (slot === 'poles' && rideNow !== 'ski') continue; // poles only with skis
+      slots.appendChild(tabButton(slot === 'skis' ? GEAR_NAMES[rideNow] : SLOT_NAMES[slot] || slot, slot === shopTab, () => { shopTab = slot; shopSel = null; renderShop(); }));
+    }
+  }
+  const filt = $('shopFilter'); filt.textContent = ''; filt.hidden = !grp.slots;
+  for (const [id, label] of [['all', 'All'], ['owned', 'Owned'], ['buy', 'Can buy']]) filt.appendChild(tabButton(label, shopFilter === id, () => { shopFilter = id; renderShop(); }));
+  const grid = $('shopGrid'); grid.textContent = ''; grid.classList.toggle('looks', shopTab === 'outfits');
+  if (shopTab === 'outfits') { renderOutfits(grid); applyLoadout(profile.loadout); shopBar(null); return; }
+  let list = shopTab === 'deals' ? [...(deals ? deals.map.keys() : [])].map(id => SHOP_ITEMS.get(id))
+    : SHOP.items.filter(i => i.slot === shopTab && (!i.pass || owns(i))); // season items: only once you have them
+  if (shopFilter === 'owned' && grp.slots) list = list.filter(owns);
+  if (shopFilter === 'buy' && grp.slots) list = list.filter(i => !owns(i) && !i.pass && priceOf(i) <= profile.coins);
+  for (const item of list) {
     const b = document.createElement('button'); b.className = 'item'; b.setAttribute('aria-pressed', String(item.id === shopSel));
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = item.name;
-    const st = document.createElement('span');
-    if (profile.loadout[item.slot] === item.id) { st.className = 'eq'; st.textContent = 'Equipped'; }
-    else if (owns(item)) { st.className = 'own'; st.textContent = item.price === 0 ? 'Free' : 'Owned'; }
-    else { st.className = 'pr'; st.innerHTML = '<i class="coin"></i>'; st.append(fmt(item.price)); }
-    b.append(swatch(item), nm, st);
+    const sw = swatch(item), d = dealOf(item);
+    if (d) { const t = document.createElement('em'); t.className = 'tag deal'; t.textContent = `−${d.off}%`; sw.appendChild(t); }
+    else if (isNew(item, TODAY) && !owns(item)) { const t = document.createElement('em'); t.className = 'tag new'; t.textContent = 'New'; sw.appendChild(t); }
+    b.append(sw, nm);
+    if (shopTab === 'deals') { const sl = document.createElement('span'); sl.className = 'sl'; sl.textContent = SLOT_NAMES[item.slot]; b.appendChild(sl); }
+    b.appendChild(priceTag(item));
     b.onclick = () => { shopSel = item.id; renderShop(); };
     grid.appendChild(b);
   }
+  if (!list.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = shopFilter === 'owned' ? 'Nothing of yours here yet.' : shopFilter === 'buy' ? 'Nothing you can buy here yet – collect coins on the slope.' : 'Nothing here today.'; grid.appendChild(p); }
   // try on: the preview wears the selected item, everything else as equipped
-  applyLoadout(shopSel ? { ...profile.loadout, [shopSlot]: shopSel } : profile.loadout);
-  const sel = SHOP_ITEMS.get(shopSel), act = $('shopAction');
-  if (!sel) { $('shopName').textContent = 'Pick an item'; $('shopMsg').textContent = 'Tap an item to try it on.'; act.disabled = true; act.textContent = 'Equip'; return; }
-  $('shopName').textContent = sel.name;
-  const equipped = profile.loadout[sel.slot] === sel.id;
-  if (equipped) { $('shopMsg').textContent = 'You are wearing this.'; act.textContent = 'Equipped'; act.disabled = true; }
-  else if (owns(sel)) { $('shopMsg').textContent = sel.price === 0 ? 'Free for everybody.' : 'You own this.'; act.textContent = 'Equip'; act.disabled = shopBusy; }
-  else if (profile.coins >= sel.price) { $('shopMsg').textContent = `You have ${fmt(profile.coins)} coins.`; act.textContent = `Buy · ${fmt(sel.price)}`; act.disabled = shopBusy; }
-  else { $('shopMsg').textContent = `${fmt(sel.price - profile.coins)} more coins needed – collect them on the slope.`; act.textContent = `Buy · ${fmt(sel.price)}`; act.disabled = true; }
+  const sel = SHOP_ITEMS.get(shopSel);
+  applyLoadout(sel ? { ...profile.loadout, [sel.slot]: sel.id } : profile.loadout);
+  shopBar(sel);
+}
+function shopBar(sel) {
+  const act = $('shopAction'), name = $('shopName'), msg = $('shopMsg'); act.hidden = shopTab === 'outfits'; name.textContent = '';
+  if (shopTab === 'outfits') { name.textContent = 'Your looks'; msg.textContent = 'Save what you wear, put it back on with one tap.'; return; }
+  if (!sel) {
+    name.textContent = shopTab === 'deals' ? "Today's deals" : 'Pick an item'; act.disabled = true; act.textContent = 'Equip';
+    const h = Math.floor(dealsLeft() / 3600000), m = Math.floor(dealsLeft() / 60000) % 60;
+    msg.textContent = shopTab === 'deals' ? `New deals in ${h} h ${m} min.` : 'Tap an item to try it on.'; return;
+  }
+  const r = rarityOf(sel), rl = document.createElement('small'); rl.className = 'rar'; rl.style.color = r.color; rl.textContent = r.name;
+  name.append(sel.name, rl);
+  const equipped = profile.loadout[sel.slot] === sel.id, price = priceOf(sel), d = dealOf(sel);
+  if (equipped) { msg.textContent = 'You are wearing this.'; act.textContent = 'Equipped'; act.disabled = true; }
+  else if (owns(sel)) { msg.textContent = sel.price === 0 ? 'Free for everybody.' : 'You own this.'; act.textContent = 'Equip'; act.disabled = shopBusy; }
+  else if (sel.pass) { msg.textContent = 'Only in the season pass.'; act.textContent = 'Season pass'; act.disabled = true; }
+  else if (profile.coins >= price) { msg.textContent = (d ? `Deal: ${d.off}% off today. ` : '') + `You have ${fmt(profile.coins)} coins.`; act.textContent = `Buy · ${fmt(price)}`; act.disabled = shopBusy; }
+  else { msg.textContent = `${fmt(price - profile.coins)} more coins needed – collect them on the slope.`; act.textContent = `Buy · ${fmt(price)}`; act.disabled = true; }
+}
+// a purchase or a look belongs to a player: without a name, ask for one first and carry on afterwards
+function needName(then) {
+  if (profile.name) return false;
+  pendingShop = then; pendingMode = null; $('menu').hidden = true; $('namePanel').hidden = false; $('nameInput').value = ''; $('nameInput').focus();
+  return true;
 }
 async function shopAction() {
   const sel = SHOP_ITEMS.get(shopSel); if (!sel || shopBusy) return;
-  if (!profile.name) { pendingBuy = sel.id; pendingMode = null; $('menu').hidden = true; $('namePanel').hidden = false; $('nameInput').value = ''; $('nameInput').focus(); return; } // purchases belong to a player
+  if (needName(() => { shopSel = sel.id; shopAction(); })) return;
   shopBusy = true; renderShop();
   try {
     const a = await apiReady;
@@ -1873,6 +1946,68 @@ async function shopAction() {
   shopBusy = false; renderMenu(); renderShop();
 }
 $('shopAction').onclick = shopAction;
+// ---------- saved looks: three outfits in this browser, plus a random look from what you own ----------
+const LOOKS = 3;
+const savedLooks = () => { try { const a = JSON.parse(LS.get('dd2:looks')); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+const ownedLook = lo => Object.fromEntries(Object.entries(lo || {}).filter(([slot, id]) => { const it = SHOP_ITEMS.get(id); return SHOP.slots.includes(slot) && it && it.slot === slot && owns(it); }));
+const sameLook = (a, b) => SHOP.slots.every(s => (a[s] || SHOP.defaults[s]) === (b[s] || SHOP.defaults[s]));
+function renderOutfits(grid) {
+  const looks = savedLooks();
+  for (let k = 0; k < LOOKS; k++) {
+    const lo = looks[k], card = document.createElement('div'); card.className = 'look';
+    const h = document.createElement('b'); h.textContent = `Look ${k + 1}`; card.appendChild(h);
+    const sws = document.createElement('div'); sws.className = 'lsw';
+    for (const slot of ['jacket', 'pants', 'helmet', 'skis', 'trail']) { const it = lo && SHOP_ITEMS.get(lo[slot]); const i = document.createElement('i'); i.style.background = it ? it.color : 'transparent'; if (!it) i.className = 'none'; sws.appendChild(i); }
+    card.appendChild(sws);
+    const on = lo && sameLook(lo, profile.loadout);
+    const wear = tabButton(on ? 'Wearing' : 'Wear', false, () => wearLook(lo)); wear.className = 'act ok'; wear.disabled = !lo || on || shopBusy;
+    const save = tabButton('Save', false, () => { const a = savedLooks(); a[k] = { ...profile.loadout }; LS.set('dd2:looks', JSON.stringify(a)); renderShop(); }); save.className = 'act'; save.disabled = on;
+    card.append(wear, save); grid.appendChild(card);
+  }
+  const rnd = document.createElement('div'); rnd.className = 'look';
+  const h = document.createElement('b'); h.textContent = '🎲 Random'; rnd.appendChild(h);
+  const p = document.createElement('p'); p.textContent = 'A new look from the things you own.'; rnd.appendChild(p);
+  const go = tabButton('Shuffle', false, () => {
+    const lo = {}; for (const slot of SHOP.slots) { const mine = SHOP.items.filter(i => i.slot === slot && owns(i)); if (mine.length) lo[slot] = mine[Math.floor(Math.random() * mine.length)].id; }
+    wearLook(lo);
+  }); go.className = 'act ok'; go.disabled = shopBusy; rnd.appendChild(go); grid.appendChild(rnd);
+}
+async function wearLook(lo) {
+  if (!lo || shopBusy || needName(() => wearLook(lo))) return;
+  shopBusy = true; renderShop();
+  try {
+    const a = await apiReady;
+    if (a.kind === 'rest' && !LS.get('dd2:token')) await a.setName(profile.name);
+    const p = await a.equip(ownedLook(lo)); profile = { ...p, name: p.name || profile.name };
+    $('shopMsg').textContent = 'Look on.';
+  } catch (e) { $('shopMsg').textContent = e.message || 'That did not work, please try again.'; }
+  shopBusy = false; renderMenu(); renderShop();
+}
+// ---------- turning the preview: drag to turn your rider, wheel / pinch to zoom; after a while it sways again ----------
+const shopTurn = { yaw: 0, zoom: 1, at: -1e9 };
+function shopSway(dt) { // left alone for a few seconds, the rider sways from side to side again
+  if (clock - shopTurn.at < 4) return;
+  shopTurn.yaw = Math.atan2(Math.sin(shopTurn.yaw), Math.cos(shopTurn.yaw));
+  shopTurn.yaw += (Math.sin(clock * 0.45) * 1.1 - shopTurn.yaw) * Math.min(1, dt * 1.5);
+}
+// the camera comes closer for things on the head and the hands
+const SHOP_FOCUS = { helmet: [0.55, 1.15], goggles: [0.5, 1.2], gloves: [0.65, 0.6], back: [0.7, 0.8], tag: [0.8, 0.8] };
+{
+  const pts = new Map(); let pinch = 0;
+  const on = () => phase === 'menu' && menuView === 'shop';
+  canvas.addEventListener('pointerdown', e => { if (!on()) return; pts.set(e.pointerId, e.clientX + ',' + e.clientY); pinch = 0; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', e => {
+    if (!on() || !pts.has(e.pointerId)) return;
+    const [px, py] = pts.get(e.pointerId).split(',').map(Number); pts.set(e.pointerId, e.clientX + ',' + e.clientY);
+    if (pts.size === 1) { shopTurn.yaw += (e.clientX - px) * 0.012; shopTurn.at = clock; return; }
+    const [a, b] = [...pts.values()].map(v => v.split(',').map(Number)), dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch) shopTurn.zoom = clamp(shopTurn.zoom * pinch / dist, 0.45, 1.5);
+    pinch = dist; shopTurn.at = clock;
+  });
+  const up = e => { pts.delete(e.pointerId); pinch = 0; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { if (!on()) return; e.preventDefault(); shopTurn.zoom = clamp(shopTurn.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.45, 1.5); shopTurn.at = clock; }, { passive: false });
+}
 $('tutReplay').onclick = () => { LS.set('dd2:tutorial', ''); $('tutReplay').textContent = 'Tutorial in your next run ✓'; };
 // the start screen flies down today's mountain (same theme and map, but without a finish, so it never ends)
 let flyD = 0;
@@ -1972,9 +2107,9 @@ $('nameForm').onsubmit = async e => {
   profile.name = n; LS.set('dd2:name', n);
   if (pendingFriends) { pendingFriends = false; $('namePanel').hidden = true; openFriends(); return; } // came from the friends panel
   if (pendingRoom) { const c = pendingRoom; pendingRoom = null; $('namePanel').hidden = true; openRoom(c); return; } // came from a room
-  if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); if (pendingBuy) { shopSel = pendingBuy; pendingBuy = null; shopAction(); } }
+  if (pendingMode) startRun(pendingMode); else { $('namePanel').hidden = true; $('menu').hidden = false; renderMenu(); if (pendingShop) { const f = pendingShop; pendingShop = null; f(); } }
 };
-$('nameCancel').onclick = () => { pendingBuy = null; pendingFriends = false; pendingRoom = null; $('namePanel').hidden = true; $('menu').hidden = false; };
+$('nameCancel').onclick = () => { pendingShop = null; pendingFriends = false; pendingRoom = null; $('namePanel').hidden = true; $('menu').hidden = false; };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('shareText').textContent); $('copy').textContent = 'Copied ✓'; }
   catch (e) { $('copy').textContent = 'Select and copy the text below'; }
@@ -2092,7 +2227,7 @@ function frame(nowT) {
   skier.position.set(st.x, gy + st.yOff + pivot, -st.d);
   if (night) { const hd = st.md; /* the headlamp lights the way you ride, also backwards */ headlamp.position.set(st.x, gy + st.yOff + 2.2, -st.d); headlamp.target.position.set(st.x + Math.sin(hd) * 18, height(st.x, st.d + 18) + 0.5, -(st.d + Math.cos(hd) * 18)); }
   if (phase === 'play') body.position.y = -pivot;
-  if (phase === 'menu') { skier.position.y += 0.12; skier.rotation.set(0, Math.sin(clock * 0.45) * 1.1, 0); body.rotation.set(0, 0, 0); body.position.y = 0; body.scale.y = 1; }
+  if (phase === 'menu') { skier.position.y += 0.12; shopSway(dt); skier.rotation.set(0, shopTurn.yaw, 0); body.rotation.set(0, 0, 0); body.position.y = 0; body.scale.y = 1; }
   if (phase === 'over' && overReason !== 'finish' && st.aD > st.d + 2) skier.visible = false;
   updateGhost();
   if (fall && phase === 'over' && !fall.done) updateFall(dt);
@@ -2163,9 +2298,13 @@ function frame(nowT) {
     // preview: the camera stands downhill of your skier, a little above them, looking down on them; the menu panel covers
     // the right side (bottom on phones), so the camera looks a bit beside / below the skier to keep them in the free part
     const wide = innerWidth > 700, h0 = height(st.x, st.d);
+    // zoom (wheel / pinch, closer for things on the head): the camera moves along its line towards the look point, which
+    // rises to the head; the sideways shift shrinks with it so the rider stays in the free part of the screen
+    const [fz, lift] = SHOP_FOCUS[shopTab] || [1, 0], z = shopTurn.zoom * fz, ly = h0 + (wide ? 0.55 : 0.5) + lift * (1 - Math.min(1, z));
+    const lx = st.x - (wide ? 2.1 : 0) * z, lz = -st.d;
     // (looking uphill, world -x is on the right of the screen: shifting the view to -x moves the skier to the left)
-    camPos.lerp(tmpV.set(st.x - (wide ? 1.4 : 0), h0 + (wide ? 1.5 : 2.4), -(st.d + (wide ? 6.4 : 9.6))), 1 - Math.exp(-dt * 4)); // above the skier's head (the snow there is ~1.7 m lower)
-    camLook.lerp(tmpV.set(st.x - (wide ? 2.1 : 0), h0 + (wide ? 0.55 : 0.5), -st.d), 1 - Math.exp(-dt * 4));
+    camPos.lerp(tmpV.set(lx + (wide ? 0.7 : 0) * z, ly + (wide ? 0.95 : 1.9) * z, lz - (wide ? 6.4 : 9.6) * z), 1 - Math.exp(-dt * 4)); // above the skier's head (the snow there is ~1.7 m lower)
+    camLook.lerp(tmpV.set(lx, ly, lz), 1 - Math.exp(-dt * 4));
     camera.position.copy(camPos); camera.lookAt(camLook);
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
