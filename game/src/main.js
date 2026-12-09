@@ -2138,7 +2138,7 @@ function shopSway(dt) { // left alone for a few seconds, the rider sways from si
   const d = want - shopTurn.yaw; shopTurn.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 1.5);
 }
 // effects in the shop: the one you look at plays every few seconds; the trail streams from the skis; the name tag floats
-let shopFxAt = 0, shopTag = null, shopTagKey = '';
+let shopFxAt = -1e9, shopTag = null, shopTagKey = ''; // the first effect plays right away
 function shopPreviewFx(dt) {
   const on = menuView === 'shop', sel = on && shopSel && SHOP_ITEMS.get(shopSel), lo = sel ? { ...profile.loadout, [sel.slot]: sel.id } : profile.loadout;
   const gy = height(st.x, st.d);
