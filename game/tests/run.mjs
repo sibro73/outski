@@ -1374,6 +1374,13 @@ await test('season pass: the line, the tiers, claiming, packs, paying and coming
     // the reached but unclaimed fields glow (free track only, no premium); tapping one claims
     assert(await ev(() => document.querySelectorAll('#seasonTrack .rw.ready').length) === 6, 'six glowing fields');
     assert(await ev(() => document.querySelectorAll('#seasonTrack .rw.prem.ready').length) === 0, 'locked premium does not glow');
+    // a pack opens a preview: you in its items, turning, and the list; again closes it
+    await ev(() => document.querySelector('#packList .pn').click());
+    await page.waitForFunction(() => __dd.packPreview() && __dd.packPreview().live);
+    const pp = await ev(() => __dd.packPreview());
+    assert(pp.items.length === 2 && /Retro/i.test(pp.items.join()) && pp.canvas, `pack preview ${JSON.stringify(pp)}`);
+    await ev(() => document.querySelector('#packList .pn').click());
+    assert(await ev(() => !__dd.packPreview()), 'the preview closes again');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
     await ev(() => document.querySelector('#seasonTrack .rw.ready').click());
     await page.waitForFunction(() => document.getElementById('seasonClaim').textContent === 'Nothing to claim');
