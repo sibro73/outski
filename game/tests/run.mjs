@@ -1163,6 +1163,7 @@ await test('daily quests and badges: the line on the start screen, the panel, fi
     await page.waitForFunction(() => !document.getElementById('overQuest').hidden, null, { timeout: 20000 });
     const over = await ev(() => document.getElementById('overQuest').textContent);
     assert(/Quest: Land 2 flips in one run · \+40 coins/.test(over) && /New badge: Flipper · Bronze/.test(over) && !/Rider/.test(over), `result ${over}`);
+    assert(await ev(() => !!document.querySelector('#overQuest .nb svg')), 'the new badge shows its drawn icon');
     assert(submitted && submitted.trace, 'the trace goes with the run');
     await page.waitForFunction(() => document.getElementById('questCount').textContent === '1 / 3');
     // your own card: all badges, with what the next tier needs
@@ -1173,6 +1174,9 @@ await test('daily quests and badges: the line on the start screen, the panel, fi
     await page.waitForFunction(() => document.getElementById('fcBadges').children.length >= 9);
     const card = await ev(() => document.getElementById('fcBadges').textContent);
     assert(/FlipperBronze · 30 \/ 250/.test(card) && /RiderBronze · 12 \/ 100/.test(card) && /ChampionLocked/.test(card), `badges ${card}`);
+    // drawn icons (no emoji): one per badge, the frame tells the tier
+    const icons = await ev(() => [...document.querySelectorAll('#fcBadges .badge')].map(d => d.className + ':' + d.querySelectorAll('i svg polygon').length));
+    assert(icons.length === 9 && icons.every(x => /:2$/.test(x)), `badge icons ${icons}`);
     return `quest line, panel, quest +40 and Flipper bronze after a run, ${await ev(() => document.getElementById('fcBadges').children.length)} badges on the card`;
   } finally {
     await page.unroute('**/api/**', fake);

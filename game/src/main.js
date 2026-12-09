@@ -12,6 +12,7 @@ import './legal.js';
 import { botEndlessSeed, makeBot, simulateCrash, simulateRider } from './bot.js';
 import { roomLink } from './room.js';
 import { badgeTiers, TIER_NAMES } from './badges.js';
+import { badgeIcon } from './badgeicons.js';
 import { isNew, rarityOf, rarityRank } from './shopx.js';
 import { initReplay, poseAt } from './replay.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
@@ -1059,7 +1060,7 @@ function renderBadges(box, stats, self) {
     if (!self && !b.tier) continue; // a friend's card: only what they have
     const d = document.createElement('div'), i = document.createElement('i'), w = document.createElement('div'), n = document.createElement('b'), s = document.createElement('small');
     d.className = 'badge t' + b.tier; d.title = `${b.name}: ${b.tiers.map((t, k) => `${TIER_NAMES[k + 1]} ${fmt(t)}`).join(' · ')} ${b.unit}`;
-    i.textContent = b.icon; n.textContent = b.name;
+    i.innerHTML = badgeIcon(b.id, b.tier); n.textContent = b.name;
     s.textContent = (b.tier ? TIER_NAMES[b.tier] : 'Locked') + (self && b.next != null ? ` · ${fmt(b.value)} / ${fmt(b.next)}` : '');
     w.append(n, s); d.append(i, w); box.appendChild(d);
   }
@@ -1916,8 +1917,8 @@ async function settleRun() {
   // daily quests this run finished (coins already paid on the server) and new badges
   const done = (runRes && runRes.quests) || [], lines = done.map(q => `✓ ${q.id === 'bonus' ? 'Bonus' : 'Quest'}: ${q.text} · +${q.reward} coins`);
   if (done.length) { profile.coins += done.reduce((a, q) => a + q.reward, 0); renderMenu(); }
-  if (!submitErr) for (const b of await newBadges()) lines.push(`${b.icon} New badge: ${b.name} · ${TIER_NAMES[b.tier]}`);
-  if (st === S && lines.length) { const p = $('overQuest'); for (const t of lines) { const sp = document.createElement('span'); sp.textContent = t; p.appendChild(sp); } p.hidden = false; }
+  if (!submitErr) for (const b of await newBadges()) lines.push({ icon: badgeIcon(b.id, b.tier), text: `New badge: ${b.name} · ${TIER_NAMES[b.tier]}` });
+  if (st === S && lines.length) { const p = $('overQuest'); for (const t of lines) { const sp = document.createElement('span'); if (t.icon) { sp.className = 'nb'; sp.innerHTML = t.icon; sp.append(t.text); } else sp.textContent = t; p.appendChild(sp); } p.hidden = false; }
 }
 addEventListener('pagehide', () => { settleRun(); }); // leaving with an unused revive offer still books the coins
 
