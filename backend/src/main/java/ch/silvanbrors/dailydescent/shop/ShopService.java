@@ -21,11 +21,13 @@ public class ShopService {
     private final PlayerService playerService;
     private final PlayerRepository players;
     private final ShopCatalog catalog;
+    private final DealService deals;
 
-    public ShopService(PlayerService playerService, PlayerRepository players, ShopCatalog catalog) {
+    public ShopService(PlayerService playerService, PlayerRepository players, ShopCatalog catalog, DealService deals) {
         this.playerService = playerService;
         this.players = players;
         this.catalog = catalog;
+        this.deals = deals;
     }
 
     /** Bought items (free ones are owned by everybody and not listed). */
@@ -50,11 +52,12 @@ public class ShopService {
         Set<String> owned = parseOwned(player.getOwned());
         if (item.free() || owned.contains(item.id())) throw new ResponseStatusException(HttpStatus.CONFLICT, "You already own this");
         if (item.pass()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only in the season pass");
-        if (player.getCoins() < item.price()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough coins");
+        long price = deals.priceOf(item); // today's deal or the catalog price
+        if (player.getCoins() < price) throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough coins");
         owned.add(item.id());
         String newOwned = String.join(",", owned);
         // atomic: fails if another request spent the coins or bought something in the meantime
-        if (players.buy(player.getId(), item.price(), player.getOwned(), newOwned) == 0) {
+        if (players.buy(player.getId(), price, player.getOwned(), newOwned) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Purchase failed, please try again");
         }
         return players.findById(player.getId()).orElseThrow();

@@ -33,7 +33,7 @@ public class ShopController {
     /** Wear owned or free items, e.g. {"jacket": "jacket-green"} → the updated profile. */
     @PutMapping("/loadout")
     public PlayerController.PlayerResponse equip(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String token,
-                                                 @RequestBody @Size(max = 10) Map<String, String> loadout) {
+                                                 @RequestBody @Size(max = 24) Map<String, String> loadout) {
         return players.response(shop.equip(token, loadout));
     }
 

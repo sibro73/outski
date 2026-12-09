@@ -1479,12 +1479,40 @@ await test('shop: try on, buy and wear an item (offline mode)', async () => {
   await page.waitForFunction(() => document.querySelector('#shopGrid .item[aria-pressed=true] .eq'));
   const r = await ev(() => ({ coins: localStorage.getItem('dd2:coins'), loadout: JSON.parse(localStorage.getItem('dd2:loadout')), shown: document.getElementById('coinTotal').textContent }));
   assert(r.coins === '440' && r.loadout.jacket === 'jacket-green' && r.shown === '440', `purchase not stored ${JSON.stringify(r)}`);
-  await page.click('#shopSlots button:has-text("Trail")');
+  await page.click('#shopGroups button:has-text("Effects")');
   await page.click('#shopGrid .item:has-text("Rainbow")');
   assert(await ev(() => document.getElementById('shopAction').disabled), 'could start buying an item that costs more than you have');
+  // rarity on the ring and in the bar; filters
+  const rar = await ev(() => ({ bar: document.querySelector('#shopName .rar').textContent, ring: getComputedStyle(document.querySelector('#shopGrid .item[aria-pressed=true] .sw')).getPropertyValue('--rc') }));
+  assert(rar.bar === 'Epic' && rar.ring.trim() === '#c06bff', `rarity ${JSON.stringify(rar)}`);
+  await page.click('#shopGroups button:has-text("Clothes")');
+  assert(await ev(() => document.querySelector('#shopSlots button[aria-pressed=true]').textContent) === 'Jacket', 'the group remembers the jacket tab');
+  await page.click('#shopFilter button:has-text("Owned")');
+  const ownedJ = await ev(() => [...document.querySelectorAll('#shopGrid .item .nm')].map(e => e.textContent));
+  assert(ownedJ.length === 3 && ownedJ.includes('Pine Green'), `owned filter ${ownedJ}`);
+  await page.click('#shopFilter button:has-text("Can buy")');
+  const canBuy = await ev(() => [...document.querySelectorAll('#shopGrid .item .pr')].map(e => Number(e.textContent.replace(/.*?(\d[\d']*)$/, '$1').replace(/'/g, ''))));
+  assert(canBuy.length && canBuy.every(p => p <= 440), `can-buy filter ${canBuy}`);
+  await page.click('#shopFilter button:has-text("All")');
+  // today's deals (offline: the same pick as the server), cheaper than in the catalog
+  await page.click('#shopGroups button:has-text("Deals")');
+  const deals = await ev(() => [...document.querySelectorAll('#shopGrid .item')].map(e => ({ tag: e.querySelector('.tag').textContent, was: e.querySelector('.pr s') && e.querySelector('.pr s').textContent })));
+  assert(deals.length === 4 && deals.every(d => /^−\d\d%$/.test(d.tag) && d.was), `deals ${JSON.stringify(deals)}`);
+  // looks: save what you wear, change, put it back on
+  await page.click('#shopGroups button:has-text("Looks")');
+  await page.click('#shopGrid .look:nth-child(1) button:has-text("Save")');
+  await page.click('#shopGroups button:has-text("Clothes")');
+  await page.click('#shopGrid .item:has-text("Race Red")'); await page.click('#shopAction');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('dd2:loadout')).jacket === 'jacket-red');
+  await page.click('#shopGroups button:has-text("Looks")');
+  await page.click('#shopGrid .look:nth-child(1) button:has-text("Wear")');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('dd2:loadout')).jacket === 'jacket-green');
+  // drag turns the rider
+  const box = await page.locator('#stage canvas').boundingBox();
+  await page.mouse.move(box.x + 150, box.y + 300); await page.mouse.down(); await page.mouse.move(box.x + 260, box.y + 300, { steps: 5 }); await page.mouse.up();
   await page.click('#shopBack');
   assert(await ev(() => __dd.look.jacket) === '2f9e44', 'the bought jacket is not worn after leaving the shop');
-  return 'bought Pine Green for 60, 440 coins left';
+  return 'bought Pine Green for 60, 440 coins left; rarity, filters, 4 deals, a saved look worn again';
 });
 
 await test('about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {

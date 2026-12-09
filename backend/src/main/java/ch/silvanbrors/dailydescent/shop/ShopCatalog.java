@@ -23,6 +23,11 @@ public class ShopCatalog {
         }
     }
 
+    /** Daily deals: count items a day from those costing at least minPrice, minOff..maxOff percent off (steps of 5). */
+    public record Deals(int count, long minPrice, int minOff, int maxOff) {
+    }
+
+    private Deals deals = new Deals(0, 1, 0, 0);
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final List<String> slots = new ArrayList<>();
     private final Map<String, String> defaults = new LinkedHashMap<>();
@@ -30,6 +35,8 @@ public class ShopCatalog {
     public ShopCatalog() {
         JsonNode root = load();
         root.get("slots").forEach(s -> slots.add(s.asText()));
+        JsonNode d = root.path("deals");
+        if (!d.isMissingNode()) deals = new Deals(d.get("count").asInt(), d.get("minPrice").asLong(), d.get("minOff").asInt(), d.get("maxOff").asInt());
         root.get("defaults").fields().forEachRemaining(e -> defaults.put(e.getKey(), e.getValue().asText()));
         for (JsonNode n : root.get("items")) {
             Item item = new Item(n.get("id").asText(), n.get("slot").asText(), n.get("price").asLong(), n.path("pass").asBoolean(false));
@@ -49,6 +56,14 @@ public class ShopCatalog {
     /** All items of a slot, in catalog order. */
     public List<Item> itemsOf(String slot) {
         return items.values().stream().filter(i -> i.slot().equals(slot)).toList();
+    }
+
+    public java.util.Collection<Item> all() {
+        return items.values();
+    }
+
+    public Deals deals() {
+        return deals;
     }
 
     public List<String> slots() {
