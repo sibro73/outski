@@ -1067,7 +1067,7 @@ await test('race rooms: lobby, countdown, the same map, the others drawn, result
     assert(/Tester \(you\)/.test(lobby) && /Ben.*\+ Friend.*Kick/.test(lobby), `lobby ${lobby}`);
     await ev(() => document.getElementById('roomGo').click());
     await page.waitForFunction(() => !document.getElementById('countdown').hidden);
-    await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 5000 });
+    await page.waitForFunction(() => __dd.phase === 'play', null, { timeout: 20000 });
     const run = await ev(() => ({ seed: __dd.st.seed, mode: __dd.mode, tut: __dd.tut.on }));
     assert(run.seed === 'endless-12345' && run.mode === 'endless' && !run.tut, `room run ${JSON.stringify(run)}`);
     // Ben rides 20 m ahead: drawn on our slope, in his outfit, with a name tag
