@@ -40,6 +40,7 @@ public class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     static final long TOLERANCE_S = 300; // webhook signatures older than this are refused
     private final String secret, webhookSecret, publicUrl, apiBase;
+    private final boolean twint;
     private final JdbcTemplate jdbc;
     private final SeasonService seasons;
     private final SeasonCatalog catalog;
@@ -48,11 +49,12 @@ public class PaymentService {
 
     public PaymentService(@Value("${dd.pay.stripe-secret:}") String secret, @Value("${dd.pay.webhook-secret:}") String webhookSecret,
                           @Value("${dd.pay.public-url:https://outski.ch}") String publicUrl, @Value("${dd.pay.api-base:https://api.stripe.com}") String apiBase,
-                          JdbcTemplate jdbc, SeasonService seasons, SeasonCatalog catalog) {
+                          @Value("${dd.pay.twint:false}") boolean twint, JdbcTemplate jdbc, SeasonService seasons, SeasonCatalog catalog) {
         this.secret = secret;
         this.webhookSecret = webhookSecret;
         this.publicUrl = publicUrl;
         this.apiBase = apiBase;
+        this.twint = twint;
         this.jdbc = jdbc;
         this.seasons = seasons;
         this.catalog = catalog;
@@ -79,7 +81,7 @@ public class PaymentService {
         f.put("cancel_url", publicUrl + "/?pay=cancel");
         f.put("client_reference_id", player.toString());
         f.put("payment_method_types[0]", "card");
-        f.put("payment_method_types[1]", "twint");
+        if (twint) f.put("payment_method_types[1]", "twint"); // only once TWINT is switched on in the Stripe account
         f.put("line_items[0][quantity]", "1");
         f.put("line_items[0][price_data][currency]", "chf");
         f.put("line_items[0][price_data][unit_amount]", String.valueOf(cents));
