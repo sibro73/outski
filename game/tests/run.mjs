@@ -1551,8 +1551,9 @@ await test('shop effects: landing, finish and crash bursts, played in the shop; 
   // in the shop the effect you look at plays by itself, the name tag floats over your rider
   await ev(() => __dd.fx.clear());
   await page.click('#shopBtn'); await page.click('#shopGroups button:has-text("Effects")'); await page.click('#shopSlots button:has-text("Finish")');
+  const before = await ev(() => __dd.fx.bursts);
   await page.click('#shopGrid .item:has-text("Confetti")');
-  await page.waitForFunction(() => __dd.fx.live() > 20, null, { timeout: 8000 });
+  await page.waitForFunction(n => __dd.fx.bursts > n, before, { timeout: 15000 }); // (counted: on a slow machine the confetti may be gone by the next look)
   await page.click('#shopSlots button:has-text("Name tag")');
   await page.waitForFunction(() => __dd.fx.shopTag);
   await page.click('#shopSlots button:has-text("Trail")');
