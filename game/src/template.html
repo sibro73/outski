@@ -93,7 +93,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 /* ---------- play with friends / friends / pop-ups / watching: the start screen's language ----------
    no boxes: white type with the soft dark shade over the darkened slope, rows like the results board (dotted leaders),
    slanted buttons like Daily / Endless, codes typed on underlines like the name */
-#roomPanel,#friendsPanel,#questPanel,#seasonPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(18px,6vh,64px) 14px 24px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 60% 85% at 50% 45%,rgba(7,15,30,.72),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2)),linear-gradient(rgba(7,15,30,.35),rgba(7,15,30,0) 30%)}
+#roomPanel,#friendsPanel,#questPanel,#seasonPanel,#accountPanel{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:clamp(18px,6vh,64px) 14px 24px;color:#fff;text-shadow:0 1px 2px rgba(5,12,24,.55),0 3px 22px rgba(5,12,24,.5);background:radial-gradient(ellipse 60% 85% at 50% 45%,rgba(7,15,30,.72),rgba(7,15,30,.38) 75%,rgba(7,15,30,.2)),linear-gradient(rgba(7,15,30,.35),rgba(7,15,30,0) 30%)}
 /* quests and season: small cards in the bottom corners of the start screen, a tap opens the panel */
 .meta{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));z-index:2;display:grid;grid-template-columns:auto 1fr;column-gap:9px;row-gap:5px;align-items:center;min-width:132px;margin:0;padding:7px 12px 8px 8px;border:1px solid rgba(255,255,255,.22);border-radius:12px;background:rgba(7,15,30,.42);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:#fff;cursor:pointer;text-align:left;text-shadow:var(--shade);pointer-events:auto;transition:transform .15s,background .15s}
 .meta[hidden],#home[hidden]~.meta{display:none}
@@ -166,6 +166,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 .pprev ul b{font:800 18px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase}
 .pprev ul small{font:700 11px/1.2 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase}
 @media(max-width:520px){.packs li.pprev{flex-direction:column;align-items:center}.pprev canvas{width:150px;height:188px}}
+.acform{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px 18px;margin-top:18px}
+.acform[hidden]{display:none}
+#accountEmail{flex:1 1 260px;min-height:52px;border:0;border-bottom:3px solid #fff;border-radius:0;background:none;color:#fff;font:700 22px Barlow,sans-serif;text-align:center;text-shadow:inherit}
+#accountEmail::placeholder{color:rgba(255,255,255,.45)}#accountEmail:focus-visible{outline:0;border-bottom-color:var(--red)}
+#accountPanel .sub b{color:#ffd24a}#accountPanel .fine{margin:16px 0 0;font:500 12.5px/1.5 Barlow,sans-serif;opacity:.75}#accountPanel .fine a{color:#fff}
+#seasonMsg .lnk{margin-left:6px;font:inherit;text-decoration:underline}
 .rcard{width:min(540px,100%);margin:auto 0;text-align:center;animation:popIn .25s ease-out}
 @keyframes popIn{from{opacity:0;transform:translateY(10px)}}
 .rcard h2{margin:0;font:italic 800 clamp(46px,9vw,76px)/.88 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:-.035em}
@@ -497,6 +503,7 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   <div id="settings" hidden>
     <p class="who" id="who">Not signed in yet</p>
     <button class="lnk" id="changeName" hidden>Change name</button>
+    <button class="lnk" id="accountBtn" hidden>Save progress</button>
     <button class="lnk" id="friendsBtn">Friends</button>
     <button class="lnk" id="soundBtn" data-sound>Sound on</button>
     <button class="lnk" id="tutReplay">Replay tutorial</button>
@@ -553,6 +560,19 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
   </form>
 </section>
 
+<section id="accountPanel" hidden aria-label="Account">
+  <div class="rcard">
+    <h2>Your account</h2>
+    <p class="sub" id="accountSub"></p>
+    <form id="accountForm" class="acform" novalidate>
+      <input id="accountEmail" type="email" inputmode="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="you@example.com" aria-label="Your email">
+      <button class="slant green" type="submit" id="accountSend">Send link</button>
+    </form>
+    <p class="msg" id="accountMsg" role="status"></p>
+    <p class="fine">We only use your email to send you login links – no newsletter, no passwords. <a href="/datenschutz" target="_blank" rel="noopener">Privacy</a></p>
+    <div class="rbtns"><button class="lnk" type="button" id="accountBack">← Back</button><button class="lnk" type="button" id="accountLogout" hidden>Log out on this device</button></div>
+  </div>
+</section>
 <section id="questPanel" hidden aria-label="Daily quests">
   <div class="rcard">
     <h2>Daily quests</h2>

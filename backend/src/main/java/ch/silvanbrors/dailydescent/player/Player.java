@@ -39,6 +39,10 @@ public class Player {
     @Column(nullable = false)
     private boolean banned;
 
+    /** For logging in on other devices (LoginService); lower case, unique, null until the player adds one. */
+    @Column(length = 254)
+    private String email;
+
     protected Player() {
     }
 
@@ -62,4 +66,6 @@ public class Player {
     public void setLoadout(String loadout) { this.loadout = loadout; }
     public boolean isBanned() { return banned; }
     public void setBanned(boolean banned) { this.banned = banned; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
 }

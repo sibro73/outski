@@ -59,6 +59,10 @@ dd:
     public-url: ${PUBLIC_URL:https://outski.ch}
     # TWINT besides cards: true only once TWINT is switched on in the Stripe account (else Stripe refuses the checkout)
     twint: ${STRIPE_TWINT:false}
+  mail:
+    # Login by email link (LoginService) through Resend (resend.com). Empty key: no mail, the game hides the email login.
+    resend-key: ${RESEND_API_KEY:}
+    from: ${MAIL_FROM:Outski <login@outski.ch>}
   admin:
     # Token for the data-protection endpoints /api/admin/players (find, export, delete). Empty: endpoints off (404).
     token: ${ADMIN_TOKEN:}

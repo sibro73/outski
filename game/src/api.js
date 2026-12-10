@@ -78,7 +78,7 @@ function restApi(base, outdated) {
     const j = await call('POST', '/api/players', { name });
     LS.set('dd2:token', j.token); LS.set('dd2:pid', j.playerId);
   }
-  const toProfile = j => ({ name: j.name, coins: j.coins, owned: j.owned || [], loadout: { ...SHOP.defaults, ...(j.loadout || {}) } });
+  const toProfile = j => ({ name: j.name, coins: j.coins, owned: j.owned || [], loadout: { ...SHOP.defaults, ...(j.loadout || {}) }, email: j.email || null });
   const api = {
     kind: 'rest',
     outdated,
@@ -123,6 +123,15 @@ function restApi(base, outdated) {
     claimSeason: () => call('POST', '/api/season/claim'),
     buyPack: id => call('POST', `/api/season/packs/${encodeURIComponent(id)}`),
     checkout: (kind, id) => call('POST', '/api/pay/checkout', { kind, id }), // {day, endsInMs, quests: [{id, text, target, progress, reward, done}], bonus, bonusDone}
+    // login by email link (LoginController): is it on, send a link, open one (logs this device in), log this device out
+    loginOn: async () => { try { return !!(await call('GET', '/api/auth')).enabled; } catch (e) { return false; } },
+    loginLink: email => call('POST', '/api/auth/link', { email }),
+    async verifyLogin(token) {
+      const j = await call('POST', '/api/auth/verify', { token });
+      LS.set('dd2:token', j.token); LS.set('dd2:pid', j.playerId); LS.set('dd2:name', j.name);
+      return j;
+    },
+    logout: () => call('POST', '/api/auth/logout').catch(() => null),
     invites: () => call('GET', '/api/invites'),
     dismissInvite: code => call('DELETE', `/api/invites/${encodeURIComponent(code)}`),
     acceptFriend: id => call('POST', `/api/friends/${encodeURIComponent(id)}/accept`),

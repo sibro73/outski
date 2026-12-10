@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -16,20 +17,20 @@ import org.springframework.web.server.ResponseStatusException;
 public class PlayerService {
 
     private final PlayerRepository players;
+    private final JdbcTemplate jdbc;
     private final SecureRandom random = new SecureRandom();
     private final NameFilter nameFilter = NameFilter.load();
 
-    public PlayerService(PlayerRepository players) {
+    public PlayerService(PlayerRepository players, JdbcTemplate jdbc) {
         this.players = players;
+        this.jdbc = jdbc;
     }
 
     /** Creates a player and returns it together with the plain token (shown to the client once). */
     @Transactional
     public Created create(String name) {
         checkName(name);
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String token = newToken();
         Player player = players.save(new Player(name.trim(), hash(token)));
         return new Created(player, token);
     }
@@ -40,8 +41,31 @@ public class PlayerService {
         if (token == null || token.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing token");
         }
-        return players.findByTokenHash(hash(token))
+        String h = hash(token);
+        return players.findByTokenHash(h)
+                .or(() -> jdbc.query("SELECT player_id FROM player_devices WHERE token_hash = ?", (rs, i) -> rs.getObject(1, UUID.class), h)
+                        .stream().findFirst().flatMap(players::findById)) // another device, logged in by email link
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown player"));
+    }
+
+    /** A new secret token for one more device of this player (login by email link); returns the plain token. */
+    @Transactional
+    public String newDevice(UUID player) {
+        String token = newToken();
+        jdbc.update("INSERT INTO player_devices (token_hash, player_id, created_at) VALUES (?, ?, ?)", hash(token), player, java.sql.Timestamp.from(java.time.Instant.now()));
+        return token;
+    }
+
+    /** Forgets this device's token (log out); the player's first token cannot be dropped this way. */
+    @Transactional
+    public void dropDevice(String token) {
+        if (token != null && !token.isBlank()) jdbc.update("DELETE FROM player_devices WHERE token_hash = ?", hash(token));
+    }
+
+    String newToken() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Transactional(readOnly = true)
@@ -64,7 +88,7 @@ public class PlayerService {
         }
     }
 
-    static String hash(String token) {
+    public static String hash(String token) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(md.digest(token.getBytes(StandardCharsets.UTF_8)));

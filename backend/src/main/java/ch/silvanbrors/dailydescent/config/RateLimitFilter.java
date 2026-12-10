@@ -32,6 +32,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Limit SHOP = new Limit("shop", 120, TimeUnit.MINUTES.toMillis(10));
     private static final Limit ADMIN = new Limit("admin", 30, TimeUnit.MINUTES.toMillis(10));
     private static final Limit FRIENDS = new Limit("friends", 40, TimeUnit.MINUTES.toMillis(10)); // also against guessing friend codes
+    private static final Limit LOGIN = new Limit("login", 10, TimeUnit.HOURS.toMillis(1)); // mails cost, and against guessing links
     private static final Limit READ = new Limit("read", 120, TimeUnit.MINUTES.toMillis(1));
     private static final long LONGEST_WINDOW_MS = TimeUnit.HOURS.toMillis(1);
 
@@ -65,6 +66,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static Limit limitFor(String method, String uri) {
         if (uri.startsWith("/api/admin/")) return ADMIN; // also against guessing the admin token
         if (method.equals("POST") && uri.equals("/api/players")) return SIGNUP;
+        if (method.equals("POST") && (uri.equals("/api/auth/link") || uri.equals("/api/auth/verify"))) return LOGIN;
         if (method.equals("PUT") && uri.equals("/api/players/me")) return RENAME;
         if ((method.equals("POST") && uri.equals("/api/players/me/items")) || (method.equals("PUT") && uri.equals("/api/players/me/loadout"))) return SHOP;
         if (method.equals("POST") && uri.startsWith("/api/runs/")) return RUNS;
