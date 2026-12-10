@@ -2,6 +2,7 @@ package ch.silvanbrors.dailydescent;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -28,6 +29,14 @@ class LegalPagesTest {
         page("/privacy", "Privacy policy");
         page("/de/impressum", "Impressum");
         page("/de/datenschutz", "Datenschutzerklärung");
+    }
+
+    @Test
+    void gamePagesAreTheGame() throws Exception {
+        for (String p : new String[] {"/shop", "/season", "/quests", "/badges", "/friends", "/room", "/account", "/settings"}) {
+            mvc.perform(get(p)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        }
+        mvc.perform(get("/nothing-here")).andExpect(status().isNotFound());
     }
 
     @Test
