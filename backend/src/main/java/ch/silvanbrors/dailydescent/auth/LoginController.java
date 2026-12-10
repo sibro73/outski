@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Email login (LoginService): POST /api/auth/link {email} sends a link (header X-Player-Token optional: this device's
- * player gets the email if nobody has it yet); POST /api/auth/verify {token} logs this device in; POST /api/auth/logout
+ * player gets the email if nobody has it yet); POST /api/auth/verify {token} or {email, code} logs this device in (its
+ * own rider is merged in); POST /api/auth/logout
  * forgets this device's token.
  */
 @RestController
@@ -35,7 +36,8 @@ public class LoginController {
     public record LinkRequest(@NotBlank @Size(max = 254) String email) {
     }
 
-    public record VerifyRequest(@NotBlank @Size(max = 100) String token) {
+    /** token: the secret from the link; or email + code from the mail. */
+    public record VerifyRequest(@Size(max = 100) String token, @Size(max = 254) String email, @Size(max = 12) String code) {
     }
 
     /** Whether login links can be sent at all (a new device asks before it has a player). */
@@ -52,8 +54,9 @@ public class LoginController {
     }
 
     @PostMapping("/verify")
-    public LoginService.Login verify(@Valid @RequestBody VerifyRequest req) {
-        return logins.verify(req.token());
+    public LoginService.Login verify(@RequestHeader(value = PlayerController.TOKEN_HEADER, required = false) String device, @Valid @RequestBody VerifyRequest req) {
+        if (req.code() != null && !req.code().isBlank()) return logins.verifyCode(req.email(), req.code(), device);
+        return logins.verify(req.token(), device);
     }
 
     @PostMapping("/logout")

@@ -11,6 +11,7 @@ import ch.silvanbrors.dailydescent.auth.Mailer;
 import com.jayway.jsonpath.JsonPath;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -119,6 +120,66 @@ class LoginTest {
         mvc.perform(post("/api/auth/logout").header("X-Player-Token", phone)).andExpect(status().isNoContent());
         mvc.perform(get("/api/players/me").header("X-Player-Token", phone)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/players/me").header("X-Player-Token", deviceToken)).andExpect(status().isOk());
+    }
+
+    String lastCode(String to) {
+        String[] m = mail.sent.get(mail.sent.size() - 1);
+        assertEquals(to, m[0]);
+        Matcher x = Pattern.compile("code: (\\d{6})").matcher(m[1]);
+        assertTrue(x.find(), m[1]);
+        return x.group(1);
+    }
+
+    String code(String device, String email, String code, int expect) throws Exception {
+        var req = post("/api/auth/verify").contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"" + email + "\",\"code\":\"" + code + "\"}");
+        if (device != null) req = req.header("X-Player-Token", device);
+        return mvc.perform(req).andExpect(status().is(expect)).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void codeOnAnotherDeviceBringsThatRiderAlong() throws Exception {
+        P pc = player("Dani");
+        ask(pc.token(), "dani@example.ch", 202);
+        verify(lastLink("dani@example.ch"), 200);
+        UUID pcId = UUID.fromString(pc.id());
+        jdbc.update("UPDATE players SET coins = 100, owned = 'hat_red,ski_blue' WHERE id = ?", pcId);
+        jdbc.update("INSERT INTO daily_best (player_id, race_day, best_time_ms, attempts, updated_at) VALUES (?, DATE '2026-12-01', 50000, 2, CURRENT_TIMESTAMP)", pcId);
+        jdbc.update("INSERT INTO season_progress (player_id, season, xp, premium, claimed_free, claimed_premium) VALUES (?, '2026-12', 300, FALSE, 2, 0)", pcId);
+
+        // the phone rode on its own and bought the premium pass there
+        P phone = player("Phone");
+        UUID phoneId = UUID.fromString(phone.id());
+        jdbc.update("UPDATE players SET coins = 40, owned = 'ski_blue,goggles_x' WHERE id = ?", phoneId);
+        jdbc.update("INSERT INTO daily_best (player_id, race_day, best_time_ms, attempts, updated_at) VALUES (?, DATE '2026-12-01', 42000, 3, CURRENT_TIMESTAMP)", phoneId);
+        jdbc.update("INSERT INTO daily_best (player_id, race_day, best_time_ms, attempts, updated_at) VALUES (?, DATE '2026-12-02', 47000, 1, CURRENT_TIMESTAMP)", phoneId);
+        jdbc.update("INSERT INTO season_progress (player_id, season, xp, premium, claimed_free, claimed_premium) VALUES (?, '2026-12', 120, TRUE, 1, 1)", phoneId);
+        jdbc.update("INSERT INTO purchases (stripe_session, player_id, kind, ref, amount_cents, currency, created_at) VALUES ('cs_test_merge', ?, 'pass', '2026-12', 500, 'chf', CURRENT_TIMESTAMP)", phoneId);
+
+        ask(phone.token(), "dani@example.ch", 202);
+        String right = lastCode("dani@example.ch"), wrong = right.equals("000000") ? "111111" : "000000";
+        code(phone.token(), "dani@example.ch", wrong, 400);
+        String r = code(phone.token(), "dani@example.ch", right, 200);
+        assertEquals(pc.id(), JsonPath.read(r, "$.playerId"));
+        assertEquals(true, JsonPath.read(r, "$.merged"));
+        code(phone.token(), "dani@example.ch", right, 410); // once only
+
+        assertEquals(140L, jdbc.queryForObject("SELECT coins FROM players WHERE id = ?", Long.class, pcId));
+        assertEquals("hat_red,ski_blue,goggles_x", jdbc.queryForObject("SELECT owned FROM players WHERE id = ?", String.class, pcId));
+        assertEquals(42000L, jdbc.queryForObject("SELECT best_time_ms FROM daily_best WHERE player_id = ? AND race_day = DATE '2026-12-01'", Long.class, pcId));
+        assertEquals(5, jdbc.queryForObject("SELECT attempts FROM daily_best WHERE player_id = ? AND race_day = DATE '2026-12-01'", Integer.class, pcId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM daily_best WHERE player_id = ? AND race_day = DATE '2026-12-02'", Integer.class, pcId));
+        assertEquals(420, jdbc.queryForObject("SELECT xp FROM season_progress WHERE player_id = ? AND season = '2026-12'", Integer.class, pcId));
+        assertEquals(true, jdbc.queryForObject("SELECT premium FROM season_progress WHERE player_id = ? AND season = '2026-12'", Boolean.class, pcId));
+        assertEquals(pcId, jdbc.queryForObject("SELECT player_id FROM purchases WHERE stripe_session = 'cs_test_merge'", UUID.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM players WHERE id = ?", Integer.class, phoneId));
+        mvc.perform(get("/api/players/me").header("X-Player-Token", phone.token())).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/players/me").header("X-Player-Token", (String) JsonPath.read(r, "$.token"))).andExpect(jsonPath("$.coins").value(140));
+
+        // five wrong codes and that mail is dead
+        ask(null, "dani@example.ch", 202);
+        String last = lastCode("dani@example.ch"), bad = last.equals("000000") ? "111111" : "000000";
+        for (int i = 0; i < 5; i++) code(null, "dani@example.ch", bad, 400);
+        code(null, "dani@example.ch", last, 410);
     }
 
     @Test

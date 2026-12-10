@@ -168,6 +168,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 @media(max-width:520px){.packs li.pprev{flex-direction:column;align-items:center}.pprev canvas{width:150px;height:188px}}
 .acform{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px 18px;margin-top:18px}
 .acform[hidden]{display:none}
+#accountCode{flex:0 1 220px;min-height:52px;border:0;border-bottom:3px solid #fff;border-radius:0;background:none;color:#fff;font:800 30px 'Barlow Condensed',sans-serif;letter-spacing:.3em;text-align:center;text-shadow:inherit}
+#accountCode::placeholder{color:rgba(255,255,255,.35)}#accountCode:focus-visible{outline:0;border-bottom-color:var(--red)}
 #accountEmail{flex:1 1 260px;min-height:52px;border:0;border-bottom:3px solid #fff;border-radius:0;background:none;color:#fff;font:700 22px Barlow,sans-serif;text-align:center;text-shadow:inherit}
 #accountEmail::placeholder{color:rgba(255,255,255,.45)}#accountEmail:focus-visible{outline:0;border-bottom-color:var(--red)}
 #accountPanel .sub b{color:#ffd24a}#accountPanel .fine{margin:16px 0 0;font:500 12.5px/1.5 Barlow,sans-serif;opacity:.75}#accountPanel .fine a{color:#fff}
@@ -566,10 +568,14 @@ body:has(#over:not([hidden])) :is(#hud,#pops,#mute,#pauseBtn){opacity:0} /* the 
     <p class="sub" id="accountSub"></p>
     <form id="accountForm" class="acform" novalidate>
       <input id="accountEmail" type="email" inputmode="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="you@example.com" aria-label="Your email">
-      <button class="slant green" type="submit" id="accountSend">Send link</button>
+      <button class="slant green" type="submit" id="accountSend">Send code</button>
+    </form>
+    <form id="accountCodeForm" class="acform" novalidate hidden>
+      <input id="accountCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="The 6-digit code from the mail">
+      <button class="slant green" type="submit" id="accountVerify">Log in</button>
     </form>
     <p class="msg" id="accountMsg" role="status"></p>
-    <p class="fine">We only use your email to send you login links – no newsletter, no passwords. <a href="/datenschutz" target="_blank" rel="noopener">Privacy</a></p>
+    <p class="fine">We only use your email to send you login codes – no newsletter, no passwords. <a href="/datenschutz" target="_blank" rel="noopener">Privacy</a></p>
     <div class="rbtns"><button class="lnk" type="button" id="accountBack">← Back</button><button class="lnk" type="button" id="accountLogout" hidden>Log out on this device</button></div>
   </div>
 </section>

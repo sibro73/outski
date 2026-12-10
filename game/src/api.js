@@ -131,6 +131,11 @@ function restApi(base, outdated) {
       LS.set('dd2:token', j.token); LS.set('dd2:pid', j.playerId); LS.set('dd2:name', j.name);
       return j;
     },
+    async verifyCode(email, code) {
+      const j = await call('POST', '/api/auth/verify', { email, code });
+      LS.set('dd2:token', j.token); LS.set('dd2:pid', j.playerId); LS.set('dd2:name', j.name);
+      return j;
+    },
     logout: () => call('POST', '/api/auth/logout').catch(() => null),
     invites: () => call('GET', '/api/invites'),
     dismissInvite: code => call('DELETE', `/api/invites/${encodeURIComponent(code)}`),
