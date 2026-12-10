@@ -1422,6 +1422,39 @@ await test('account: save progress with an email, log in by code (this rider mer
   }
 });
 
+await test('page addresses: /shop opens the shop, pages put their address in the bar, the back button closes them', async () => {
+  const path = () => ev(() => location.pathname);
+  try {
+    await page.goto(url.replace('/#debug', '/shop#debug'));
+    await page.waitForFunction(() => window.__dd && !document.getElementById('shopView').hidden);
+    assert(await path() === '/shop', 'opened at /shop');
+    await ev(() => document.getElementById('shopBack').click());
+    await page.waitForFunction(() => location.pathname === '/' && document.getElementById('shopView').hidden);
+    await ev(() => document.getElementById('questBtn').click());
+    await page.waitForFunction(() => location.pathname === '/quests' && /#debug$/.test(location.href));
+    await page.goBack();
+    await page.waitForFunction(() => location.pathname === '/' && document.getElementById('questPanel').hidden && !document.getElementById('menu').hidden);
+    await page.goForward();
+    await page.waitForFunction(() => location.pathname === '/quests' && !document.getElementById('questPanel').hidden);
+    // from one page straight to another: the address follows; its back button: the start screen and '/'
+    await ev(() => document.getElementById('questBack').click());
+    await page.waitForFunction(() => location.pathname === '/');
+    await ev(() => document.getElementById('gear').click());
+    await page.waitForFunction(() => location.pathname === '/settings');
+    await ev(() => document.getElementById('seasonBtn').click());
+    await page.waitForFunction(() => location.pathname === '/season' && document.getElementById('settings').hidden);
+    await ev(() => document.getElementById('seasonBack').click());
+    await page.waitForFunction(() => location.pathname === '/');
+    // a page that is not there (no email login without a server): back to '/'
+    await page.goto(url.replace('/#debug', '/account#debug'));
+    await page.waitForFunction(() => window.__dd && location.pathname === '/');
+    assert(await ev(() => document.getElementById('accountPanel').hidden), 'no account page without a server');
+    return 'opened from the address, address follows the pages, back and forward work';
+  } finally {
+    await page.goto(url); await page.waitForFunction(() => window.__dd);
+  }
+});
+
 await test('season pass: the line, the tiers, claiming, packs, paying and coming back from the payment page (fake server)', async () => {
   const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
   const posts = [];
@@ -1554,7 +1587,7 @@ await test('pop-ups: a friend request and a room invite; a friend card with stat
   } finally {
     await page.unroute('**/api/**', fake);
     await ev(() => { localStorage.removeItem('dd2:token'); localStorage.removeItem('dd2:pid'); });
-    await page.reload(); await page.waitForFunction(() => window.__dd);
+    await page.goto(url); // back to the start screen (a reload at /friends would open it again) await page.waitForFunction(() => window.__dd);
   }
 });
 

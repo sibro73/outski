@@ -2417,6 +2417,65 @@ $('seasonClaim').onclick = () => seasonDo(() => api.claimSeason(), 'Claimed! The
 $('seasonBuy').onclick = () => payFor('pass');
 $('friendsBack').onclick = () => (card ? closeFriendCard() : closeFriends()); // from a card: back to the list
 $('myStats').onclick = () => { const id = LS.get('dd2:pid'); if (id) openFriendCard({ playerId: id, name: profile.name || 'You' }); };
+// ---------- page addresses: outski.ch/shop, /season, /quests, /badges, /friends, /room, /account, /settings ----------
+// Opening a page puts its address in the bar (the browser's back button closes it again); opening such an address opens
+// the page. The address follows whatever is open (watched on the panels' hidden attribute), so every way in and out
+// counts. Not in the CrazyGames upload (the game runs in their frame there). Invites stay outski.ch/?room=CODE.
+const PAGES = ['shop', 'season', 'quests', 'badges', 'friends', 'room', 'account', 'settings'];
+const ROUTES = MONEY && !/[?&]replay=1(&|$)/.test(location.search); // the video pipeline's replays: no pages
+function pageOpen() { // the page on screen now ('' = the start screen, or riding)
+  const on = id => !$(id).hidden;
+  if (on('roomPanel')) return 'room';
+  if (on('seasonPanel')) return 'season';
+  if (on('questPanel')) return 'quests';
+  if (on('accountPanel')) return 'account';
+  if (on('friendsPanel')) return card && card.id === LS.get('dd2:pid') && on('friendCardBox') ? 'badges' : 'friends';
+  if (phase === 'menu' && on('shopView')) return 'shop';
+  if (on('settings')) return 'settings';
+  return '';
+}
+const pageInUrl = () => { const p = location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase(); return PAGES.includes(p) ? p : ''; };
+const pageUrl = p => '/' + p + location.search + location.hash;
+function closePages() { // back to the start screen, the way each page's own back button does it
+  if (!$('roomPanel').hidden) $('roomBack').click();
+  if (!$('seasonPanel').hidden) closeSeason();
+  if (!$('questPanel').hidden) closeQuests();
+  if (!$('accountPanel').hidden) closeAccount();
+  if (!$('friendsPanel').hidden) closeFriends();
+  if (menuView === 'shop') showView('home');
+  showSettings(false);
+}
+async function openPage(p) {
+  if (p !== 'room') closePages(); // the room: leaving it is a step of its own (roomBack)
+  if (phase !== 'menu') return;
+  if (p === 'shop') showView('shop');
+  else if (p === 'season') openSeason();
+  else if (p === 'quests') openQuests();
+  else if (p === 'friends') openFriends();
+  else if (p === 'badges') { openFriends(); $('myStats').click(); }
+  else if (p === 'room') { if ($('roomPanel').hidden) { closePages(); openRoom(); } }
+  else if (p === 'settings') showSettings(true);
+  else if (p === 'account') { await loginReady; if (loginOn) openAccount(); else history.replaceState(history.state, '', pageUrl('')); }
+}
+if (ROUTES) {
+  let pushed = false; // the address of an open page was pushed by us: closing it goes back one step
+  const sync = () => {
+    const now = pageOpen(), url = pageInUrl();
+    if (now === url) return;
+    if (!now) { if (pushed) { pushed = false; history.back(); } else history.replaceState(null, '', pageUrl('')); }
+    else if (!url) { history.pushState({ dd: now }, '', pageUrl(now)); pushed = true; }
+    else history.replaceState({ dd: now }, '', pageUrl(now)); // from one page straight to another
+  };
+  new MutationObserver(sync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  addEventListener('popstate', () => {
+    pushed = !!(history.state && history.state.dd);
+    const want = pageInUrl();
+    if (pageOpen() === want) return;
+    if (want) openPage(want); else closePages();
+  });
+  const first = pageInUrl();
+  if (first) apiReady.then(() => openPage(first));
+}
 $('copyCode').onclick = async () => {
   const code = friendsData && friendsData.code; if (!code) return;
   try { await navigator.clipboard.writeText(code); friendsMsg(`Copied ${code} – send it to your friends.`); } catch (e) { friendsMsg(`Your code: ${code}`); }
