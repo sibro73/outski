@@ -14,7 +14,7 @@
 <header class="top"><div class="in">
   <div class="bar"><a class="brand" href="/">Outski</a><nav class="lang" aria-label="Language"><a href="/datenschutz" aria-current="page">EN</a><a href="/de/datenschutz" lang="de">DE</a></nav></div>
   <h1>Privacy policy</h1>
-  <p>Last updated: 3 December 2026 · Applies to outski.ch · Swiss Federal Act on Data Protection (FADP) and EU General Data Protection Regulation (GDPR)</p>
+  <p>Last updated: 10 December 2026 · Applies to outski.ch · Swiss Federal Act on Data Protection (FADP) and EU General Data Protection Regulation (GDPR)</p>
 </div></header>
 <main>
   <div class="box">In short: you play with a nickname, no e-mail and no password. We store your nickname, your coins and shop items and your best results. Nicknames and results are public on the leaderboard and can appear in our videos on TikTok and Instagram, so <strong>don't use your real name as your nickname</strong>. Ad cookies are only used with your consent. Write to us and we'll show you or delete your data.</div>
@@ -33,9 +33,10 @@
     <li><strong>Real-money purchases</strong> (season pass, packs) go through Stripe: you enter the payment (card, later also TWINT) at Stripe, we never see card or TWINT details. For each purchase we keep the Stripe session ID, your player ID, what you bought, the amount, the currency and when. See the <a href="/terms">terms</a>.</li>
     <li>Your <strong>friend code</strong> (made when you first open Friends) and your <strong>friends</strong>: who sent whom a request, whether it was accepted and when. Your friends see your nickname and your best results on their friends leaderboard, and on your friend card: today's time and rank, this week's endless score, your best results, how many dailies you finished, your streak, how many runs you played and how many ended in a crash, how many room races you rode and won (also per week, for the friends board "Room wins"), since when you play, your outfit and your badges (worked out from these numbers, plus your total flips and finished quests). For the <strong>daily quests</strong> we keep your progress per day for a week, worked out from your runs (also from the tricks in the run trace, which is sent with every run for this); you can remove a friend at any time, which deletes the link.</li>
     <li><strong>Race rooms:</strong> while you are in a room, your nickname, your outfit and where you are on the slope are passed on to the other riders in that room (up to 10) so the game can draw you, and the reactions (emojis) you send. In a <strong>quick race</strong> these riders can be strangers. Quick races are filled up with computer riders: they ride again real top runs of the day (the stored run traces, see above) under a made-up name and outfit; your name is never shown with them, and never your own run to you. So that they ride about as fast as the people in the room, the server looks at those people's daily best times (today or the last week). This is only kept in the server's memory while the room exists and is not stored. If you invite a friend into a room, they see your nickname in a pop-up; the invite is kept in memory for at most 10 minutes.</li>
+    <li><strong>Email address (optional):</strong> if you want to save your progress or log in on another device, you enter your email address. We then send you a mail with a 6-digit code and a login link (both valid for 30 minutes, once; the code stops working after 5 wrong tries). When you enter the code or open the link, we store the address with your profile. We use it only for these login mails – no ads, no newsletter. For each mail we store the address, fingerprints (SHA-256 hashes) of the code and the link, when it was made, whether it was used and how many wrong codes were entered. If the device you log in on already had another rider without an email, we move its coins, items, purchases, season pass, quests, results, counters and friends to your profile and then delete it. Every device you log in on gets its own player token, of which we also store only a fingerprint.</li>
     <li>When the profile was created.</li>
   </ul>
-  <p>We don't ask for your real name, e-mail address, age or location.</p>
+  <p>We don't ask for your real name, age or location. The email address is optional (see above); you can play just the same without it.</p>
 
   <h3>Your results (on our server)</h3>
   <ul>
@@ -88,10 +89,11 @@
     <li><strong>Stripe</strong> (Stripe Payments Europe Ltd., Ireland, and Stripe, Inc., USA) – payment processing for real-money purchases. Stripe processes payment data as its own controller: <a href="https://stripe.com/privacy">Stripe privacy policy</a>.</li>
     <li><strong>Hostpoint AG</strong> (Switzerland) – domain and DNS for outski.ch. Hostpoint receives no player data.</li>
     <li><strong>Google</strong> (Google Ireland Ltd., Ireland, and Google LLC, USA) – ads via Google AdSense, see section 6. Google processes data under its own responsibility: <a href="https://policies.google.com/privacy">Google privacy policy</a>, <a href="https://policies.google.com/technologies/partner-sites">how Google uses data from sites that use its services</a>.</li>
+    <li><strong>Resend</strong> (Resend, Inc., USA) – sends the login links by email. Resend receives your email address and the content of the mail: <a href="https://resend.com/legal/privacy-policy">Resend's privacy policy</a>.</li>
     <li><strong>Telegram</strong> – only internally: the finished videos are sent to the operator via a Telegram bot before they are posted. No other player data goes to Telegram.</li>
     <li><strong>TikTok and Instagram</strong> – receive the videos we publish (section 4).</li>
   </ul>
-  <p>Render and Google are US companies, so data may be accessed from the USA. Such transfers are based on the EU–U.S. and Swiss–U.S. Data Privacy Framework where the provider is certified, otherwise on the EU standard contractual clauses. <!-- TODO: check DPF certification of Render and Google; DPA with Render and Neon accepted? --></p>
+  <p>Render, Google and Resend are US companies, so data may be accessed from the USA. Such transfers are based on the EU–U.S. and Swiss–U.S. Data Privacy Framework where the provider is certified, otherwise on the EU standard contractual clauses. <!-- TODO: check DPF certification of Render and Google; DPA with Render and Neon accepted? --></p>
   <p>We don't sell your data.</p>
 
   <h2>6. Cookies, ads and consent</h2>
@@ -107,6 +109,8 @@
       <tr><td>Season pass (XP, premium, claimed tiers)</td><td>As long as your profile exists.</td></tr>
       <tr><td>Player profile (nickname, coins, shop items)</td><td>Until you ask us to delete it.</td></tr>
       <tr><td>Results and leaderboards</td><td>As long as they are shown on the leaderboard; currently unlimited, until you ask us to delete them.</td></tr>
+      <tr><td>Email address with your profile</td><td>As long as your profile exists; we delete it earlier if you ask.</td></tr>
+      <tr><td>Login mails (address, fingerprints of code and link, time)</td><td>1 day, then deleted automatically.</td></tr>
       <tr><td>Run sessions</td><td>2 hours, then deleted automatically.</td></tr>
       <tr><td>Run traces</td><td>14 days at most, then deleted automatically.</td></tr>
       <tr><td>IP address for request limits</td><td>Only in memory, 1 hour at most.</td></tr>

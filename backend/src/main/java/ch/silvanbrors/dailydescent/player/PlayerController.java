@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import ch.silvanbrors.dailydescent.auth.Mailer;
 import ch.silvanbrors.dailydescent.shop.ShopService;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +27,12 @@ public class PlayerController {
 
     private final PlayerService service;
     private final ShopService shop;
+    private final Mailer mailer;
 
-    public PlayerController(PlayerService service, ShopService shop) {
+    public PlayerController(PlayerService service, ShopService shop, Mailer mailer) {
         this.service = service;
         this.shop = shop;
+        this.mailer = mailer;
     }
 
     @PostMapping
@@ -57,11 +60,14 @@ public class PlayerController {
     public record CreatedResponse(UUID playerId, String token) {
     }
 
-    /** Profile incl. bought shop items and what the player wears (one item id per slot). */
-    public record PlayerResponse(UUID playerId, String name, long coins, List<String> owned, Map<String, String> loadout) {
+    /**
+     * Profile incl. bought shop items and what the player wears (one item id per slot); email: the one saved for logging
+     * in elsewhere (null: none yet), emailLogin: whether the server can send login links at all.
+     */
+    public record PlayerResponse(UUID playerId, String name, long coins, List<String> owned, Map<String, String> loadout, String email, boolean emailLogin) {
     }
 
     public PlayerResponse response(Player p) {
-        return new PlayerResponse(p.getId(), p.getName(), p.getCoins(), shop.owned(p), shop.loadout(p));
+        return new PlayerResponse(p.getId(), p.getName(), p.getCoins(), shop.owned(p), shop.loadout(p), p.getEmail(), mailer.enabled());
     }
 }

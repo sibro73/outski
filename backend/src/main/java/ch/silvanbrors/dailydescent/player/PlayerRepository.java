@@ -10,6 +10,8 @@ import org.springframework.data.repository.query.Param;
 public interface PlayerRepository extends JpaRepository<Player, UUID> {
     Optional<Player> findByTokenHash(String tokenHash);
 
+    Optional<Player> findByEmail(String email);
+
     /**
      * Buys an item in one atomic update: only if the player still has the coins and nothing else changed the owned list
      * in between (two quick clicks, two tabs). Returns 1 on success, 0 otherwise.

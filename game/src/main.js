@@ -1256,7 +1256,72 @@ function closeSeason() { $('seasonPanel').hidden = true; $('menu').hidden = fals
 if (/[?&]pay=(ok|cancel)/.test(location.search)) {
   const paid = /pay=ok/.test(location.search); history.replaceState(null, '', location.pathname + location.hash);
   apiReady.then(() => { openSeason(); $('seasonMsg').textContent = paid ? 'Thank you! Your purchase is on its way …' : 'Payment cancelled – nothing was charged.';
+    if (paid) loginReady.then(() => { if (!loginOn || profile.email) return; // a purchase on a browser alone is easily lost: offer to save it
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'lnk'; b.textContent = 'Save it with your email'; b.onclick = () => { closeSeason(); openAccount(); };
+      $('seasonMsg').append(' ', b);
+    });
     if (paid) [2000, 5000, 10000].forEach(ms => setTimeout(() => { loadSeason(); refreshProfile(); }, ms)); });
+}
+// ---------- account: save your progress with an email, log in on other devices by code or link (LoginController) ----------
+// Not in the CrazyGames upload (a link would open outski.ch, not the game there).
+let loginOn = false;
+const loginReady = apiReady.then(async a => { if (a.kind === 'rest' && MONEY && a.loginOn) { loginOn = await a.loginOn(); renderMenu(); } });
+function renderAccount() {
+  const e = profile.email, sub = $('accountSub'); sub.textContent = '';
+  if (e) {
+    const b = document.createElement('b'); b.textContent = e;
+    sub.append('Your progress is saved to ', b, '. To ride on another device, enter this email there and type in the code we send.');
+  } else sub.textContent = 'Save your coins, items and season pass: enter your email and type in the code we send you. On another device, do the same to log in there – what you rode there comes along.';
+  $('accountForm').hidden = !!e; $('accountLogout').hidden = !e; $('accountCodeForm').hidden = !!e || !codeFor;
+}
+let codeFor = null; // the email a code was sent to
+// logged in by code or link: this device is now that rider (its own rider was merged in by the server)
+async function loggedIn(j) {
+  LS.set('dd2:badges', ''); // the badges seen so far were another rider's
+  profile.name = j.name; codeFor = null; await loadProfile(); renderMenu(); refreshBoards();
+  showToastMsg(j.merged ? `Welcome back, ${j.name}! What you rode on this device was added.` : `Welcome back, ${j.name}! You're logged in on this device.`);
+}
+function openAccount() { showSettings(false); $('menu').hidden = true; $('accountPanel').hidden = false; $('accountMsg').textContent = ''; $('accountMsg').classList.remove('err'); renderAccount(); if (!profile.email) $('accountEmail').focus(); }
+function closeAccount() { $('accountPanel').hidden = true; $('menu').hidden = false; }
+$('accountForm').onsubmit = async ev => {
+  ev.preventDefault();
+  const m = $('accountMsg'), email = $('accountEmail').value.trim();
+  m.classList.remove('err');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) { m.textContent = 'That does not look like an email address.'; m.classList.add('err'); return; }
+  m.textContent = 'Sending …'; $('accountSend').disabled = true;
+  try {
+    await api.loginLink(email); codeFor = email; renderAccount();
+    m.textContent = `Check your inbox: we sent a code to ${email}. Type it in here (or open the link in the mail). It works for 30 minutes.`;
+    $('accountCode').value = ''; $('accountCode').focus();
+  } catch (e) { m.textContent = e.message || 'That did not work, try again.'; m.classList.add('err'); }
+  $('accountSend').disabled = false;
+};
+$('accountCodeForm').onsubmit = async ev => {
+  ev.preventDefault();
+  const m = $('accountMsg'), code = $('accountCode').value.replace(/\s/g, '');
+  m.classList.remove('err');
+  if (!/^\d{6}$/.test(code)) { m.textContent = 'The code has 6 digits.'; m.classList.add('err'); return; }
+  m.textContent = 'Checking …'; $('accountVerify').disabled = true;
+  try { const j = await api.verifyCode(codeFor, code); m.textContent = ''; closeAccount(); await loggedIn(j); }
+  catch (e) { m.textContent = e.message || 'That did not work, try again.'; m.classList.add('err'); }
+  $('accountVerify').disabled = false;
+};
+$('accountLogout').onclick = async () => {
+  await api.logout();
+  for (const k of ['dd2:token', 'dd2:pid', 'dd2:name', 'dd2:badges']) LS.set(k, '');
+  location.reload();
+};
+$('accountBack').onclick = closeAccount;
+$('accountBtn').onclick = openAccount;
+// opening the link from the mail: this device becomes that rider
+if (/[?&]login=/.test(location.search)) {
+  const secret = new URLSearchParams(location.search).get('login'); history.replaceState(null, '', location.pathname + location.hash);
+  apiReady.then(async a => {
+    if (a.kind !== 'rest' || !a.verifyLogin) return;
+    try {
+      await loggedIn(await a.verifyLogin(secret));
+    } catch (e) { showToastMsg(e.message || 'This login link did not work – ask for a new one.'); }
+  });
 }
 // ---------- friends panel: your code, requests in and out, your friends ----------
 function updateFriendBadge() {
@@ -2315,6 +2380,7 @@ function renderMenu() {
   $('coinTotal').textContent = $('shopCoins').textContent = fmt(profile.coins);
   $('who').textContent = profile.name || 'Not signed in yet';
   $('changeName').hidden = !profile.name;
+  $('accountBtn').hidden = !loginOn; $('accountBtn').textContent = profile.email ? 'Account · saved' : 'Save progress / log in';
   const mine = (lbCache.daily || []).find(r => r.me), mineE = (lbCache.endless || []).find(r => r.me);
   $('dailyBest').textContent = mine ? `Your best ${fmtTime(mine.value)}` : 'Same map for all';
   $('dailyBtn').title = world.theme.desc;

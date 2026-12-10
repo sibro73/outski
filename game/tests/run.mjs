@@ -1342,6 +1342,86 @@ await test('quest and season popups in a run, and the corner cards on the start 
   }
 });
 
+await test('account: save progress with an email, log in by code (this rider merged in) or link, log out (fake server)', async () => {
+  const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
+  const links = [], verified = [], codes = [];
+  let email = null, loggedOut = 0;
+  const fake = route => {
+    const u = new URL(route.request().url()), json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
+    const tok = route.request().headers()['x-player-token'];
+    if (u.pathname === '/api/runs/version') return json({ version: RULES.version });
+    if (u.pathname === '/api/auth') return json({ enabled: true });
+    if (u.pathname === '/api/auth/link') { const b = JSON.parse(route.request().postData()); links.push({ ...b, tok }); return b.email === 'nobody@example.ch' ? json({ message: 'No rider has this email yet' }, 404) : json({ sent: true }, 202); }
+    if (u.pathname === '/api/auth/verify' && JSON.parse(route.request().postData()).code) {
+      const b = JSON.parse(route.request().postData()); codes.push(`${b.email}:${b.code}:${tok}`);
+      if (b.code !== '424242') return json({ message: 'That code is not right – check the latest mail' }, 400);
+      email = 'ada@example.ch'; return json({ playerId: 'pid-ada', token: 'tok-ada', name: 'Ada', email, merged: true });
+    }
+    if (u.pathname === '/api/auth/verify') { const b = JSON.parse(route.request().postData()); verified.push(b.token); if (b.token !== 'good-link') return json({ message: 'This login link has expired or was already used – ask for a new one' }, 410); email = 'ada@example.ch'; return json({ playerId: 'pid-ada', token: 'tok-ada', name: 'Ada', email }); }
+    if (u.pathname === '/api/auth/logout') { loggedOut++; return route.fulfill({ status: 204, body: '' }); }
+    if (u.pathname === '/api/players/me') return json(tok === 'tok-ada' ? { playerId: 'pid-ada', name: 'Ada', coins: 4200, owned: [], loadout: {}, email, emailLogin: true } : { playerId: 'pid', name: 'Tester', coins: 10, owned: [], loadout: {}, email: null, emailLogin: true });
+    if (u.pathname === '/api/friends') return json({ code: 'ABC234', friends: [], incoming: [], outgoing: [] });
+    if (u.pathname.startsWith('/api/friends/leaderboard') || u.pathname.startsWith('/api/leaderboard')) return json([]);
+    return route.fulfill({ status: 404, body: '{}' });
+  };
+  await page.route('**/api/**', fake);
+  try {
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); localStorage.setItem('dd2:name', 'Tester'); });
+    await page.reload();
+    await page.waitForFunction(() => window.__dd && !document.getElementById('accountBtn').hidden);
+    assert(await ev(() => document.getElementById('accountBtn').textContent) === 'Save progress / log in', 'settings entry');
+    await ev(() => document.getElementById('accountBtn').click());
+    await page.waitForFunction(() => !document.getElementById('accountPanel').hidden);
+    await page.fill('#accountEmail', 'no-email');
+    await ev(() => document.getElementById('accountSend').click());
+    assert(/does not look like an email/.test(await ev(() => document.getElementById('accountMsg').textContent)) && links.length === 0, 'checked before sending');
+    await page.fill('#accountEmail', 'Ada@Example.ch');
+    await ev(() => document.getElementById('accountSend').click());
+    await page.waitForFunction(() => /Check your inbox/.test(document.getElementById('accountMsg').textContent));
+    assert(links[0].email === 'Ada@Example.ch' && links[0].tok === 'tok', `link asked for this rider ${JSON.stringify(links)}`);
+    await page.fill('#accountEmail', 'nobody@example.ch');
+    await ev(() => document.getElementById('accountSend').click());
+    await page.waitForFunction(() => /No rider has this email/.test(document.getElementById('accountMsg').textContent));
+    // the code from the mail, typed in here: this device's rider comes along
+    assert(!(await ev(() => document.getElementById('accountCodeForm').hidden)), 'code field after sending');
+    await page.fill('#accountCode', '12');
+    await ev(() => document.getElementById('accountVerify').click());
+    assert(/6 digits/.test(await ev(() => document.getElementById('accountMsg').textContent)) && codes.length === 0, 'checked before sending');
+    await page.fill('#accountCode', '999 999');
+    await ev(() => document.getElementById('accountVerify').click());
+    await page.waitForFunction(() => /code is not right/.test(document.getElementById('accountMsg').textContent));
+    await page.fill('#accountCode', '424 242');
+    await ev(() => document.getElementById('accountVerify').click());
+    await page.waitForFunction(() => localStorage.getItem('dd2:token') === 'tok-ada' && /What you rode on this device was added/.test(document.getElementById('toastText').textContent));
+    assert(codes.join() === 'Ada@Example.ch:999999:tok,Ada@Example.ch:424242:tok', `codes ${codes}`);
+    // back to the first rider to try the link
+    await ev(() => { localStorage.setItem('dd2:token', 'tok'); localStorage.setItem('dd2:pid', 'pid'); }); email = null;
+    // the link from the mail, opened here: this device becomes Ada, the link leaves the address bar
+    await page.goto(url.replace('/#debug', '/?login=good-link#debug'));
+    await page.waitForFunction(() => window.__dd && localStorage.getItem('dd2:token') === 'tok-ada');
+    await page.waitForFunction(() => /Welcome back, Ada/.test(document.getElementById('toastText').textContent));
+    assert(!/login=/.test(await ev(() => location.href)), 'the link is gone from the address bar');
+    await page.waitForFunction(() => document.getElementById('accountBtn').textContent === 'Account · saved' && document.getElementById('coinTotal').textContent === '4,200');
+    await ev(() => document.getElementById('accountBtn').click());
+    const saved = await ev(() => ({ sub: document.getElementById('accountSub').textContent, form: document.getElementById('accountForm').hidden, out: document.getElementById('accountLogout').hidden }));
+    assert(/ada@example\.ch/.test(saved.sub) && saved.form && !saved.out, `saved ${JSON.stringify(saved)}`);
+    // an old link: a message, nothing changes
+    await page.goto(url.replace('/#debug', '/?login=old-link#debug'));
+    await page.waitForFunction(() => /expired/.test(document.getElementById('toastText').textContent));
+    assert(await ev(() => localStorage.getItem('dd2:token')) === 'tok-ada', 'still Ada');
+    // log out: this device forgets the rider
+    await ev(() => document.getElementById('accountBtn').click());
+    await ev(() => document.getElementById('accountLogout').click());
+    await page.waitForFunction(() => window.__dd && !localStorage.getItem('dd2:token'));
+    assert(loggedOut === 1 && verified.join() === 'good-link,old-link', `logout ${loggedOut} ${verified}`);
+    return 'code asked, wrong code refused, logged in by code with merge, link opened, old link refused, logged out';
+  } finally {
+    await page.unroute('**/api/**', fake);
+    await ev(() => { for (const k of ['dd2:token', 'dd2:pid', 'dd2:name']) localStorage.removeItem(k); });
+    await page.goto(url); await page.waitForFunction(() => window.__dd);
+  }
+});
+
 await test('season pass: the line, the tiers, claiming, packs, paying and coming back from the payment page (fake server)', async () => {
   const RULES = JSON.parse(fs.readFileSync(path.join(root, '..', 'rules.json'), 'utf8'));
   const posts = [];

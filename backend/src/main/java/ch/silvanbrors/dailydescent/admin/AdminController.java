@@ -39,7 +39,7 @@ public class AdminController {
 
     static final String TOKEN_HEADER = "X-Admin-Token";
     /** Tables holding rows of a player (column player_id). Add new ones here, e.g. run traces, so deletion stays complete. */
-    static final List<String> PLAYER_TABLES = List.of("run_sessions", "daily_best", "endless_best", "run_trace", "room_weeks", "daily_quests", "season_progress");
+    static final List<String> PLAYER_TABLES = List.of("run_sessions", "daily_best", "endless_best", "run_trace", "room_weeks", "daily_quests", "season_progress", "login_links", "player_devices");
 
     private final JdbcTemplate jdbc;
     private final GameClock clock;
@@ -60,7 +60,7 @@ public class AdminController {
         return rows("SELECT p.id, p.name, p.banned, p.coins, p.created_at, "
                 + "(SELECT COUNT(*) FROM daily_best d WHERE d.player_id = p.id) AS daily_results, "
                 + "(SELECT COUNT(*) FROM endless_best e WHERE e.player_id = p.id) AS endless_results "
-                + "FROM players p WHERE LOWER(p.name) = LOWER(?) ORDER BY p.created_at", name.trim());
+                + "FROM players p WHERE LOWER(p.name) = LOWER(?) OR p.email = LOWER(?) ORDER BY p.created_at", name.trim(), name.trim()); // a request may name the email
     }
 
     /** Everything stored about the player (the token hash is left out: it is a secret, not information about the person). */
@@ -69,7 +69,7 @@ public class AdminController {
     public Map<String, Object> export(@RequestHeader(value = TOKEN_HEADER, required = false) String token, @PathVariable UUID id) {
         check(token);
         List<Map<String, Object>> player = rows(
-                "SELECT id, name, banned, coins, owned, loadout, created_at FROM players WHERE id = ?", id);
+                "SELECT id, name, email, banned, coins, owned, loadout, created_at FROM players WHERE id = ?", id);
         if (player.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown player");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("player", player.get(0));
