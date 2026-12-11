@@ -33,7 +33,7 @@ jobs:
           shared='^(rules|shop|season)\.json$|^\.github/workflows/ci\.yml$'
           echo "backend=$(has "^backend/|$shared")" >> "$GITHUB_OUTPUT"
           echo "game=$(has "^game/|$shared")" >> "$GITHUB_OUTPUT"
-          echo "video=$(has "^video-pipeline/|^game/src/|$shared")" >> "$GITHUB_OUTPUT"
+          echo "video=$(has "^video-pipeline/|^game/src/|^scheduler/|$shared")" >> "$GITHUB_OUTPUT"
           echo "docker=$(has "^Dockerfile|^docker-compose|^\.dockerignore|^backend/pom\.xml|^backend/src/main/|^game/(package|build)|$shared")" >> "$GITHUB_OUTPUT"
 
   backend:
@@ -86,6 +86,7 @@ jobs:
         working-directory: video-pipeline
       - run: npm run typecheck && npm test
         working-directory: video-pipeline
+      - run: node --test scheduler/worker.test.mjs
 
   docker:
     needs: changes
