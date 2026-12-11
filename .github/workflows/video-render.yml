@@ -5,7 +5,9 @@
 #   on Mondays also endless-tricks of the week before.
 # Stashed (since 2026-12-08, by hand only): daily-result, daily-teaser, endless-week.
 # One job per video (in parallel): a video renders in ~10-20 min without a GPU, all of them in one job would not fit.
-# Secrets: BACKEND_URL, VIDEO_API_TOKEN, GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (see docs/video-pipeline/SETUP.md)
+# The morning videos also go to Instagram: each job uploads its video to the scheduler Worker, which posts it at its hour.
+# Secrets: BACKEND_URL, VIDEO_API_TOKEN, GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (see docs/video-pipeline/SETUP.md),
+#   UPLOAD_TOKEN (the same as the Worker's, see scheduler/README.md)
 name: Video render
 
 on:
@@ -117,6 +119,19 @@ jobs:
             video-pipeline/out/*.json
           retention-days: 3
           if-no-files-found: error
+      - name: Hand over for Instagram
+        if: inputs.morning && env.UPLOAD_TOKEN != ''
+        env:
+          UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
+          SLOT: ${{ matrix.type }}
+        working-directory: video-pipeline/out
+        run: |
+          # under the Zurich day it is posted on (the morning run starts at 06:00 Zurich)
+          day=$(TZ=Europe/Zurich date +%F)
+          mp4=$(ls *.mp4 | head -1); txt="${mp4%.mp4}.txt"
+          for f in "$mp4" "$txt"; do
+            curl -fsS --retry 3 -X PUT -H "Authorization: Bearer $UPLOAD_TOKEN" --data-binary "@$f"               "https://outski-scheduler.silvan-brors.workers.dev/upload/$day/$SLOT.${f##*.}"; echo
+          done
       - name: Send right away
         if: inputs.deliver
         working-directory: video-pipeline
