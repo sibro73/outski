@@ -23,7 +23,6 @@ import * as THREE from 'three';
 import { clamp, ease, fmt, fmtTime, lerp, mulberry32, xmur3 } from './util.js';
 import { FIN, height, laneHalf, laneX, makeWorld, piecesIn, setWorld, slopeAt, world } from './world.js';
 import { SHOWS, SHOW_CSS, pickSide, showCamera, showPose } from './shows.js';
-import { stepJiggle } from './jiggle.js';
 
 const FPS = 30, TWO_PI = Math.PI * 2;
 const PODIUM = [ // jacket, pants, helmet of the top 3
@@ -397,7 +396,6 @@ function initReplay(env) {
       }
     }
     if (R.ghosts) R.ghosts.instanceMatrix.needsUpdate = true;
-    for (const v of R.view) if (v.model) stepJiggle(v.model.group, dt, v.model.group.visible); // butt jiggle (jiggle.js), always on in the videos
   }
   // the avalanche breaks loose at 0.5 s and chases the slowest riders (in the teaser: the camera)
   function avalanche(rt) {
