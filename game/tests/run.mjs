@@ -324,6 +324,28 @@ await test('you can hop again as soon as you land', async () => {
   return `${r.n} hops in 5 s, next hop ${r.gap} frame(s) after landing`;
 });
 
+await test('butt jiggle: a hop makes the glutes bounce, they settle again, the setting turns it off', async () => {
+  await ev(() => T.start('daily', 'test-alpha'));
+  const hop = () => ev(async () => {
+    const raf = () => new Promise(ok => requestAnimationFrame(ok));
+    __dd.god(); T.place({ x: 0, d: 50, v: 10 });
+    for (let k = 0; k < 10; k++) await raf();
+    __dd.drive(1, () => ({ steer: 0, jump: true, flip: 0 }));
+    const seen = [];
+    for (let k = 0; k < 60; k++) { await raf(); seen.push(__dd.jiggle.offset()); }
+    __dd.ungod();
+    return { peak: Math.max(...seen), late: Math.max(...seen.slice(-15)), glutes: __dd.scene.getObjectByName('glute') ? 1 : 0 };
+  });
+  const on = await hop();
+  assert(on.glutes && on.peak > 0.01 && on.late < on.peak / 3, `with jiggle ${JSON.stringify(on)}`);
+  await ev(() => __dd.jiggle.set(false));
+  const off = await hop();
+  const saved = await ev(() => localStorage.getItem('dd2:jiggle'));
+  await ev(() => __dd.jiggle.set(true));
+  assert(off.peak === 0 && saved === '0', `switched off ${JSON.stringify(off)}, saved ${saved}`);
+  return `peak ${(on.peak * 100).toFixed(1)} cm, ${(on.late * 100).toFixed(1)} cm at the end`;
+});
+
 await test('crevasses are fatal', async () => {
   await ev(() => T.start('daily', 'test-charlie'));
   const r = await ev(() => {
