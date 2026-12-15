@@ -1185,7 +1185,9 @@ await test('daily quests and badges: the line on the start screen, the panel, fi
     await page.waitForFunction(() => !document.getElementById('overQuest').hidden, null, { timeout: 20000 });
     const over = await ev(() => document.getElementById('overQuest').textContent);
     assert(/Quest: Land 2 flips in one run · \+40 coins/.test(over) && /New badge: Flipper · Bronze/.test(over) && !/Rider/.test(over), `result ${over}`);
-    assert(await ev(() => !!document.querySelector('#overQuest .nb svg')), 'the new badge shows its drawn icon');
+    await page.waitForFunction(() => !document.getElementById('over').hidden, null, { timeout: 20000 });
+    const icon = await ev(() => { const s = document.querySelector('#overQuest .nb svg'); return s && Math.round(s.getBoundingClientRect().width); });
+    assert(icon && icon <= 40, `the new badge shows its drawn icon, small next to its text: ${icon} px wide`);
     assert(submitted && submitted.trace, 'the trace goes with the run');
     await page.waitForFunction(() => document.getElementById('questCount').textContent === '1 / 3');
     // your own card: all badges, with what the next tier needs
