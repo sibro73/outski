@@ -15,6 +15,7 @@ import { badgeTiers, TIER_NAMES } from './badges.js';
 import { badgeIcon } from './badgeicons.js';
 import { isNew, rarityOf, rarityRank } from './shopx.js';
 import { initReplay, poseAt } from './replay.js';
+import { jiggleOffset, stepJiggle } from './jiggle.js';
 import { encodeTrace, decodeTrace, newTrace, traceEvent, traceSample } from './trace.js';
 import { cleanRunTime as cleanRunTimeFor, dailyRiders, dailySeed, mockRoster as mockRosterFor, mockRows as mockRowsFor, withMocks as mergeMocks } from './mocks.js';
 import RULES from '../../rules.json';
@@ -53,6 +54,10 @@ const LOOK = (() => {
     m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(_up, dir.normalize()); m.castShadow = true; T.add(m); return m;
   };
   const ball = (p, r, mat, sx = 1, sy = 1, sz = 1) => add(new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz), mat, ...p);
+  // glutes: two balls in the pants colour on the back of the hips; they stay separate meshes (not baked) because they
+  // jiggle on their own (jiggle.js). rest = where they sit, side = left / right (the two do not move in step)
+  const glutes = [];
+  const glute = (p, side) => { const m = ball(p, 0.095, L.pants, 1, 0.95, 0.85); m.name = 'glute'; m.userData = { rest: [...p], side }; glutes.push(m); return m; };
   for (const s of [-1, 1]) {
     const x = s * 0.14;
     // ski: plank with an upturned tip and tail, a top stripe in the accent colour and a binding
@@ -79,6 +84,7 @@ const LOOK = (() => {
   }
   // hips, torso leaning forward, jacket hem, zip, collar, neck
   ball([0, 0.84, 0.02], 0.13, L.pants, 1.6, 0.9, 1.25);
+  for (const s of [-1, 1]) glute([s * 0.08, 0.76, 0.14], s);
   add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14), L.jacket, 0, 1.08, -0.06, -0.35);
   add(new THREE.CylinderGeometry(0.215, 0.205, 0.09, 14), L.jacket, 0, 0.9, 0.0, -0.35);
   add(new THREE.BoxGeometry(0.018, 0.4, 0.012), dark, 0, 1.1, -0.255, -0.35);
@@ -129,6 +135,7 @@ const LOOK = (() => {
     seg(ankle, knee, 0.07, 0.08, L.pants); ball(knee, 0.08, L.pants); seg(knee, hip, 0.085, 0.1, L.pants);
   }
   ball([0, 0.86, 0], 0.13, L.pants, 1.25, 0.9, 1.6);
+  for (const s of [-1, 1]) glute([-0.14, 0.78, s * 0.08], s); // sideways on the board: the back is -x (the highback side)
   add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14).scale(0.85, 1, 1.1), L.jacket, 0.02, 1.1, 0, 0, -0.12);
   add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0.04, 1.38, -0.04);
   for (const [s, el, hand] of [[-1, [0.12, 1.08, -0.42], [0.14, 0.98, -0.62]], [1, [0.12, 1.06, 0.36], [0.2, 0.92, 0.42]]]) { // front arm out downhill, back arm low
@@ -169,13 +176,13 @@ const LOOK = (() => {
   add(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 18, 1, true), L.gogFrame, 0, 1.13, 0.39, 0.08);
   // fewer draw calls: the body never bends, so all parts of a figure with the same material become one mesh (about 50
   // meshes -> 10, each drawn twice with the shadow). The head wear stays in its groups and the stripes stay apart: they
-  // are switched on and off with the shop items.
+  // are switched on and off with the shop items. The glutes stay apart too: they jiggle.
   const bake = (g, list) => { const geos = list.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); }); for (const m of list) { g.remove(m); m.geometry.dispose(); } return mergeGeometries(geos); };
   const one = (g, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; };
   const stripes = [];
   for (const g of Object.values(L.rides)) {
     const byMat = new Map(), mine = g.children.filter(m => L.stripes.includes(m));
-    for (const m of g.children) if (m.isMesh && !mine.includes(m)) { if (!byMat.has(m.material)) byMat.set(m.material, []); byMat.get(m.material).push(m); }
+    for (const m of g.children) if (m.isMesh && !mine.includes(m) && !glutes.includes(m)) { if (!byMat.has(m.material)) byMat.set(m.material, []); byMat.get(m.material).push(m); }
     for (const [mat, list] of byMat) one(g, bake(g, list), mat);
     if (mine.length) stripes.push(one(g, bake(g, mine), L.skiAccent));
   }
@@ -2149,6 +2156,11 @@ $('shopBtn').onclick = () => showView('shop');
 $('shopBack').onclick = () => showView('home');
 $('gear').onclick = () => showSettings($('settings').hidden);
 $('soundBtn').onclick = toggleMute;
+// butt jiggle (jiggle.js): on unless switched off in the settings, per browser
+let jiggleOn = LS.get('dd2:jiggle') !== '0';
+const setJiggle = (on, save = true) => { jiggleOn = on; if (save) LS.set('dd2:jiggle', on ? '1' : '0'); $('jiggleBtn').textContent = on ? 'Jiggle on' : 'Jiggle off'; };
+setJiggle(jiggleOn, false);
+$('jiggleBtn').onclick = () => setJiggle(!jiggleOn);
 // a small preview of an item: colour swatch, metal shine, rainbow, or an icon for hats; the ring has the rarity colour
 const patternUrls = new Map();
 const patternUrl = item => { const k = item.id; if (!patternUrls.has(k)) patternUrls.set(k, patternTex(item.pattern, item.color, item.accent || '#ffffff').image.toDataURL()); return patternUrls.get(k); };
@@ -2673,6 +2685,11 @@ function frame(nowT) {
     }
   }
 
+  // butt jiggle: after all figures have their pose for this frame (skier, ghost, race-room riders)
+  stepJiggle(skier, dt, jiggleOn && skier.visible);
+  stepJiggle(ghost, dt, jiggleOn && ghost.visible);
+  for (const o of others.values()) stepJiggle(o.g, dt, jiggleOn && o.g.visible);
+
   const gap = st.d - st.aD;
   updateAvalanche(dt, phase === 'play' ? gap : 99);
   const prox = phase === 'play' || (phase === 'over' && overReason === 'lawine') ? clamp(1 - gap / 60, 0, 1) : 0;
@@ -2864,4 +2881,4 @@ applyLoadout(profile.loadout);
 renderMenu();
 if (REPLAY) { applyQuality(0); renderer.setPixelRatio(1); initReplay(replayEnv); } else requestAnimationFrame(frame);
 
-if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), packPreview: () => { const li = document.querySelector('#packList .pprev'); return li && { items: [...li.querySelectorAll('li')].map(x => x.textContent), canvas: !!li.querySelector('canvas'), live: !!packStop }; }, get achv() { return { count: achCount, live: live && { ...live, done: [...live.done] }, text: $('achv').textContent, shown: !$('achv').hidden }; }, get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
+if (__DEBUG__ && location.hash === '#debug') window.__dd = { start(m, seed) { startRun(m, seed); }, warm: () => new Promise(ok => warmShaders(ok)), simulateRider: o => simulateRider(simEngine, o), botEndlessSeed, sim: simEngine, makeBot, dailySeed: MAP_SEED, encodeTrace: () => encodeTrace(st.tr, { seed: st.seed, mode }), decodeTrace, traceLib: { newTrace, traceSample, traceEvent, encodeTrace, decodeTrace }, god() { GOD = true; }, get st() { return st; }, get phase() { return phase; }, biome: (x, d) => BIOME_NAMES[biome(x, d)], section: d => sectionAt(d), get theme() { return world.theme.id; }, get headlamp() { return headlamp.intensity; }, themeOf: seed => makeWorld(seed, false).theme.id, pieces: (d0, d1) => piecesIn(d0, d1).map(p => ({ type: p.type, a: Math.round(p.a), len: Math.round(p.len), k: p.k, x: p.x, c: p.c, xr: p.xr, risky: p.risky, ramps: p.ramps && p.ramps.map(r => ({ x: r.x, d: r.d, size: r.size })) })), slope: d => slopeAt(d), height: (x, d) => height(x, d), surface: (x, d) => surface(x, d), get mode() { return mode; }, mocks: m => mockRows(m), roster: m => mockRoster(m), withMocks: (m, real) => withMocks(m, real), cleanRunTime: () => cleanRunTime(), get chunks() { return chunks; }, get ghost() { return ghostData; }, ungod() { GOD = false; }, tutorial(on) { tut.force = on; if (on) LS.set('dd2:tutorial', ''); }, get tut() { return { on: tut.on, cur: tut.cur, seen: [...tut.seen], timeScale: tut.cur ? TUT_SLOWMO : 1 }; }, movers(on) { MOVERS = on; traffic.on = on; }, carX: (cr, t) => carX(cr, t), get scene() { return scene; }, jiggle: { get on() { return jiggleOn; }, set(on) { setJiggle(on); }, offset: () => jiggleOffset(skier) }, get camera() { return camera; }, get look() { const vis = o => (Object.entries(o).find(([, g]) => g.visible) || ['none'])[0]; return { jacket: LOOK.jacket.color.getHexString(), jacketMap: !!LOOK.jacket.map, head: vis(LOOK.heads), back: vis(LOOK.backs), gloves: LOOK.gloves.color.getHexString(), lens: LOOK.goggle.color.getHexString(), mirror: LOOK.goggle.metalness > 0.9, poles: LOOK.poles.color.getHexString(), glitter: trailLook.glitter && trailLook.glitter.getHexString() }; }, fx: { burst(id) { fxBurst(SHOP_ITEMS.get(id), st.x, height(st.x, st.d), -st.d); }, live: () => fxP.filter(p => p.life > 0).length, get bursts() { return fxBursts; }, clear() { for (const p of fxP) p.life = 0; fxQueue.length = 0; }, tag: (n, id) => nameTagCanvas(n, SHOP_ITEMS.get(id)).toDataURL().length, get shopTag() { return !!(shopTag && shopTag.visible); } }, riderLook(lo) { const g = makeRiderModel(lo); let back = 'none', maps = 0; g.traverse(o => { if (o.name && o.name.startsWith('back-') && o.visible) back = o.name.slice(5); if (o.isMesh && o.material.map) maps++; }); return { back, maps }; }, quality(q) { applyQuality(q); return quality; }, get renderer() { return renderer; }, laneX: (k, d) => laneX(k, d), laneHalf: d => laneHalf(d), mogulAt: (x, d) => mogulAt(x, d), roofOff: (h, x, d) => roofOff(h, x, d), ensure() { ensureChunks(st.d - 90, st.d + 320, st.d); }, drive(n, f) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, f(st)); }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; }, step(n) { for (let k = 0; k < n && phase === 'play'; k++) step(STEP, { steer: 0, tuck: true, jump: false }); }, autopilot(seed) { autopilot = seed ? makeBot(simEngine, seed) : null; }, get room() { return { state: roomState && { state: roomState.state, players: roomState.players.map(p => p.id + ':' + p.status) }, others: [...others.keys()], run: roomRun }; }, pollNotes: () => pollNotes(), packPreview: () => { const li = document.querySelector('#packList .pprev'); return li && { items: [...li.querySelectorAll('li')].map(x => x.textContent), canvas: !!li.querySelector('canvas'), live: !!packStop }; }, get achv() { return { count: achCount, live: live && { ...live, done: [...live.done] }, text: $('achv').textContent, shown: !$('achv').hidden }; }, get spec() { if (!spec) return null; const o = others.get(spec.id); return { id: spec.id, head: spec.head, dist: spec.dist, target: o && { x: o.g.position.x, y: o.g.position.y, z: o.g.position.z, vis: o.g.visible }, cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, ids: [...others.keys()] }; } };
