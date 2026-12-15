@@ -1,5 +1,6 @@
 package ch.silvanbrors.dailydescent;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,7 @@ import ch.silvanbrors.dailydescent.config.GameClock;
 import ch.silvanbrors.dailydescent.run.RunRules;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -37,10 +39,11 @@ class ApiTest {
         String runId = startRun(token, "daily", today);
         secondsLater(100);
 
-        submit(token, "daily", runId, 91234, 2200, 12, 92000)
+        String res = submit(token, "daily", runId, 91234, 2200, 12, 92000)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rank").value(1))
-                .andExpect(jsonPath("$.coins").value(12));
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(12 + questRewards(res), (int) JsonPath.read(res, "$.coins"), "run coins plus the rewards of quests the run finished");
 
         mvc.perform(get("/api/leaderboard/daily").param("key", today))
                 .andExpect(status().isOk())
@@ -133,9 +136,10 @@ class ApiTest {
         // earn 200 coins with a daily run
         String runId = startRun(token, "daily", clock.today().toString());
         secondsLater(95);
-        submit(token, "daily", runId, 91_234, 2200, 200, 92_000).andExpect(status().isOk());
+        String res = submit(token, "daily", runId, 91_234, 2200, 200, 92_000).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
         buy(token, "jacket-green").andExpect(status().isOk())
-                .andExpect(jsonPath("$.coins").value(140))
+                .andExpect(jsonPath("$.coins").value(140 + questRewards(res)))
                 .andExpect(jsonPath("$.owned[0]").value("jacket-green"));
         buy(token, "jacket-green").andExpect(status().isConflict());       // already owned
         buy(token, "jacket-red").andExpect(status().isConflict());         // free items cannot be bought
@@ -160,6 +164,12 @@ class ApiTest {
     @Test
     void missingTokenIsUnauthorized() throws Exception {
         mvc.perform(get("/api/players/me")).andExpect(status().isUnauthorized());
+    }
+
+    /** Coins of the daily quests a run finished (in a run response): which quests a day has depends on the date. */
+    private static int questRewards(String runResponse) {
+        List<Integer> rewards = JsonPath.read(runResponse, "$.quests[*].reward");
+        return rewards.stream().mapToInt(Integer::intValue).sum();
     }
 
     private String createPlayer(String name) throws Exception {
