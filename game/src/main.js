@@ -54,10 +54,32 @@ const LOOK = (() => {
     m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(_up, dir.normalize()); m.castShadow = true; T.add(m); return m;
   };
   const ball = (p, r, mat, sx = 1, sy = 1, sz = 1) => add(new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz), mat, ...p);
-  // glutes: two balls in the pants colour on the back of the hips; they stay separate meshes (not baked) because they
+  // glutes: two cheeks in the pants colour on the back of the hips; they stay separate meshes (not baked) because they
   // jiggle on their own (jiggle.js). rest = where they sit, side = left / right (the two do not move in step)
   const glutes = [];
-  const glute = (p, side) => { const m = ball(p, 0.095, L.pants, 1, 0.95, 0.85); m.name = 'glute'; m.userData = { rest: [...p], side }; glutes.push(m); return m; };
+  // The shape: a sphere bent into a cheek (+z = back, side = which cheek): full and pushed back at the bottom, flatter at
+  // the top where it runs into the lower back, flat on the inner face so the two meet in a cleft, a crease underneath
+  // where it meets the thigh, tilted with the crouch. rotY turns it for the snowboarder, who stands sideways.
+  const gluteGeo = side => {
+    const g = new THREE.SphereGeometry(1, 22, 16), P = g.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i);
+      const low = Math.max(0, -v.y), high = Math.max(0, v.y);
+      if (v.z > 0) v.z *= (1 + 0.45 * low) * (1 - 0.4 * high);        // round and full below, flat into the back above
+      else v.z *= 0.75;                                                 // the front sits inside the hips
+      if (v.x * side < 0) v.x *= 0.5;                                   // inner face: flat, the cleft
+      else v.x *= 1 + 0.12 * low;                                       // outer side: a little wider at the bottom
+      if (v.y < -0.45) { v.y = -0.45 + (v.y + 0.45) * 0.45; v.z += 0.12 * low; } // the crease above the thigh
+      P.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.scale(0.115, 0.11, 0.105).rotateX(0.22); // tilted with the crouch: the top leans back with the hips
+    g.computeVertexNormals();
+    return g;
+  };
+  const glute = (p, side, rotY = 0) => {
+    const m = add(gluteGeo(side), L.pants, ...p); m.rotation.y = rotY;
+    m.name = 'glute'; m.userData = { rest: [...p], side }; glutes.push(m); return m;
+  };
   for (const s of [-1, 1]) {
     const x = s * 0.14;
     // ski: plank with an upturned tip and tail, a top stripe in the accent colour and a binding
@@ -84,7 +106,7 @@ const LOOK = (() => {
   }
   // hips, torso leaning forward, jacket hem, zip, collar, neck
   ball([0, 0.84, 0.02], 0.13, L.pants, 1.6, 0.9, 1.25);
-  for (const s of [-1, 1]) glute([s * 0.08, 0.76, 0.14], s);
+  for (const s of [-1, 1]) glute([s * 0.06, 0.77, 0.12], s);
   add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14), L.jacket, 0, 1.08, -0.06, -0.35);
   add(new THREE.CylinderGeometry(0.215, 0.205, 0.09, 14), L.jacket, 0, 0.9, 0.0, -0.35);
   add(new THREE.BoxGeometry(0.018, 0.4, 0.012), dark, 0, 1.1, -0.255, -0.35);
@@ -135,7 +157,7 @@ const LOOK = (() => {
     seg(ankle, knee, 0.07, 0.08, L.pants); ball(knee, 0.08, L.pants); seg(knee, hip, 0.085, 0.1, L.pants);
   }
   ball([0, 0.86, 0], 0.13, L.pants, 1.25, 0.9, 1.6);
-  for (const s of [-1, 1]) glute([-0.14, 0.78, s * 0.08], s); // sideways on the board: the back is -x (the highback side)
+  for (const s of [-1, 1]) glute([-0.12, 0.79, s * 0.06], s, -Math.PI / 2); // sideways on the board: the back is -x (the highback side)
   add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14).scale(0.85, 1, 1.1), L.jacket, 0.02, 1.1, 0, 0, -0.12);
   add(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), L.jacket, 0.04, 1.38, -0.04);
   for (const [s, el, hand] of [[-1, [0.12, 1.08, -0.42], [0.14, 0.98, -0.62]], [1, [0.12, 1.06, 0.36], [0.2, 0.92, 0.42]]]) { // front arm out downhill, back arm low
