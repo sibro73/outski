@@ -1744,12 +1744,12 @@ await test('shop effects: landing, finish and crash bursts, played in the shop; 
   return `${fx.length} effects burst, ${tags.length} name tags drawn, confetti plays in the shop, tag shown on its tab`;
 });
 
-await test('about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {
+await test('results, about, imprint and privacy links: start screen, settings and shop; hidden in the replay view', async () => {
   const links = await ev(() => ['legalHome', 'legalSettings', 'legalShop'].map(id => {
     const el = document.getElementById(id);
     return el && [...el.querySelectorAll('a')].map(a => a.getAttribute('href')).join(' ') + (el.querySelector('.privacySettings') ? ' +settings' : '');
   }));
-  for (const l of links) assert(l === '/about /impressum /datenschutz /terms +settings', `legal links missing: ${JSON.stringify(links)}`);
+  for (const l of links) assert(l === '/daily /about /impressum /datenschutz /terms +settings', `legal links missing: ${JSON.stringify(links)}`);
   assert(await ev(() => getComputedStyle(document.getElementById('legalHome')).display !== 'none'), 'legal links hidden on the start screen');
   // last test that uses the game page: reload it as the replay view for the videos
   await page.goto(url.replace('/#debug', '/?replay=1#debug'));
